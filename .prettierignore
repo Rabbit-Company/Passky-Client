@@ -1,0 +1,3 @@
+src/ui/icons.generated.ts
+src/core/public-suffixes.generated.ts
+src-tauri/gen/android/app/src/main/res/raw/privileged_browsers.json

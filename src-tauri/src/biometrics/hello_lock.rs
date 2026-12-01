@@ -14,237 +14,237 @@ const SEAL_CONTEXT: &[u8] = b"passky windows hello vault keys";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LockError {
-    Invalidated,
-    Damaged,
-    Random,
+	Invalidated,
+	Damaged,
+	Random,
 }
 
 impl LockError {
-    pub fn code(self) -> &'static str {
-        match self {
-            Self::Invalidated => "invalidated",
-            Self::Damaged | Self::Random => "failed",
-        }
-    }
+	pub fn code(self) -> &'static str {
+		match self {
+			Self::Invalidated => "invalidated",
+			Self::Damaged | Self::Random => "failed",
+		}
+	}
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HelloLock {
-    challenge: String,
-    public_key: String,
-    private_key: String,
+	challenge: String,
+	public_key: String,
+	private_key: String,
 }
 
 fn random<const N: usize>() -> Result<[u8; N], LockError> {
-    let mut bytes = [0u8; N];
-    getrandom::fill(&mut bytes).map_err(|_| LockError::Random)?;
-    Ok(bytes)
+	let mut bytes = [0u8; N];
+	getrandom::fill(&mut bytes).map_err(|_| LockError::Random)?;
+	Ok(bytes)
 }
 
 fn derive(secret: &[u8], salt: &[u8], context: &[u8]) -> Zeroizing<[u8; KEY_LENGTH]> {
-    let mut key = Zeroizing::new([0u8; KEY_LENGTH]);
-    Hkdf::<Sha256>::new(Some(salt), secret)
-        .expand(context, key.as_mut())
-        .expect("32 bytes is a valid HKDF length");
-    key
+	let mut key = Zeroizing::new([0u8; KEY_LENGTH]);
+	Hkdf::<Sha256>::new(Some(salt), secret)
+		.expand(context, key.as_mut())
+		.expect("32 bytes is a valid HKDF length");
+	key
 }
 
 fn encrypt(
-    key: &[u8; KEY_LENGTH],
-    plaintext: &[u8],
-    associated: &[u8],
+	key: &[u8; KEY_LENGTH],
+	plaintext: &[u8],
+	associated: &[u8],
 ) -> Result<Vec<u8>, LockError> {
-    let nonce = random::<NONCE_LENGTH>()?;
-    let ciphertext = XChaCha20Poly1305::new(key.into())
-        .encrypt(
-            XNonce::from_slice(&nonce),
-            Payload {
-                msg: plaintext,
-                aad: associated,
-            },
-        )
-        .map_err(|_| LockError::Damaged)?;
-    Ok([nonce.as_slice(), &ciphertext].concat())
+	let nonce = random::<NONCE_LENGTH>()?;
+	let ciphertext = XChaCha20Poly1305::new(key.into())
+		.encrypt(
+			XNonce::from_slice(&nonce),
+			Payload {
+				msg: plaintext,
+				aad: associated,
+			},
+		)
+		.map_err(|_| LockError::Damaged)?;
+	Ok([nonce.as_slice(), &ciphertext].concat())
 }
 
 fn decrypt(key: &[u8; KEY_LENGTH], sealed: &[u8], associated: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
-    if sealed.len() < NONCE_LENGTH {
-        return None;
-    }
-    let (nonce, ciphertext) = sealed.split_at(NONCE_LENGTH);
-    XChaCha20Poly1305::new(key.into())
-        .decrypt(
-            XNonce::from_slice(nonce),
-            Payload {
-                msg: ciphertext,
-                aad: associated,
-            },
-        )
-        .ok()
-        .map(Zeroizing::new)
+	if sealed.len() < NONCE_LENGTH {
+		return None;
+	}
+	let (nonce, ciphertext) = sealed.split_at(NONCE_LENGTH);
+	XChaCha20Poly1305::new(key.into())
+		.decrypt(
+			XNonce::from_slice(nonce),
+			Payload {
+				msg: ciphertext,
+				aad: associated,
+			},
+		)
+		.ok()
+		.map(Zeroizing::new)
 }
 
 fn decode<const N: usize>(text: &str) -> Result<[u8; N], LockError> {
-    STANDARD
-        .decode(text)
-        .ok()
-        .and_then(|bytes| bytes.try_into().ok())
-        .ok_or(LockError::Damaged)
+	STANDARD
+		.decode(text)
+		.ok()
+		.and_then(|bytes| bytes.try_into().ok())
+		.ok_or(LockError::Damaged)
 }
 
 fn decode_vec(text: &str) -> Result<Vec<u8>, LockError> {
-    STANDARD.decode(text).map_err(|_| LockError::Damaged)
+	STANDARD.decode(text).map_err(|_| LockError::Damaged)
 }
 
 impl HelloLock {
-    pub fn new_challenge() -> Result<[u8; KEY_LENGTH], LockError> {
-        random()
-    }
+	pub fn new_challenge() -> Result<[u8; KEY_LENGTH], LockError> {
+		random()
+	}
 
-    pub fn create(challenge: [u8; KEY_LENGTH], signature: &[u8]) -> Result<Self, LockError> {
-        let secret = StaticSecret::from(random::<KEY_LENGTH>()?);
-        let public = PublicKey::from(&secret);
-        let wrap = derive(signature, &challenge, WRAP_CONTEXT);
-        let private = encrypt(&wrap, secret.as_bytes(), public.as_bytes())?;
+	pub fn create(challenge: [u8; KEY_LENGTH], signature: &[u8]) -> Result<Self, LockError> {
+		let secret = StaticSecret::from(random::<KEY_LENGTH>()?);
+		let public = PublicKey::from(&secret);
+		let wrap = derive(signature, &challenge, WRAP_CONTEXT);
+		let private = encrypt(&wrap, secret.as_bytes(), public.as_bytes())?;
 
-        Ok(Self {
-            challenge: STANDARD.encode(challenge),
-            public_key: STANDARD.encode(public.as_bytes()),
-            private_key: STANDARD.encode(private),
-        })
-    }
+		Ok(Self {
+			challenge: STANDARD.encode(challenge),
+			public_key: STANDARD.encode(public.as_bytes()),
+			private_key: STANDARD.encode(private),
+		})
+	}
 
-    pub fn challenge(&self) -> Result<[u8; KEY_LENGTH], LockError> {
-        decode(&self.challenge)
-    }
+	pub fn challenge(&self) -> Result<[u8; KEY_LENGTH], LockError> {
+		decode(&self.challenge)
+	}
 
-    pub fn seal(&self, plaintext: &str) -> Result<String, LockError> {
-        let recipient = PublicKey::from(decode::<KEY_LENGTH>(&self.public_key)?);
-        let ephemeral = StaticSecret::from(random::<KEY_LENGTH>()?);
-        let sender = PublicKey::from(&ephemeral);
-        let shared = ephemeral.diffie_hellman(&recipient);
-        if !shared.was_contributory() {
-            return Err(LockError::Damaged);
-        }
+	pub fn seal(&self, plaintext: &str) -> Result<String, LockError> {
+		let recipient = PublicKey::from(decode::<KEY_LENGTH>(&self.public_key)?);
+		let ephemeral = StaticSecret::from(random::<KEY_LENGTH>()?);
+		let sender = PublicKey::from(&ephemeral);
+		let shared = ephemeral.diffie_hellman(&recipient);
+		if !shared.was_contributory() {
+			return Err(LockError::Damaged);
+		}
 
-        let key = derive(
-            shared.as_bytes(),
-            &[sender.as_bytes().as_slice(), recipient.as_bytes()].concat(),
-            SEAL_CONTEXT,
-        );
-        let ciphertext = encrypt(&key, plaintext.as_bytes(), sender.as_bytes())?;
-        Ok(STANDARD.encode([sender.as_bytes().as_slice(), &ciphertext].concat()))
-    }
+		let key = derive(
+			shared.as_bytes(),
+			&[sender.as_bytes().as_slice(), recipient.as_bytes()].concat(),
+			SEAL_CONTEXT,
+		);
+		let ciphertext = encrypt(&key, plaintext.as_bytes(), sender.as_bytes())?;
+		Ok(STANDARD.encode([sender.as_bytes().as_slice(), &ciphertext].concat()))
+	}
 
-    pub fn open(&self, signature: &[u8], sealed: &str) -> Result<String, LockError> {
-        let challenge = self.challenge()?;
-        let recipient = decode::<KEY_LENGTH>(&self.public_key)?;
-        let wrap = derive(signature, &challenge, WRAP_CONTEXT);
-        let private = decrypt(&wrap, &decode_vec(&self.private_key)?, &recipient)
-            .ok_or(LockError::Invalidated)?;
-        let secret = StaticSecret::from(
-            <[u8; KEY_LENGTH]>::try_from(private.as_slice()).map_err(|_| LockError::Damaged)?,
-        );
+	pub fn open(&self, signature: &[u8], sealed: &str) -> Result<String, LockError> {
+		let challenge = self.challenge()?;
+		let recipient = decode::<KEY_LENGTH>(&self.public_key)?;
+		let wrap = derive(signature, &challenge, WRAP_CONTEXT);
+		let private =
+			decrypt(&wrap, &decode_vec(&self.private_key)?, &recipient).ok_or(LockError::Invalidated)?;
+		let secret = StaticSecret::from(
+			<[u8; KEY_LENGTH]>::try_from(private.as_slice()).map_err(|_| LockError::Damaged)?,
+		);
 
-        let sealed = decode_vec(sealed)?;
-        if sealed.len() < KEY_LENGTH {
-            return Err(LockError::Damaged);
-        }
-        let (sender, ciphertext) = sealed.split_at(KEY_LENGTH);
-        let shared = secret.diffie_hellman(&PublicKey::from(
-            <[u8; KEY_LENGTH]>::try_from(sender).map_err(|_| LockError::Damaged)?,
-        ));
-        if !shared.was_contributory() {
-            return Err(LockError::Damaged);
-        }
+		let sealed = decode_vec(sealed)?;
+		if sealed.len() < KEY_LENGTH {
+			return Err(LockError::Damaged);
+		}
+		let (sender, ciphertext) = sealed.split_at(KEY_LENGTH);
+		let shared = secret.diffie_hellman(&PublicKey::from(
+			<[u8; KEY_LENGTH]>::try_from(sender).map_err(|_| LockError::Damaged)?,
+		));
+		if !shared.was_contributory() {
+			return Err(LockError::Damaged);
+		}
 
-        let key = derive(
-            shared.as_bytes(),
-            &[sender, recipient.as_slice()].concat(),
-            SEAL_CONTEXT,
-        );
-        let plaintext = decrypt(&key, ciphertext, sender).ok_or(LockError::Damaged)?;
-        String::from_utf8(plaintext.to_vec()).map_err(|_| LockError::Damaged)
-    }
+		let key = derive(
+			shared.as_bytes(),
+			&[sender, recipient.as_slice()].concat(),
+			SEAL_CONTEXT,
+		);
+		let plaintext = decrypt(&key, ciphertext, sender).ok_or(LockError::Damaged)?;
+		String::from_utf8(plaintext.to_vec()).map_err(|_| LockError::Damaged)
+	}
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+	use super::*;
 
-    const SIGNATURE: &[u8] = b"9c4e1a7f3b2d8e6c0a5f9b1d7e3c2a4f6b8d0e1c3a5f7b9d2e4c6a8f0b1d3e5c";
+	const SIGNATURE: &[u8] = b"9c4e1a7f3b2d8e6c0a5f9b1d7e3c2a4f6b8d0e1c3a5f7b9d2e4c6a8f0b1d3e5c";
 
-    fn lock() -> HelloLock {
-        HelloLock::create(HelloLock::new_challenge().unwrap(), SIGNATURE).unwrap()
-    }
+	fn lock() -> HelloLock {
+		HelloLock::create(HelloLock::new_challenge().unwrap(), SIGNATURE).unwrap()
+	}
 
-    #[test]
-    fn opens_what_it_sealed_with_the_same_signature() {
-        let lock = lock();
-        let sealed = lock.seal("{\"vaultKey\":\"4d7f2a9c1e8b\"}").unwrap();
-        assert_eq!(
-            lock.open(SIGNATURE, &sealed).unwrap(),
-            "{\"vaultKey\":\"4d7f2a9c1e8b\"}"
-        );
-    }
+	#[test]
+	fn opens_what_it_sealed_with_the_same_signature() {
+		let lock = lock();
+		let sealed = lock.seal("{\"vaultKey\":\"4d7f2a9c1e8b\"}").unwrap();
+		assert_eq!(
+			lock.open(SIGNATURE, &sealed).unwrap(),
+			"{\"vaultKey\":\"4d7f2a9c1e8b\"}"
+		);
+	}
 
-    #[test]
-    fn sealing_needs_no_signature_and_never_repeats() {
-        let lock = lock();
-        assert_ne!(
-            lock.seal("4d7f2a9c1e8b").unwrap(),
-            lock.seal("4d7f2a9c1e8b").unwrap()
-        );
-    }
+	#[test]
+	fn sealing_needs_no_signature_and_never_repeats() {
+		let lock = lock();
+		assert_ne!(
+			lock.seal("4d7f2a9c1e8b").unwrap(),
+			lock.seal("4d7f2a9c1e8b").unwrap()
+		);
+	}
 
-    #[test]
-    fn another_signature_means_windows_hello_changed() {
-        let lock = lock();
-        let sealed = lock.seal("4d7f2a9c1e8b").unwrap();
-        assert_eq!(
-            lock.open(b"another signature", &sealed),
-            Err(LockError::Invalidated)
-        );
-        assert_eq!(LockError::Invalidated.code(), "invalidated");
-    }
+	#[test]
+	fn another_signature_means_windows_hello_changed() {
+		let lock = lock();
+		let sealed = lock.seal("4d7f2a9c1e8b").unwrap();
+		assert_eq!(
+			lock.open(b"another signature", &sealed),
+			Err(LockError::Invalidated)
+		);
+		assert_eq!(LockError::Invalidated.code(), "invalidated");
+	}
 
-    #[test]
-    fn the_stored_lock_does_not_contain_the_private_key() {
-        let lock = HelloLock::create([7; KEY_LENGTH], SIGNATURE).unwrap();
-        let json = serde_json::to_string(&lock).unwrap();
-        let private = decode_vec(&lock.private_key).unwrap();
+	#[test]
+	fn the_stored_lock_does_not_contain_the_private_key() {
+		let lock = HelloLock::create([7; KEY_LENGTH], SIGNATURE).unwrap();
+		let json = serde_json::to_string(&lock).unwrap();
+		let private = decode_vec(&lock.private_key).unwrap();
 
-        assert_eq!(private.len(), NONCE_LENGTH + KEY_LENGTH + 16);
-        assert_eq!(lock.challenge().unwrap(), [7; KEY_LENGTH]);
-        assert_eq!(serde_json::from_str::<HelloLock>(&json).unwrap(), lock);
-    }
+		assert_eq!(private.len(), NONCE_LENGTH + KEY_LENGTH + 16);
+		assert_eq!(lock.challenge().unwrap(), [7; KEY_LENGTH]);
+		assert_eq!(serde_json::from_str::<HelloLock>(&json).unwrap(), lock);
+	}
 
-    #[test]
-    fn rejects_every_changed_byte_of_the_sealed_keys() {
-        let lock = lock();
-        let sealed = STANDARD.decode(lock.seal("4d7f2a9c1e8b").unwrap()).unwrap();
+	#[test]
+	fn rejects_every_changed_byte_of_the_sealed_keys() {
+		let lock = lock();
+		let sealed = STANDARD.decode(lock.seal("4d7f2a9c1e8b").unwrap()).unwrap();
 
-        for index in 0..sealed.len() {
-            let mut changed = sealed.clone();
-            changed[index] ^= 1;
-            assert!(
-                lock.open(SIGNATURE, &STANDARD.encode(changed)).is_err(),
-                "byte {index}"
-            );
-        }
-    }
+		for index in 0..sealed.len() {
+			let mut changed = sealed.clone();
+			changed[index] ^= 1;
+			assert!(
+				lock.open(SIGNATURE, &STANDARD.encode(changed)).is_err(),
+				"byte {index}"
+			);
+		}
+	}
 
-    #[test]
-    fn rejects_a_swapped_public_key_and_damaged_input() {
-        let lock = lock();
-        let sealed = lock.seal("4d7f2a9c1e8b").unwrap();
-        let other = HelloLock {
-            public_key: self::lock().public_key,
-            ..lock.clone()
-        };
+	#[test]
+	fn rejects_a_swapped_public_key_and_damaged_input() {
+		let lock = lock();
+		let sealed = lock.seal("4d7f2a9c1e8b").unwrap();
+		let other = HelloLock {
+			public_key: self::lock().public_key,
+			..lock.clone()
+		};
 
-        assert_eq!(other.open(SIGNATURE, &sealed), Err(LockError::Invalidated));
-        assert_eq!(lock.open(SIGNATURE, "not base64"), Err(LockError::Damaged));
-        assert_eq!(lock.open(SIGNATURE, "AAAA"), Err(LockError::Damaged));
-    }
+		assert_eq!(other.open(SIGNATURE, &sealed), Err(LockError::Invalidated));
+		assert_eq!(lock.open(SIGNATURE, "not base64"), Err(LockError::Damaged));
+		assert_eq!(lock.open(SIGNATURE, "AAAA"), Err(LockError::Damaged));
+	}
 }

@@ -46,70 +46,70 @@ use store::{Vault, VaultError};
 
 #[derive(Default)]
 pub struct Biometrics {
-    pub(crate) vault: Vault<SystemKeyring>,
-    pub(crate) scan: Mutex<Option<Arc<Notify>>>,
+	pub(crate) vault: Vault<SystemKeyring>,
+	pub(crate) scan: Mutex<Option<Arc<Notify>>>,
 }
 
 #[cfg(not(target_os = "android"))]
 impl Biometrics {
-    pub(crate) async fn scanning<T>(
-        &self,
-        work: impl AsyncFnOnce(&Notify) -> Result<T, scan::ScanError>,
-    ) -> Result<T, String> {
-        let cancel = {
-            let mut current = self
-                .scan
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if current.is_some() {
-                return Err(scan::ScanError::Busy.code().into());
-            }
-            current.insert(Arc::new(Notify::new())).clone()
-        };
+	pub(crate) async fn scanning<T>(
+		&self,
+		work: impl AsyncFnOnce(&Notify) -> Result<T, scan::ScanError>,
+	) -> Result<T, String> {
+		let cancel = {
+			let mut current = self
+				.scan
+				.lock()
+				.unwrap_or_else(|poisoned| poisoned.into_inner());
+			if current.is_some() {
+				return Err(scan::ScanError::Busy.code().into());
+			}
+			current.insert(Arc::new(Notify::new())).clone()
+		};
 
-        let outcome = work(&cancel).await;
-        *self
-            .scan
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
-        outcome.map_err(|error| error.code().into())
-    }
+		let outcome = work(&cancel).await;
+		*self
+			.scan
+			.lock()
+			.unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+		outcome.map_err(|error| error.code().into())
+	}
 
-    pub(crate) fn cancel_scan(&self) {
-        if let Some(cancel) = self
-            .scan
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .as_ref()
-        {
-            cancel.notify_one();
-        }
-    }
+	pub(crate) fn cancel_scan(&self) {
+		if let Some(cancel) = self
+			.scan
+			.lock()
+			.unwrap_or_else(|poisoned| poisoned.into_inner())
+			.as_ref()
+		{
+			cancel.notify_one();
+		}
+	}
 }
 
 impl<S: Default + store::Secrets> Default for Vault<S> {
-    fn default() -> Self {
-        Vault::new(S::default())
-    }
+	fn default() -> Self {
+		Vault::new(S::default())
+	}
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
-    pub(crate) available: bool,
-    pub(crate) enrolled: bool,
-    pub(crate) method: &'static str,
-    pub(crate) enabled: bool,
-    pub(crate) unlockable: bool,
-    pub(crate) expires_at: Option<u64>,
+	pub(crate) available: bool,
+	pub(crate) enrolled: bool,
+	pub(crate) method: &'static str,
+	pub(crate) enabled: bool,
+	pub(crate) unlockable: bool,
+	pub(crate) expires_at: Option<u64>,
 }
 
 pub(crate) fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_secs())
+	SystemTime::now()
+		.duration_since(UNIX_EPOCH)
+		.map_or(0, |elapsed| elapsed.as_secs())
 }
 
 pub(crate) fn vault_error(error: VaultError) -> String {
-    error.code().into()
+	error.code().into()
 }

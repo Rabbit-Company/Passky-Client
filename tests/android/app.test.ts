@@ -1,11 +1,4 @@
-import {
-  afterAll,
-  beforeAll,
-  describe,
-  expect,
-  setDefaultTimeout,
-  test,
-} from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { emptyEntry } from "@rabbit-company/passky-api";
@@ -14,35 +7,10 @@ import { register } from "../../src/core/connect.ts";
 import { KdfPins } from "../../src/core/kdf-pins.ts";
 import { memoryStore } from "../../src/platform/storage.ts";
 import { freePort, startServer } from "../support/server.ts";
-import {
-  PACKAGE,
-  Page,
-  adb,
-  passkyPid,
-  shell,
-  sleep,
-  tapText,
-  touchWhenAsked,
-  waitForForeground,
-  waitForText,
-} from "./device.ts";
+import { PACKAGE, Page, adb, passkyPid, shell, sleep, tapText, touchWhenAsked, waitForForeground, waitForText } from "./device.ts";
 
 const enabled = Bun.env.PASSKY_ANDROID_E2E === "1";
-const apk = join(
-  import.meta.dir,
-  "..",
-  "..",
-  "src-tauri",
-  "gen",
-  "android",
-  "app",
-  "build",
-  "outputs",
-  "apk",
-  "universal",
-  "debug",
-  "app-universal-debug.apk",
-);
+const apk = join(import.meta.dir, "..", "..", "src-tauri", "gen", "android", "app", "build", "outputs", "apk", "universal", "debug", "app-universal-debug.apk");
 const password = "Correct-Horse-Battery-Staple-2026!";
 const username = `android${Date.now().toString(36)}`;
 const services = `${PACKAGE}/${PACKAGE}.PasskyCredentialService`;
@@ -88,126 +56,109 @@ document.getElementById("get").onclick = async () => {
 </script>`;
 
 function lastReport(page: string): Record<string, unknown> | undefined {
-  return reports.filter((report) => report.page === page).at(-1);
+	return reports.filter((report) => report.page === page).at(-1);
 }
 
-async function waitForReport(
-  page: string,
-  check: (report: Record<string, unknown>) => boolean,
-  timeout = 30_000,
-): Promise<Record<string, unknown>> {
-  const started = Date.now();
-  while (Date.now() - started < timeout) {
-    const report = lastReport(page);
-    if (report && check(report)) return report;
-    await sleep(300);
-  }
-  throw new Error(
-    `No matching report from ${page}: ${JSON.stringify(lastReport(page))}`,
-  );
+async function waitForReport(page: string, check: (report: Record<string, unknown>) => boolean, timeout = 30_000): Promise<Record<string, unknown>> {
+	const started = Date.now();
+	while (Date.now() - started < timeout) {
+		const report = lastReport(page);
+		if (report && check(report)) return report;
+		await sleep(300);
+	}
+	throw new Error(`No matching report from ${page}: ${JSON.stringify(lastReport(page))}`);
 }
 
 async function openPasskyPage(): Promise<Page> {
-  passky?.close();
-  const started = Date.now();
-  while (!passkyPid() && Date.now() - started < 20_000) await sleep(300);
-  passky = await Page.open(
-    `webview_devtools_remote_${passkyPid()}`,
-    freePort(),
-  );
-  return passky;
+	passky?.close();
+	const started = Date.now();
+	while (!passkyPid() && Date.now() - started < 20_000) await sleep(300);
+	passky = await Page.open(`webview_devtools_remote_${passkyPid()}`, freePort());
+	return passky;
 }
 
 async function launchPassky(): Promise<Page> {
-  shell(`am start -n ${PACKAGE}/.MainActivity`);
-  await waitForForeground(PACKAGE);
-  return openPasskyPage();
+	shell(`am start -n ${PACKAGE}/.MainActivity`);
+	await waitForForeground(PACKAGE);
+	return openPasskyPage();
 }
 
 const clickButton = (page: Page, text: string) =>
-  page.evaluate<boolean>(
-    `(() => { const b = [...document.querySelectorAll("button, [role=switch]")].find((c) => c.textContent.trim() === ${JSON.stringify(text)} || c.getAttribute("aria-label") === ${JSON.stringify(text)}); b?.click(); return !!b; })()`,
-  );
+	page.evaluate<boolean>(
+		`(() => { const b = [...document.querySelectorAll("button, [role=switch]")].find((c) => c.textContent.trim() === ${JSON.stringify(text)} || c.getAttribute("aria-label") === ${JSON.stringify(text)}); b?.click(); return !!b; })()`,
+	);
 
 describe.skipIf(!enabled)("Passky on Android", () => {
-  beforeAll(async () => {
-    const device =
-      adb("devices")
-        .split("\n")
-        .slice(1)
-        .find((line) => line.endsWith("\tdevice")) ?? "";
-    if (!device.startsWith("emulator-"))
-      throw new Error(
-        `Run the Android tests on an emulator only, found: ${device || "nothing"}`,
-      );
-    if (!existsSync(apk))
-      throw new Error(
-        "Build the debug APK first: bunx tauri android build --debug --apk --target x86_64",
-      );
+	beforeAll(async () => {
+		const device =
+			adb("devices")
+				.split("\n")
+				.slice(1)
+				.find((line) => line.endsWith("\tdevice")) ?? "";
+		if (!device.startsWith("emulator-")) throw new Error(`Run the Android tests on an emulator only, found: ${device || "nothing"}`);
+		if (!existsSync(apk)) throw new Error("Build the debug APK first: bunx tauri android build --debug --apk --target x86_64");
 
-    server = await startServer();
-    if (new URL(server.url).hostname !== "127.0.0.1")
-      throw new Error(`Refusing a test server at ${server.url}`);
-    pagesPort = freePort();
-    pages = Bun.serve({
-      hostname: "127.0.0.1",
-      port: pagesPort,
-      async fetch(request) {
-        const path = new URL(request.url).pathname;
-        if (path === "/report" && request.method === "POST") {
-          reports.push(JSON.parse(await request.text()));
-          return new Response("ok");
-        }
-        return new Response(path === "/passkey" ? passkeyPage : loginPage, {
-          headers: { "content-type": "text/html" },
-        });
-      },
-    });
+		server = await startServer();
+		if (new URL(server.url).hostname !== "127.0.0.1") throw new Error(`Refusing a test server at ${server.url}`);
+		pagesPort = freePort();
+		pages = Bun.serve({
+			hostname: "127.0.0.1",
+			port: pagesPort,
+			async fetch(request) {
+				const path = new URL(request.url).pathname;
+				if (path === "/report" && request.method === "POST") {
+					reports.push(JSON.parse(await request.text()));
+					return new Response("ok");
+				}
+				return new Response(path === "/passkey" ? passkeyPage : loginPage, {
+					headers: { "content-type": "text/html" },
+				});
+			},
+		});
 
-    const serverPort = new URL(server.url).port;
-    adb("reverse", `tcp:${serverPort}`, `tcp:${serverPort}`);
-    adb("reverse", `tcp:${pagesPort}`, `tcp:${pagesPort}`);
+		const serverPort = new URL(server.url).port;
+		adb("reverse", `tcp:${serverPort}`, `tcp:${serverPort}`);
+		adb("reverse", `tcp:${pagesPort}`, `tcp:${pagesPort}`);
 
-    const account = await register(
-      server.url,
-      username,
-      `${username}@example.com`,
-      password,
-      { pins: new KdfPins(memoryStore()), securityKeys: null },
-      { memory: 19_456, iterations: 2, parallelism: 1 },
-    );
-    await account.add(
-      emptyEntry({
-        website: "github.com",
-        username: "ana",
-        password: "Android-Test-Pass-1",
-      }),
-    );
+		const account = await register(
+			server.url,
+			username,
+			`${username}@example.com`,
+			password,
+			{ pins: new KdfPins(memoryStore()), securityKeys: null },
+			{ memory: 19_456, iterations: 2, parallelism: 1 },
+		);
+		await account.add(
+			emptyEntry({
+				website: "github.com",
+				username: "ana",
+				password: "Android-Test-Pass-1",
+			}),
+		);
 
-    adb("install", "-r", apk);
-    shell(`pm clear ${PACKAGE}`);
-    for (const [name, value] of [
-      ["autofill_service", `${PACKAGE}/${PACKAGE}.PasskyAutofillService`],
-      ["credential_service", services],
-      ["credential_service_primary", services],
-    ] as const) {
-      if (shell(`settings get secure ${name}`) !== value)
-        shell(`settings put secure ${name} ${value}`);
-    }
-  });
+		adb("install", "-r", apk);
+		shell(`pm clear ${PACKAGE}`);
+		for (const [name, value] of [
+			["autofill_service", `${PACKAGE}/${PACKAGE}.PasskyAutofillService`],
+			["credential_service", services],
+			["credential_service_primary", services],
+		] as const) {
+			if (shell(`settings get secure ${name}`) !== value) shell(`settings put secure ${name} ${value}`);
+		}
+	});
 
-  afterAll(async () => {
-    passky?.close();
-    pages?.stop(true);
-    await server?.stop();
-  });
+	afterAll(async () => {
+		passky?.close();
+		pages?.stop(true);
+		await server?.stop();
+	});
 
-  test("signs in to the local test server only", async () => {
-    const page = await launchPassky();
-    await page.waitFor(`document.querySelector("input[name=username]")`);
+	test("signs in to the local test server only", async () => {
+		const page = await launchPassky();
+		await page.waitFor(`document.querySelector("input[name=username]")`);
 
-    const local = `http://127.0.0.1:${new URL(server.url).port}`;
-    const chosen = await page.evaluate<string>(`(async () => {
+		const local = `http://127.0.0.1:${new URL(server.url).port}`;
+		const chosen = await page.evaluate<string>(`(async () => {
 			const fill = (sel, v) => { const e = document.querySelector(sel); e.value = v; e.dispatchEvent(new Event("input", { bubbles: true })); };
 			[...document.querySelectorAll("[role=radio]")].find((r) => r.textContent.trim().startsWith("Custom")).click();
 			await new Promise((r) => setTimeout(r, 200));
@@ -219,131 +170,88 @@ describe.skipIf(!enabled)("Passky on Android", () => {
 			document.querySelector("form button[type=submit]").click();
 			return "submitted";
 		})()`);
-    expect(chosen).toBe("submitted");
+		expect(chosen).toBe("submitted");
 
-    await sleep(1500);
-    await page.evaluate(
-      `document.querySelector("dialog[open] form")?.requestSubmit()`,
-    );
-    await page.waitFor(
-      `document.body.textContent.includes("github.com")`,
-      60_000,
-    );
-  });
+		await sleep(1500);
+		await page.evaluate(`document.querySelector("dialog[open] form")?.requestSubmit()`);
+		await page.waitFor(`document.body.textContent.includes("github.com")`, 60_000);
+	});
 
-  test("goes back from an item and a page, then leaves the app", async () => {
-    const page = passky;
-    await page.evaluate(
-      `[...document.querySelectorAll("ul[role=list] li button")].find((b) => b.textContent.includes("github.com")).click()`,
-    );
-    await page.waitFor(`document.querySelector("article h2")`);
-    shell("input keyevent KEYCODE_BACK");
-    await page.waitFor(`!document.querySelector("article h2")`);
+	test("goes back from an item and a page, then leaves the app", async () => {
+		const page = passky;
+		await page.evaluate(`[...document.querySelectorAll("ul[role=list] li button")].find((b) => b.textContent.includes("github.com")).click()`);
+		await page.waitFor(`document.querySelector("article h2")`);
+		shell("input keyevent KEYCODE_BACK");
+		await page.waitFor(`!document.querySelector("article h2")`);
 
-    await clickButton(page, "Settings");
-    await page.waitFor(
-      `document.body.textContent.includes("Lock after inactivity")`,
-    );
-    shell("input keyevent KEYCODE_BACK");
-    await page.waitFor(`document.querySelector("input[type=search]")`);
+		await clickButton(page, "Settings");
+		await page.waitFor(`document.body.textContent.includes("Lock after inactivity")`);
+		shell("input keyevent KEYCODE_BACK");
+		await page.waitFor(`document.querySelector("input[type=search]")`);
 
-    shell("input keyevent KEYCODE_BACK");
-    await sleep(1500);
-    expect(
-      adb("shell", `dumpsys activity activities | grep -m1 topResumedActivity`),
-    ).not.toContain(PACKAGE);
-    expect(passkyPid()).not.toBe("");
-  });
+		shell("input keyevent KEYCODE_BACK");
+		await sleep(1500);
+		expect(adb("shell", `dumpsys activity activities | grep -m1 topResumedActivity`)).not.toContain(PACKAGE);
+		expect(passkyPid()).not.toBe("");
+	});
 
-  test("turns on fingerprint unlock and unlocks with the sensor", async () => {
-    const page = await launchPassky();
-    await clickButton(page, "Settings");
-    await page.waitFor(
-      `document.querySelector("[role=switch][aria-label='Unlock with fingerprint']")`,
-    );
-    await clickButton(page, "Unlock with fingerprint");
-    await page.waitFor(
-      `document.querySelector("dialog[open] input[name=password]")`,
-    );
-    await page.evaluate(
-      `(() => { const i = document.querySelector("dialog[open] input[name=password]"); i.value = ${JSON.stringify(password)}; i.dispatchEvent(new Event("input", { bubbles: true })); i.form.requestSubmit(); })()`,
-    );
-    await touchWhenAsked();
-    await page.waitFor(
-      `document.querySelector("[role=switch][aria-label='Unlock with fingerprint']")?.getAttribute("aria-checked") === "true"`,
-    );
+	test("turns on fingerprint unlock and unlocks with the sensor", async () => {
+		const page = await launchPassky();
+		await clickButton(page, "Settings");
+		await page.waitFor(`document.querySelector("[role=switch][aria-label='Unlock with fingerprint']")`);
+		await clickButton(page, "Unlock with fingerprint");
+		await page.waitFor(`document.querySelector("dialog[open] input[name=password]")`);
+		await page.evaluate(
+			`(() => { const i = document.querySelector("dialog[open] input[name=password]"); i.value = ${JSON.stringify(password)}; i.dispatchEvent(new Event("input", { bubbles: true })); i.form.requestSubmit(); })()`,
+		);
+		await touchWhenAsked();
+		await page.waitFor(`document.querySelector("[role=switch][aria-label='Unlock with fingerprint']")?.getAttribute("aria-checked") === "true"`);
 
-    await clickButton(page, "Lock");
-    await touchWhenAsked();
-    await page.waitFor(`document.querySelector("ul[role=list]")`);
-  });
+		await clickButton(page, "Lock");
+		await touchWhenAsked();
+		await page.waitFor(`document.querySelector("ul[role=list]")`);
+	});
 
-  test("fills a login in Chrome after the fingerprint", async () => {
-    shell(
-      `am start -a android.intent.action.VIEW -d http://localhost:${pagesPort}/login -p com.android.chrome`,
-    );
-    await waitForText("Username field");
-    await tapText("Username field");
-    await tapText("Fill with Passky").catch(() => {
-      throw new Error(
-        'Chrome did not offer Passky. In Chrome open Settings, Autofill services and choose "Autofill using another service". Chrome turns this off whenever Android switches to another provider.',
-      );
-    });
-    await waitForForeground(PACKAGE);
-    await touchWhenAsked();
+	test("fills a login in Chrome after the fingerprint", async () => {
+		shell(`am start -a android.intent.action.VIEW -d http://localhost:${pagesPort}/login -p com.android.chrome`);
+		await waitForText("Username field");
+		await tapText("Username field");
+		await tapText("Fill with Passky").catch(() => {
+			throw new Error(
+				'Chrome did not offer Passky. In Chrome open Settings, Autofill services and choose "Autofill using another service". Chrome turns this off whenever Android switches to another provider.',
+			);
+		});
+		await waitForForeground(PACKAGE);
+		await touchWhenAsked();
 
-    const page = await openPasskyPage();
-    await page.waitFor(
-      `[...document.querySelectorAll("li button")].some((b) => b.textContent.includes("github.com"))`,
-    );
-    await page.evaluate(
-      `[...document.querySelectorAll("li button")].find((b) => b.textContent.includes("github.com")).click()`,
-    );
+		const page = await openPasskyPage();
+		await page.waitFor(`[...document.querySelectorAll("li button")].some((b) => b.textContent.includes("github.com"))`);
+		await page.evaluate(`[...document.querySelectorAll("li button")].find((b) => b.textContent.includes("github.com")).click()`);
 
-    await waitForReport(
-      "login",
-      (report) =>
-        report.username === "ana" && report.password === "Android-Test-Pass-1",
-    );
-  });
+		await waitForReport("login", (report) => report.username === "ana" && report.password === "Android-Test-Pass-1");
+	});
 
-  test("creates a passkey in Chrome and signs in with a valid signature", async () => {
-    shell(
-      `am start -a android.intent.action.VIEW -d http://localhost:${pagesPort}/passkey -p com.android.chrome`,
-    );
-    await tapText("Create passkey");
-    await tapText("Continue");
-    await waitForForeground(PACKAGE);
-    await touchWhenAsked();
-    let page = await openPasskyPage();
-    await page.waitFor(
-      `[...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Save passkey")`,
-    );
-    await clickButton(page, "Save passkey");
-    const created = await waitForReport(
-      "passkey",
-      (report) =>
-        typeof report.created === "string" || typeof report.error === "string",
-    );
-    expect(created.error).toBeUndefined();
+	test("creates a passkey in Chrome and signs in with a valid signature", async () => {
+		shell(`am start -a android.intent.action.VIEW -d http://localhost:${pagesPort}/passkey -p com.android.chrome`);
+		await tapText("Create passkey");
+		await tapText("Continue");
+		await waitForForeground(PACKAGE);
+		await touchWhenAsked();
+		let page = await openPasskyPage();
+		await page.waitFor(`[...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Save passkey")`);
+		await clickButton(page, "Save passkey");
+		const created = await waitForReport("passkey", (report) => typeof report.created === "string" || typeof report.error === "string");
+		expect(created.error).toBeUndefined();
 
-    await tapText("Sign in with passkey");
-    await tapText("Continue");
-    await waitForForeground(PACKAGE);
-    await touchWhenAsked();
-    page = await openPasskyPage();
-    await page.waitFor(
-      `[...document.querySelectorAll("button")].some((b) => b.textContent.includes("Local Tester"))`,
-    );
-    await page.evaluate(
-      `[...document.querySelectorAll("button")].find((b) => b.textContent.includes("Local Tester")).click()`,
-    );
+		await tapText("Sign in with passkey");
+		await tapText("Continue");
+		await waitForForeground(PACKAGE);
+		await touchWhenAsked();
+		page = await openPasskyPage();
+		await page.waitFor(`[...document.querySelectorAll("button")].some((b) => b.textContent.includes("Local Tester"))`);
+		await page.evaluate(`[...document.querySelectorAll("button")].find((b) => b.textContent.includes("Local Tester")).click()`);
 
-    const signed = await waitForReport(
-      "passkey",
-      (report) =>
-        typeof report.signedIn === "string" || typeof report.error === "string",
-    );
-    expect(signed).toMatchObject({ signedIn: created.created, valid: true });
-  });
+		const signed = await waitForReport("passkey", (report) => typeof report.signedIn === "string" || typeof report.error === "string");
+		expect(signed).toMatchObject({ signedIn: created.created, valid: true });
+	});
 });

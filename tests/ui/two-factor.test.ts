@@ -1,11 +1,4 @@
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  test,
-} from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { emptyEntry } from "@rabbit-company/passky-api";
 import { generateTOTP } from "@rabbit-company/totp";
 
@@ -27,273 +20,229 @@ let counter = 0;
 let root: HTMLElement;
 
 async function until(check: () => boolean, timeout = 10_000): Promise<void> {
-  const started = Date.now();
-  while (!check()) {
-    if (Date.now() - started > timeout) throw new Error("timed out");
-    await Bun.sleep(20);
-  }
+	const started = Date.now();
+	while (!check()) {
+		if (Date.now() - started > timeout) throw new Error("timed out");
+		await Bun.sleep(20);
+	}
 }
 
 function set(scope: ParentNode, selector: string, value: string): void {
-  const input = scope.querySelector<HTMLInputElement>(selector)!;
-  input.value = value;
-  input.dispatchEvent(new Event("input", { bubbles: true }));
+	const input = scope.querySelector<HTMLInputElement>(selector)!;
+	input.value = value;
+	input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
 const buttonNamed = (scope: ParentNode, name: string) =>
-  [...scope.querySelectorAll<HTMLButtonElement>("button")].find(
-    (candidate) =>
-      candidate.textContent?.trim() === name ||
-      candidate.getAttribute("aria-label") === name,
-  );
-const visibleAlert = (scope: ParentNode) =>
-  [...scope.querySelectorAll("[role=alert]")].find(
-    (alert) => !alert.hasAttribute("hidden"),
-  )?.textContent ?? "";
-const openDialog = () =>
-  document.querySelector<HTMLDialogElement>("dialog[open]")!;
+	[...scope.querySelectorAll<HTMLButtonElement>("button")].find(
+		(candidate) => candidate.textContent?.trim() === name || candidate.getAttribute("aria-label") === name,
+	);
+const visibleAlert = (scope: ParentNode) => [...scope.querySelectorAll("[role=alert]")].find((alert) => !alert.hasAttribute("hidden"))?.textContent ?? "";
+const openDialog = () => document.querySelector<HTMLDialogElement>("dialog[open]")!;
 
 function device(authenticator: SoftwareAuthenticator): SecurityKeys {
-  return {
-    register: (options) => authenticator.register(options),
-    authenticate: (options) => authenticator.authenticate(options),
-  };
+	return {
+		register: (options) => authenticator.register(options),
+		authenticate: (options) => authenticator.authenticate(options),
+	};
 }
 
-async function account(
-  securityKeys: SecurityKeys | null = null,
-): Promise<{ username: string; account: Account }> {
-  counter += 1;
-  const username = `twofactor${counter}`;
-  const created = await register(
-    server.url,
-    username,
-    `${username}@example.com`,
-    password,
-    { pins: new KdfPins(memoryStore()), securityKeys },
-    fast,
-  );
+async function account(securityKeys: SecurityKeys | null = null): Promise<{ username: string; account: Account }> {
+	counter += 1;
+	const username = `twofactor${counter}`;
+	const created = await register(server.url, username, `${username}@example.com`, password, { pins: new KdfPins(memoryStore()), securityKeys }, fast);
 
-  return { username, account: created };
+	return { username, account: created };
 }
 
 async function app(securityKeys: SecurityKeys | null = null): Promise<Context> {
-  root = document.createElement("div");
-  document.body.replaceChildren(root);
+	root = document.createElement("div");
+	document.body.replaceChildren(root);
 
-  return startApp(root, testPlatform({ securityKeys }), "10.0.0");
+	return startApp(root, testPlatform({ securityKeys }), "10.0.0");
 }
 
 async function submitPassword(username: string): Promise<void> {
-  buttonNamed(root, "Custom server")!.click();
-  set(root, "input[name=server]", server.url);
-  set(root, "input[name=username]", username);
-  set(root, "input[name=password]", password);
-  root.querySelector("form")!.requestSubmit();
+	buttonNamed(root, "Custom server")!.click();
+	set(root, "input[name=server]", server.url);
+	set(root, "input[name=username]", username);
+	set(root, "input[name=password]", password);
+	root.querySelector("form")!.requestSubmit();
 }
 
 beforeAll(async () => {
-  if (serverMissing) return;
-  server = await startServer({
-    WEBAUTHN_RP_ID: "vault.passky.org",
-    WEBAUTHN_ORIGINS: "https://vault.passky.org",
-  });
+	if (serverMissing) return;
+	server = await startServer({
+		WEBAUTHN_RP_ID: "vault.passky.org",
+		WEBAUTHN_ORIGINS: "https://vault.passky.org",
+	});
 });
 
 afterAll(async () => {
-  if (serverMissing) return;
-  await server.stop();
+	if (serverMissing) return;
+	await server.stop();
 });
 
 beforeEach(() => {
-  for (const dialog of document.querySelectorAll("dialog")) dialog.remove();
+	for (const dialog of document.querySelectorAll("dialog")) dialog.remove();
 });
 
 describe.skipIf(serverMissing)("signing in with a second factor", () => {
-  test("asks for a code, offers backup codes and opens the vault", async () => {
-    const { username, account: owner } = await account();
-    const setup = await owner.startTotp();
-    const codes = (await owner.confirmTotp(await generateTOTP(setup.secret)))!;
+	test("asks for a code, offers backup codes and opens the vault", async () => {
+		const { username, account: owner } = await account();
+		const setup = await owner.startTotp();
+		const codes = (await owner.confirmTotp(await generateTOTP(setup.secret)))!;
 
-    await app();
-    await submitPassword(username);
-    await until(
-      () =>
-        root.querySelector("input[name=otp]") !== null &&
-        !root.querySelector("input[name=password]"),
-    );
+		await app();
+		await submitPassword(username);
+		await until(() => root.querySelector("input[name=otp]") !== null && !root.querySelector("input[name=password]"));
 
-    expect(root.textContent).toContain("Confirm it is you");
-    expect(buttonNamed(root, "Use security key")).toBeUndefined();
+		expect(root.textContent).toContain("Confirm it is you");
+		expect(buttonNamed(root, "Use security key")).toBeUndefined();
 
-    set(root, "input[name=otp]", "000000");
-    root.querySelector("form")!.requestSubmit();
-    await until(() => visibleAlert(root) !== "");
-    expect(visibleAlert(root)).toContain("not accepted");
+		set(root, "input[name=otp]", "000000");
+		root.querySelector("form")!.requestSubmit();
+		await until(() => visibleAlert(root) !== "");
+		expect(visibleAlert(root)).toContain("not accepted");
 
-    const switcher = buttonNamed(root, "Use a backup code instead")!;
-    expect(switcher.hidden).toBe(false);
-    switcher.click();
-    expect(buttonNamed(root, "Use an authenticator code instead")!.hidden).toBe(
-      false,
-    );
-    expect(
-      root
-        .querySelector<HTMLElement>("input[name=backup-code]")!
-        .closest("[hidden]"),
-    ).toBeNull();
-    set(root, "input[name=backup-code]", codes[0]!);
-    root.querySelector("form")!.requestSubmit();
+		const switcher = buttonNamed(root, "Use a backup code instead")!;
+		expect(switcher.hidden).toBe(false);
+		switcher.click();
+		expect(buttonNamed(root, "Use an authenticator code instead")!.hidden).toBe(false);
+		expect(root.querySelector<HTMLElement>("input[name=backup-code]")!.closest("[hidden]")).toBeNull();
+		set(root, "input[name=backup-code]", codes[0]!);
+		root.querySelector("form")!.requestSubmit();
 
-    await until(
-      () =>
-        root.textContent?.includes("No passwords yet") ||
-        root.querySelector("[role=tab]") !== null ||
-        root.textContent?.includes(username) === true,
-    );
-    expect(root.querySelector("input[name=backup-code]")).toBeNull();
-  });
+		await until(
+			() => root.textContent?.includes("No passwords yet") || root.querySelector("[role=tab]") !== null || root.textContent?.includes(username) === true,
+		);
+		expect(root.querySelector("input[name=backup-code]")).toBeNull();
+	});
 
-  test("goes back to the password step", async () => {
-    const { username, account: owner } = await account();
-    const setup = await owner.startTotp();
-    await owner.confirmTotp(await generateTOTP(setup.secret));
+	test("goes back to the password step", async () => {
+		const { username, account: owner } = await account();
+		const setup = await owner.startTotp();
+		await owner.confirmTotp(await generateTOTP(setup.secret));
 
-    await app();
-    await submitPassword(username);
-    await until(() => buttonNamed(root, "Back") !== undefined);
+		await app();
+		await submitPassword(username);
+		await until(() => buttonNamed(root, "Back") !== undefined);
 
-    buttonNamed(root, "Back")!.click();
-    expect(root.querySelector("input[name=password]")).not.toBeNull();
-    expect(buttonNamed(root, "Sign in")!.disabled).toBe(false);
-  });
+		buttonNamed(root, "Back")!.click();
+		expect(root.querySelector("input[name=password]")).not.toBeNull();
+		expect(buttonNamed(root, "Sign in")!.disabled).toBe(false);
+	});
 
-  test("uses a security key when the device has one", async () => {
-    const authenticator = await SoftwareAuthenticator.create();
-    const { username, account: owner } = await account(device(authenticator));
-    await owner.addSecurityKey("Blue key");
+	test("uses a security key when the device has one", async () => {
+		const authenticator = await SoftwareAuthenticator.create();
+		const { username, account: owner } = await account(device(authenticator));
+		await owner.addSecurityKey("Blue key");
 
-    const context = await app(device(authenticator));
-    await submitPassword(username);
-    await until(() => buttonNamed(root, "Use security key") !== undefined);
+		const context = await app(device(authenticator));
+		await submitPassword(username);
+		await until(() => buttonNamed(root, "Use security key") !== undefined);
 
-    buttonNamed(root, "Use security key")!.click();
-    await until(() => context.account !== null);
-    expect(context.account!.username).toBe(username);
-  });
+		buttonNamed(root, "Use security key")!.click();
+		await until(() => context.account !== null);
+		expect(context.account!.username).toBe(username);
+	});
 
-  test("explains when the security key can not be used here", async () => {
-    const authenticator = await SoftwareAuthenticator.create();
-    const { username, account: owner } = await account(device(authenticator));
-    await owner.addSecurityKey("Blue key");
+	test("explains when the security key can not be used here", async () => {
+		const authenticator = await SoftwareAuthenticator.create();
+		const { username, account: owner } = await account(device(authenticator));
+		await owner.addSecurityKey("Blue key");
 
-    await app(null);
-    await submitPassword(username);
-    await until(
-      () =>
-        root.textContent?.includes("can not be used on this device") === true,
-    );
+		await app(null);
+		await submitPassword(username);
+		await until(() => root.textContent?.includes("can not be used on this device") === true);
 
-    expect(buttonNamed(root, "Use security key")).toBeUndefined();
-    expect(
-      root
-        .querySelector<HTMLElement>("input[name=backup-code]")!
-        .closest("[hidden]"),
-    ).toBeNull();
-    expect(
-      root.querySelector<HTMLElement>("input[name=otp]")!.closest("[hidden]"),
-    ).not.toBeNull();
-  });
+		expect(buttonNamed(root, "Use security key")).toBeUndefined();
+		expect(root.querySelector<HTMLElement>("input[name=backup-code]")!.closest("[hidden]")).toBeNull();
+		expect(root.querySelector<HTMLElement>("input[name=otp]")!.closest("[hidden]")).not.toBeNull();
+	});
 });
 
 describe.skipIf(serverMissing)("security settings", () => {
-  async function settingsFor(
-    owner: Account,
-    securityKeys: SecurityKeys | null = null,
-  ): Promise<Context> {
-    const context = await app(securityKeys);
-    context.setAccount(owner);
-    context.show({ name: "main", section: "settings" });
-    return context;
-  }
+	async function settingsFor(owner: Account, securityKeys: SecurityKeys | null = null): Promise<Context> {
+		const context = await app(securityKeys);
+		context.setAccount(owner);
+		context.show({ name: "main", section: "settings" });
+		return context;
+	}
 
-  test("delete every password only after the master password", async () => {
-    const { account: owner } = await account();
-    await owner.import([
-      emptyEntry({
-        website: "passky.org",
-        username: "me",
-        password: "Secret-1",
-      }),
-    ]);
-    await settingsFor(owner);
+	test("delete every password only after the master password", async () => {
+		const { account: owner } = await account();
+		await owner.import([
+			emptyEntry({
+				website: "passky.org",
+				username: "me",
+				password: "Secret-1",
+			}),
+		]);
+		await settingsFor(owner);
 
-    buttonNamed(root, "Delete all passwords")!.click();
-    const dialog = openDialog();
-    set(dialog, "input[name=password]", "not the password");
-    dialog.querySelector("form")!.requestSubmit();
-    await until(() => visibleAlert(dialog) !== "");
-    expect(visibleAlert(dialog)).toBe("Master password is incorrect.");
-    expect(owner.entries).toHaveLength(1);
+		buttonNamed(root, "Delete all passwords")!.click();
+		const dialog = openDialog();
+		set(dialog, "input[name=password]", "not the password");
+		dialog.querySelector("form")!.requestSubmit();
+		await until(() => visibleAlert(dialog) !== "");
+		expect(visibleAlert(dialog)).toBe("Master password is incorrect.");
+		expect(owner.entries).toHaveLength(1);
 
-    set(dialog, "input[name=password]", password);
-    dialog.querySelector("form")!.requestSubmit();
-    await until(() => !dialog.open);
-    expect(owner.entries).toEqual([]);
-  });
+		set(dialog, "input[name=password]", password);
+		dialog.querySelector("form")!.requestSubmit();
+		await until(() => !dialog.open);
+		expect(owner.entries).toEqual([]);
+	});
 
-  test("set up an authenticator app in two steps", async () => {
-    const { account: owner } = await account();
-    await settingsFor(owner);
+	test("set up an authenticator app in two steps", async () => {
+		const { account: owner } = await account();
+		await settingsFor(owner);
 
-    buttonNamed(root, "Turn on")!.click();
-    await until(
-      () => document.querySelector("dialog[open] input[name=totp]") !== null,
-    );
-    const dialog = openDialog();
-    const secret = [...dialog.querySelectorAll("p")]
-      .map((paragraph) => paragraph.textContent ?? "")
-      .find((text) => /^[A-Z2-7]{16,}$/.test(text))!;
-    expect(owner.profile.totp).toBe(false);
+		buttonNamed(root, "Turn on")!.click();
+		await until(() => document.querySelector("dialog[open] input[name=totp]") !== null);
+		const dialog = openDialog();
+		const secret = [...dialog.querySelectorAll("p")].map((paragraph) => paragraph.textContent ?? "").find((text) => /^[A-Z2-7]{16,}$/.test(text))!;
+		expect(owner.profile.totp).toBe(false);
 
-    set(dialog, "input[name=totp]", await generateTOTP(secret));
-    dialog.querySelector("form")!.requestSubmit();
-    await until(() => openDialog() !== dialog && openDialog() !== null);
+		set(dialog, "input[name=totp]", await generateTOTP(secret));
+		dialog.querySelector("form")!.requestSubmit();
+		await until(() => openDialog() !== dialog && openDialog() !== null);
 
-    expect(openDialog().querySelectorAll("li")).toHaveLength(10);
-    expect(owner.profile.totp).toBe(true);
-    expect(root.textContent).toContain("10 unused codes");
-  });
+		expect(openDialog().querySelectorAll("li")).toHaveLength(10);
+		expect(owner.profile.totp).toBe(true);
+		expect(root.textContent).toContain("10 unused codes");
+	});
 
-  test("add, list and remove security keys", async () => {
-    const authenticator = await SoftwareAuthenticator.create();
-    const { account: owner } = await account(device(authenticator));
-    await settingsFor(owner, device(authenticator));
+	test("add, list and remove security keys", async () => {
+		const authenticator = await SoftwareAuthenticator.create();
+		const { account: owner } = await account(device(authenticator));
+		await settingsFor(owner, device(authenticator));
 
-    buttonNamed(root, "Add security key")!.click();
-    const naming = openDialog();
-    set(naming, "input[name=key-name]", "Blue key");
-    naming.querySelector("form")!.requestSubmit();
-    await until(() => openDialog() !== naming && openDialog() !== null);
-    expect(openDialog().querySelectorAll("li")).toHaveLength(10);
-    openDialog().close();
+		buttonNamed(root, "Add security key")!.click();
+		const naming = openDialog();
+		set(naming, "input[name=key-name]", "Blue key");
+		naming.querySelector("form")!.requestSubmit();
+		await until(() => openDialog() !== naming && openDialog() !== null);
+		expect(openDialog().querySelectorAll("li")).toHaveLength(10);
+		openDialog().close();
 
-    await until(() => root.textContent?.includes("Blue key") === true);
-    buttonNamed(root, "Remove")!.click();
-    const removal = openDialog();
-    set(removal, "input[name=password]", password);
-    removal.querySelector("form")!.requestSubmit();
-    await until(() => !removal.open);
+		await until(() => root.textContent?.includes("Blue key") === true);
+		buttonNamed(root, "Remove")!.click();
+		const removal = openDialog();
+		set(removal, "input[name=password]", password);
+		removal.querySelector("form")!.requestSubmit();
+		await until(() => !removal.open);
 
-    expect(owner.profile.securityKeys).toBe(0);
-    await until(() => !root.textContent?.includes("Blue key"));
-  });
+		expect(owner.profile.securityKeys).toBe(0);
+		await until(() => !root.textContent?.includes("Blue key"));
+	});
 
-  test("explain when security keys can not be added on this device", async () => {
-    const { account: owner } = await account();
-    await settingsFor(owner, null);
+	test("explain when security keys can not be added on this device", async () => {
+		const { account: owner } = await account();
+		await settingsFor(owner, null);
 
-    expect(buttonNamed(root, "Add security key")!.disabled).toBe(true);
-    expect(root.textContent).toContain("can not be added on this device");
-  });
+		expect(buttonNamed(root, "Add security key")!.disabled).toBe(true);
+		expect(root.textContent).toContain("can not be added on this device");
+	});
 });

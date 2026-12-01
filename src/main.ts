@@ -11,31 +11,14 @@ import { startApp } from "./ui/app.ts";
 const target = process.env.PASSKY_TARGET;
 const extension = target === "chromium" || target === "firefox";
 const parameters = new URLSearchParams(location.search);
-const view =
-  parameters.get("view") === "tab"
-    ? "tab"
-    : parameters.get("view") === "passkey"
-      ? "passkey"
-      : "popup";
-if (extension && view !== "popup")
-  document.documentElement.classList.remove("popup");
-const platform: Platform = extension
-  ? extensionPlatform(undefined, view)
-  : isTauri()
-    ? await tauriPlatform()
-    : webPlatform();
-const passkeyRequest =
-  extension && view === "passkey" ? parameters.get("request") : null;
+const view = parameters.get("view") === "tab" ? "tab" : parameters.get("view") === "passkey" ? "passkey" : "popup";
+if (extension && view !== "popup") document.documentElement.classList.remove("popup");
+const platform: Platform = extension ? extensionPlatform(undefined, view) : isTauri() ? await tauriPlatform() : webPlatform();
+const passkeyRequest = extension && view === "passkey" ? parameters.get("request") : null;
 
-void startApp(
-  document.getElementById("app")!,
-  platform,
-  packageJson.version,
-  passkeyRequest ? { mainView: approvalFor(passkeyRequest) } : {},
-);
+void startApp(document.getElementById("app")!, platform, packageJson.version, passkeyRequest ? { mainView: approvalFor(passkeyRequest) } : {});
 
 function approvalFor(id: string) {
-  const channel = passkeyWindowChannel(extensionApi(), id);
-  return (context: Parameters<typeof passkeyApproval>[0]) =>
-    passkeyApproval(context, channel);
+	const channel = passkeyWindowChannel(extensionApi(), id);
+	return (context: Parameters<typeof passkeyApproval>[0]) => passkeyApproval(context, channel);
 }

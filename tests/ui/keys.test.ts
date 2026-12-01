@@ -1,12 +1,4 @@
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  setDefaultTimeout,
-  test,
-} from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,480 +28,348 @@ let context: Context;
 let platform: ReturnType<typeof testPlatform>;
 
 async function until(check: () => boolean, timeout = 10_000): Promise<void> {
-  const started = Date.now();
-  while (!check()) {
-    if (Date.now() - started > timeout) throw new Error("timed out");
-    await Bun.sleep(20);
-  }
+	const started = Date.now();
+	while (!check()) {
+		if (Date.now() - started > timeout) throw new Error("timed out");
+		await Bun.sleep(20);
+	}
 }
 
 const buttonNamed = (scope: ParentNode, name: string) =>
-  [...scope.querySelectorAll<HTMLButtonElement>("button")].find(
-    (candidate) =>
-      candidate.textContent?.trim() === name ||
-      candidate.getAttribute("aria-label") === name,
-  );
+	[...scope.querySelectorAll<HTMLButtonElement>("button")].find(
+		(candidate) => candidate.textContent?.trim() === name || candidate.getAttribute("aria-label") === name,
+	);
 const menuItem = (label: string) =>
-  [
-    ...document.querySelectorAll<HTMLButtonElement>(
-      "[role=menu] [role=menuitem]",
-    ),
-  ].find((item) => item.textContent?.trim() === label);
-const openDialog = () =>
-  document.querySelector<HTMLDialogElement>("dialog[open]")!;
+	[...document.querySelectorAll<HTMLButtonElement>("[role=menu] [role=menuitem]")].find((item) => item.textContent?.trim() === label);
+const openDialog = () => document.querySelector<HTMLDialogElement>("dialog[open]")!;
 const metaParts = (scope: ParentNode) =>
-  [...scope.querySelectorAll("p")]
-    .filter((line) => line.querySelector("[aria-hidden=true].w-px"))
-    .map((line) =>
-      [...line.children]
-        .filter((part) => !part.hasAttribute("aria-hidden"))
-        .map((part) => part.textContent),
-    );
+	[...scope.querySelectorAll("p")]
+		.filter((line) => line.querySelector("[aria-hidden=true].w-px"))
+		.map((line) => [...line.children].filter((part) => !part.hasAttribute("aria-hidden")).map((part) => part.textContent));
 
 function set(scope: ParentNode, selector: string, value: string): void {
-  const input = scope.querySelector<HTMLInputElement | HTMLTextAreaElement>(
-    selector,
-  )!;
-  input.value = value;
-  input.dispatchEvent(new Event("input", { bubbles: true }));
+	const input = scope.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)!;
+	input.value = value;
+	input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
 async function signedIn(account?: Account): Promise<Account> {
-  counter += 1;
-  const owner =
-    account ??
-    (await register(
-      server.url,
-      `keyuser${counter}`,
-      `key${counter}@example.com`,
-      password,
-      { pins: new KdfPins(memoryStore()), securityKeys: null },
-      fast,
-    ));
-  context.setAccount(owner);
-  context.show({ name: "main", section: "vault" });
-  return owner;
+	counter += 1;
+	const owner =
+		account ??
+		(await register(server.url, `keyuser${counter}`, `key${counter}@example.com`, password, { pins: new KdfPins(memoryStore()), securityKeys: null }, fast));
+	context.setAccount(owner);
+	context.show({ name: "main", section: "vault" });
+	return owner;
 }
 
-async function addKey(
-  kind: "SSH key" | "PGP key",
-  fields: Record<string, string>,
-): Promise<HTMLDialogElement> {
-  buttonNamed(root, "Add password")!.click();
-  menuItem(kind)!.click();
-  const dialog = openDialog();
-  for (const [name, value] of Object.entries(fields))
-    set(dialog, `[name=${name}]`, value);
-  return dialog;
+async function addKey(kind: "SSH key" | "PGP key", fields: Record<string, string>): Promise<HTMLDialogElement> {
+	buttonNamed(root, "Add password")!.click();
+	menuItem(kind)!.click();
+	const dialog = openDialog();
+	for (const [name, value] of Object.entries(fields)) set(dialog, `[name=${name}]`, value);
+	return dialog;
 }
 
 beforeAll(async () => {
-  if (serverMissing) return;
-  server = await startServer();
+	if (serverMissing) return;
+	server = await startServer();
 });
 
 afterAll(async () => {
-  if (serverMissing) return;
-  await server.stop();
+	if (serverMissing) return;
+	await server.stop();
 });
 
 beforeEach(async () => {
-  for (const dialog of document.querySelectorAll("dialog")) dialog.remove();
-  document.querySelector("[data-menu]")?.remove();
-  root = document.createElement("div");
-  document.body.replaceChildren(root);
-  platform = testPlatform();
-  context = await startApp(root, platform, "10.0.0");
+	for (const dialog of document.querySelectorAll("dialog")) dialog.remove();
+	document.querySelector("[data-menu]")?.remove();
+	root = document.createElement("div");
+	document.body.replaceChildren(root);
+	platform = testPlatform();
+	context = await startApp(root, platform, "10.0.0");
 });
 
 describe.skipIf(serverMissing)("the new item menu", () => {
-  test("offers every item type and closes with Escape", async () => {
-    await signedIn();
-    const add = buttonNamed(root, "Add password")!;
-    add.click();
+	test("offers every item type and closes with Escape", async () => {
+		await signedIn();
+		const add = buttonNamed(root, "Add password")!;
+		add.click();
 
-    expect(
-      [...document.querySelectorAll("[role=menuitem]")].map((item) =>
-        item.textContent?.trim(),
-      ),
-    ).toEqual(["Login", "SSH key", "PGP key", "Secure note", "Payment card"]);
-    expect(add.getAttribute("aria-expanded")).toBe("true");
+		expect([...document.querySelectorAll("[role=menuitem]")].map((item) => item.textContent?.trim())).toEqual([
+			"Login",
+			"SSH key",
+			"PGP key",
+			"Secure note",
+			"Payment card",
+		]);
+		expect(add.getAttribute("aria-expanded")).toBe("true");
 
-    document
-      .querySelector("[role=menu]")!
-      .dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-      );
-    expect(document.querySelector("[role=menu]")).toBeNull();
-    expect(document.activeElement).toBe(add);
-  });
+		document.querySelector("[role=menu]")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+		expect(document.querySelector("[role=menu]")).toBeNull();
+		expect(document.activeElement).toBe(add);
+	});
 
-  test("is not offered by servers that can not store items", async () => {
-    counter += 1;
-    const pins = new KdfPins(memoryStore());
-    const legacy = await LegacyAccount.register(
-      server.api,
-      `keylegacy${counter}`,
-      `legacy${counter}@example.com`,
-      password,
-      pins,
-      fast,
-    );
-    await signedIn(legacy);
+	test("is not offered by servers that can not store items", async () => {
+		counter += 1;
+		const pins = new KdfPins(memoryStore());
+		const legacy = await LegacyAccount.register(server.api, `keylegacy${counter}`, `legacy${counter}@example.com`, password, pins, fast);
+		await signedIn(legacy);
 
-    buttonNamed(root, "Add password")!.click();
-    expect(document.querySelector("[role=menu]")).toBeNull();
-    expect(openDialog().querySelector("input[name=website]")).not.toBeNull();
-  });
+		buttonNamed(root, "Add password")!.click();
+		expect(document.querySelector("[role=menu]")).toBeNull();
+		expect(openDialog().querySelector("input[name=website]")).not.toBeNull();
+	});
 });
 
 describe.skipIf(serverMissing)("SSH keys", () => {
-  test("are generated, saved and shown with their fingerprint", async () => {
-    const owner = await signedIn();
-    const dialog = await addKey("SSH key", { "key-name": "Deploy key" });
+	test("are generated, saved and shown with their fingerprint", async () => {
+		const owner = await signedIn();
+		const dialog = await addKey("SSH key", { "key-name": "Deploy key" });
 
-    buttonNamed(dialog, "Generate a new Ed25519 key")!.click();
-    await until(() =>
-      dialog
-        .querySelector<HTMLTextAreaElement>("[name=private-key]")!
-        .value.includes("OPENSSH"),
-    );
-    expect(
-      dialog.querySelector<HTMLTextAreaElement>("[name=public-key]")!.value,
-    ).toStartWith("ssh-ed25519 ");
+		buttonNamed(dialog, "Generate a new Ed25519 key")!.click();
+		await until(() => dialog.querySelector<HTMLTextAreaElement>("[name=private-key]")!.value.includes("OPENSSH"));
+		expect(dialog.querySelector<HTMLTextAreaElement>("[name=public-key]")!.value).toStartWith("ssh-ed25519 ");
 
-    dialog.querySelector("form")!.requestSubmit();
-    await until(() => owner.entries.length === 1);
-    expect(owner.entries[0]).toMatchObject({
-      website: "Deploy key",
-      kind: "ssh-key",
-      username: "",
-      password: "",
-    });
+		dialog.querySelector("form")!.requestSubmit();
+		await until(() => owner.entries.length === 1);
+		expect(owner.entries[0]).toMatchObject({
+			website: "Deploy key",
+			kind: "ssh-key",
+			username: "",
+			password: "",
+		});
 
-    await until(() => root.textContent?.includes("SSH keys") === true);
-    [...root.querySelectorAll<HTMLButtonElement>("ul[role=list] li button")]
-      .find((button) => button.textContent?.includes("Deploy key"))!
-      .click();
+		await until(() => root.textContent?.includes("SSH keys") === true);
+		[...root.querySelectorAll<HTMLButtonElement>("ul[role=list] li button")].find((button) => button.textContent?.includes("Deploy key"))!.click();
 
-    await until(() => root.textContent?.includes("SHA256:") === true);
-    expect(metaParts(root)).toContainEqual(["SSH key", "ED25519"]);
-    expect(root.textContent).toContain("no passphrase");
-    expect(root.textContent).toContain(
-      "Hidden until you confirm your master password",
-    );
-    expect(root.textContent).not.toContain("OPENSSH PRIVATE KEY");
-  });
+		await until(() => root.textContent?.includes("SHA256:") === true);
+		expect(metaParts(root)).toContainEqual(["SSH key", "ED25519"]);
+		expect(root.textContent).toContain("no passphrase");
+		expect(root.textContent).toContain("Hidden until you confirm your master password");
+		expect(root.textContent).not.toContain("OPENSSH PRIVATE KEY");
+	});
 
-  test("show the private key only after the master password", async () => {
-    const owner = await signedIn();
-    const key = await generateSshKey("laptop");
-    const dialog = await addKey("SSH key", {
-      "key-name": "Laptop",
-      "private-key": key.privateKey,
-    });
-    dialog.querySelector("form")!.requestSubmit();
-    await until(() => owner.entries.length === 1);
-    expect(owner.entries[0]!.data).toContain(key.publicKey);
+	test("show the private key only after the master password", async () => {
+		const owner = await signedIn();
+		const key = await generateSshKey("laptop");
+		const dialog = await addKey("SSH key", {
+			"key-name": "Laptop",
+			"private-key": key.privateKey,
+		});
+		dialog.querySelector("form")!.requestSubmit();
+		await until(() => owner.entries.length === 1);
+		expect(owner.entries[0]!.data).toContain(key.publicKey);
 
-    [...root.querySelectorAll<HTMLButtonElement>("ul[role=list] li button")]
-      .find((button) => button.textContent?.includes("Laptop"))!
-      .click();
-    await until(() => buttonNamed(root, "Show") !== undefined);
-    buttonNamed(root, "Show")!.click();
+		[...root.querySelectorAll<HTMLButtonElement>("ul[role=list] li button")].find((button) => button.textContent?.includes("Laptop"))!.click();
+		await until(() => buttonNamed(root, "Show") !== undefined);
+		buttonNamed(root, "Show")!.click();
 
-    const prompt = openDialog();
-    set(prompt, "input[name=password]", "not the master password");
-    prompt.querySelector("form")!.requestSubmit();
-    await until(
-      () =>
-        prompt.textContent?.includes("Master password is incorrect.") === true,
-    );
-    expect(root.textContent).not.toContain("OPENSSH PRIVATE KEY");
+		const prompt = openDialog();
+		set(prompt, "input[name=password]", "not the master password");
+		prompt.querySelector("form")!.requestSubmit();
+		await until(() => prompt.textContent?.includes("Master password is incorrect.") === true);
+		expect(root.textContent).not.toContain("OPENSSH PRIVATE KEY");
 
-    set(prompt, "input[name=password]", password);
-    prompt.querySelector("form")!.requestSubmit();
-    await until(
-      () => root.textContent?.includes("BEGIN OPENSSH PRIVATE KEY") === true,
-    );
-  });
+		set(prompt, "input[name=password]", password);
+		prompt.querySelector("form")!.requestSubmit();
+		await until(() => root.textContent?.includes("BEGIN OPENSSH PRIVATE KEY") === true);
+	});
 
-  test("refuse a public key that does not belong to the private key", async () => {
-    const owner = await signedIn();
-    const first = await generateSshKey("");
-    const second = await generateSshKey("");
-    const dialog = await addKey("SSH key", {
-      "key-name": "Mismatch",
-      "private-key": first.privateKey,
-      "public-key": second.publicKey,
-    });
+	test("refuse a public key that does not belong to the private key", async () => {
+		const owner = await signedIn();
+		const first = await generateSshKey("");
+		const second = await generateSshKey("");
+		const dialog = await addKey("SSH key", {
+			"key-name": "Mismatch",
+			"private-key": first.privateKey,
+			"public-key": second.publicKey,
+		});
 
-    dialog.querySelector("form")!.requestSubmit();
-    await until(
-      () => dialog.textContent?.includes("do not belong together") === true,
-    );
-    expect(owner.entries).toHaveLength(0);
-  });
+		dialog.querySelector("form")!.requestSubmit();
+		await until(() => dialog.textContent?.includes("do not belong together") === true);
+		expect(owner.entries).toHaveLength(0);
+	});
 
-  test("copy the public key from the list", async () => {
-    const owner = await signedIn();
-    const key = await generateSshKey("ci");
-    const dialog = await addKey("SSH key", {
-      "key-name": "CI",
-      "public-key": key.publicKey,
-    });
-    dialog.querySelector("form")!.requestSubmit();
-    await until(() => owner.entries.length === 1);
+	test("copy the public key from the list", async () => {
+		const owner = await signedIn();
+		const key = await generateSshKey("ci");
+		const dialog = await addKey("SSH key", {
+			"key-name": "CI",
+			"public-key": key.publicKey,
+		});
+		dialog.querySelector("form")!.requestSubmit();
+		await until(() => owner.entries.length === 1);
 
-    await until(() => buttonNamed(root, "Copy public key CI") !== undefined);
-    buttonNamed(root, "Copy public key CI")!.click();
-    await until(() => platform.copied.includes(key.publicKey));
-  });
+		await until(() => buttonNamed(root, "Copy public key CI") !== undefined);
+		buttonNamed(root, "Copy public key CI")!.click();
+		await until(() => platform.copied.includes(key.publicKey));
+	});
 
-  test("are never suggested for filling", async () => {
-    const owner = await signedIn();
-    const key = await generateSshKey("");
-    await owner.add({
-      website: "github.com",
-      username: "",
-      password: "",
-      message: "",
-      folder: "",
-      favorite: false,
-      otp: "",
-      kind: "ssh-key",
-      data: JSON.stringify({ publicKey: key.publicKey, privateKey: "" }),
-    });
+	test("are never suggested for filling", async () => {
+		const owner = await signedIn();
+		const key = await generateSshKey("");
+		await owner.add({
+			website: "github.com",
+			username: "",
+			password: "",
+			message: "",
+			folder: "",
+			favorite: false,
+			otp: "",
+			kind: "ssh-key",
+			data: JSON.stringify({ publicKey: key.publicKey, privateKey: "" }),
+		});
 
-    const tabRoot = document.createElement("div");
-    document.body.replaceChildren(tabRoot);
-    const tabContext = await startApp(
-      tabRoot,
-      testPlatform({
-        name: "extension",
-        currentTab: async () => ({
-          url: "https://github.com/login",
-          fill: async () => "filled" as FillOutcome,
-        }),
-      }),
-      "10.0.0",
-    );
-    tabContext.setAccount(owner);
-    tabContext.show({ name: "main", section: "vault" });
-    await Bun.sleep(100);
+		const tabRoot = document.createElement("div");
+		document.body.replaceChildren(tabRoot);
+		const tabContext = await startApp(
+			tabRoot,
+			testPlatform({
+				name: "extension",
+				currentTab: async () => ({
+					url: "https://github.com/login",
+					fill: async () => "filled" as FillOutcome,
+				}),
+			}),
+			"10.0.0",
+		);
+		tabContext.setAccount(owner);
+		tabContext.show({ name: "main", section: "vault" });
+		await Bun.sleep(100);
 
-    expect(tabRoot.textContent).not.toContain("Suggested for");
-  });
+		expect(tabRoot.textContent).not.toContain("Suggested for");
+	});
 });
 
 describe.skipIf(serverMissing)("generating a PGP key", () => {
-  const choose = (dialog: HTMLElement, name: string, value: string) => {
-    const select = dialog.querySelector<HTMLSelectElement>(
-      `select[name=${name}]`,
-    )!;
-    select.value = value;
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  };
+	const choose = (dialog: HTMLElement, name: string, value: string) => {
+		const select = dialog.querySelector<HTMLSelectElement>(`select[name=${name}]`)!;
+		select.value = value;
+		select.dispatchEvent(new Event("change", { bubbles: true }));
+	};
 
-  test("fills in a protected v6 key with the chosen details and saves it", async () => {
-    const owner = await signedIn();
-    const dialog = await addKey("PGP key", {});
-    expect(
-      dialog
-        .querySelector<HTMLElement>("input[name=pgp-name]")!
-        .closest("[hidden]"),
-    ).not.toBeNull();
+	test("fills in a protected v6 key with the chosen details and saves it", async () => {
+		const owner = await signedIn();
+		const dialog = await addKey("PGP key", {});
+		expect(dialog.querySelector<HTMLElement>("input[name=pgp-name]")!.closest("[hidden]")).not.toBeNull();
 
-    buttonNamed(dialog, "Generate a new PGP key")!.click();
-    set(dialog, "[name=pgp-name]", "Alice Tester");
-    set(dialog, "[name=pgp-email]", "alice@example.com");
-    choose(dialog, "pgp-format", "6");
-    choose(dialog, "pgp-expires", "2");
-    set(dialog, "[name=pgp-passphrase]", "pgp passphrase");
-    buttonNamed(dialog, "Generate")!.click();
+		buttonNamed(dialog, "Generate a new PGP key")!.click();
+		set(dialog, "[name=pgp-name]", "Alice Tester");
+		set(dialog, "[name=pgp-email]", "alice@example.com");
+		choose(dialog, "pgp-format", "6");
+		choose(dialog, "pgp-expires", "2");
+		set(dialog, "[name=pgp-passphrase]", "pgp passphrase");
+		buttonNamed(dialog, "Generate")!.click();
 
-    await until(() =>
-      dialog
-        .querySelector<HTMLTextAreaElement>("[name=private-key]")!
-        .value.includes("PGP PRIVATE KEY"),
-    );
-    expect(
-      dialog.querySelector<HTMLTextAreaElement>("[name=public-key]")!.value,
-    ).toStartWith("-----BEGIN PGP PUBLIC KEY BLOCK-----");
-    expect(
-      dialog.querySelector<HTMLInputElement>("[name=passphrase]")!.value,
-    ).toBe("pgp passphrase");
-    expect(
-      dialog.querySelector<HTMLInputElement>("[name=key-name]")!.value,
-    ).toBe("Alice Tester <alice@example.com>");
-    expect(
-      dialog
-        .querySelector<HTMLElement>("input[name=pgp-name]")!
-        .closest("[hidden]"),
-    ).not.toBeNull();
+		await until(() => dialog.querySelector<HTMLTextAreaElement>("[name=private-key]")!.value.includes("PGP PRIVATE KEY"));
+		expect(dialog.querySelector<HTMLTextAreaElement>("[name=public-key]")!.value).toStartWith("-----BEGIN PGP PUBLIC KEY BLOCK-----");
+		expect(dialog.querySelector<HTMLInputElement>("[name=passphrase]")!.value).toBe("pgp passphrase");
+		expect(dialog.querySelector<HTMLInputElement>("[name=key-name]")!.value).toBe("Alice Tester <alice@example.com>");
+		expect(dialog.querySelector<HTMLElement>("input[name=pgp-name]")!.closest("[hidden]")).not.toBeNull();
 
-    dialog.querySelector("form")!.requestSubmit();
-    await until(() => owner.entries.length === 1);
-    expect(owner.entries[0]).toMatchObject({
-      website: "Alice Tester <alice@example.com>",
-      kind: "pgp-key",
-      password: "pgp passphrase",
-    });
+		dialog.querySelector("form")!.requestSubmit();
+		await until(() => owner.entries.length === 1);
+		expect(owner.entries[0]).toMatchObject({
+			website: "Alice Tester <alice@example.com>",
+			kind: "pgp-key",
+			password: "pgp passphrase",
+		});
 
-    [...root.querySelectorAll<HTMLButtonElement>("ul[role=list] li button")]
-      .find((button) => button.textContent?.includes("Alice"))!
-      .click();
-    await until(() =>
-      metaParts(root).some((parts) => parts.join("|") === "PGP key|Ed25519"),
-    );
-  });
+		[...root.querySelectorAll<HTMLButtonElement>("ul[role=list] li button")].find((button) => button.textContent?.includes("Alice"))!.click();
+		await until(() => metaParts(root).some((parts) => parts.join("|") === "PGP key|Ed25519"));
+	});
 
-  test("asks for a name or an email first", async () => {
-    await signedIn();
-    const dialog = await addKey("PGP key", {});
-    buttonNamed(dialog, "Generate a new PGP key")!.click();
-    buttonNamed(dialog, "Generate")!.click();
+	test("asks for a name or an email first", async () => {
+		await signedIn();
+		const dialog = await addKey("PGP key", {});
+		buttonNamed(dialog, "Generate a new PGP key")!.click();
+		buttonNamed(dialog, "Generate")!.click();
 
-    await until(
-      () =>
-        dialog.textContent?.includes("Enter a name, an email or both.") ===
-        true,
-    );
-    expect(
-      dialog.querySelector<HTMLTextAreaElement>("[name=private-key]")!.value,
-    ).toBe("");
+		await until(() => dialog.textContent?.includes("Enter a name, an email or both.") === true);
+		expect(dialog.querySelector<HTMLTextAreaElement>("[name=private-key]")!.value).toBe("");
 
-    set(dialog, "[name=pgp-email]", "not an email");
-    buttonNamed(dialog, "Generate")!.click();
-    await until(
-      () =>
-        dialog.textContent?.includes("Enter a valid email address.") === true,
-    );
-  });
+		set(dialog, "[name=pgp-email]", "not an email");
+		buttonNamed(dialog, "Generate")!.click();
+		await until(() => dialog.textContent?.includes("Enter a valid email address.") === true);
+	});
 
-  test("is not offered when editing a saved key", async () => {
-    const owner = await signedIn();
-    const dialog = await addKey("PGP key", {});
-    buttonNamed(dialog, "Generate a new PGP key")!.click();
-    set(dialog, "[name=pgp-name]", "Editable");
-    buttonNamed(dialog, "Generate")!.click();
-    await until(() =>
-      dialog
-        .querySelector<HTMLTextAreaElement>("[name=private-key]")!
-        .value.includes("PGP PRIVATE KEY"),
-    );
-    dialog.querySelector("form")!.requestSubmit();
-    await until(() => owner.entries.length === 1);
+	test("is not offered when editing a saved key", async () => {
+		const owner = await signedIn();
+		const dialog = await addKey("PGP key", {});
+		buttonNamed(dialog, "Generate a new PGP key")!.click();
+		set(dialog, "[name=pgp-name]", "Editable");
+		buttonNamed(dialog, "Generate")!.click();
+		await until(() => dialog.querySelector<HTMLTextAreaElement>("[name=private-key]")!.value.includes("PGP PRIVATE KEY"));
+		dialog.querySelector("form")!.requestSubmit();
+		await until(() => owner.entries.length === 1);
 
-    [...root.querySelectorAll<HTMLButtonElement>("ul[role=list] li button")]
-      .find((button) => button.textContent?.includes("Editable"))!
-      .click();
-    await until(() => buttonNamed(root, "Edit item") !== undefined);
-    buttonNamed(root, "Edit item")!.click();
-    await until(
-      () => openDialog()?.textContent?.includes("Edit PGP key") === true,
-    );
-    expect(buttonNamed(openDialog(), "Generate a new PGP key")).toBeUndefined();
-  });
+		[...root.querySelectorAll<HTMLButtonElement>("ul[role=list] li button")].find((button) => button.textContent?.includes("Editable"))!.click();
+		await until(() => buttonNamed(root, "Edit item") !== undefined);
+		buttonNamed(root, "Edit item")!.click();
+		await until(() => openDialog()?.textContent?.includes("Edit PGP key") === true);
+		expect(buttonNamed(openDialog(), "Generate a new PGP key")).toBeUndefined();
+	});
 });
 
 describe.skipIf(serverMissing || !gpg)("PGP keys", () => {
-  let home = "";
+	let home = "";
 
-  beforeAll(() => {
-    home = mkdtempSync(join(tmpdir(), "passky-ui-gpg-"));
-  });
+	beforeAll(() => {
+		home = mkdtempSync(join(tmpdir(), "passky-ui-gpg-"));
+	});
 
-  afterAll(() => {
-    Bun.spawnSync(["gpgconf", "--homedir", home, "--kill", "all"], {
-      stdout: "ignore",
-      stderr: "ignore",
-    });
-    rmSync(home, { recursive: true, force: true });
-  });
+	afterAll(() => {
+		Bun.spawnSync(["gpgconf", "--homedir", home, "--kill", "all"], {
+			stdout: "ignore",
+			stderr: "ignore",
+		});
+		rmSync(home, { recursive: true, force: true });
+	});
 
-  const gpgRun = (...args: string[]) => {
-    const result = Bun.spawnSync(
-      [
-        gpg!,
-        "--homedir",
-        home,
-        "--batch",
-        "--yes",
-        "--pinentry-mode",
-        "loopback",
-        "--passphrase",
-        "",
-        ...args,
-      ],
-      { stdout: "pipe", stderr: "pipe" },
-    );
-    if (result.exitCode !== 0) throw new Error(result.stderr.toString());
-    return result.stdout.toString();
-  };
+	const gpgRun = (...args: string[]) => {
+		const result = Bun.spawnSync([gpg!, "--homedir", home, "--batch", "--yes", "--pinentry-mode", "loopback", "--passphrase", "", ...args], {
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+		return result.stdout.toString();
+	};
 
-  test("are imported with their user IDs and named after them", async () => {
-    const owner = await signedIn();
-    gpgRun(
-      "--quick-gen-key",
-      "Alice <alice@example.com>",
-      "ed25519",
-      "default",
-      "never",
-    );
-    const publicKey = gpgRun("--armor", "--export", "alice@example.com");
-    const privateKey = gpgRun(
-      "--armor",
-      "--export-secret-keys",
-      "alice@example.com",
-    );
+	test("are imported with their user IDs and named after them", async () => {
+		const owner = await signedIn();
+		gpgRun("--quick-gen-key", "Alice <alice@example.com>", "ed25519", "default", "never");
+		const publicKey = gpgRun("--armor", "--export", "alice@example.com");
+		const privateKey = gpgRun("--armor", "--export-secret-keys", "alice@example.com");
 
-    const dialog = await addKey("PGP key", {
-      "public-key": publicKey,
-      "private-key": privateKey,
-    });
-    dialog.querySelector("form")!.requestSubmit();
-    await until(() => owner.entries.length === 1);
-    expect(owner.entries[0]).toMatchObject({
-      website: "Alice <alice@example.com>",
-      kind: "pgp-key",
-    });
+		const dialog = await addKey("PGP key", {
+			"public-key": publicKey,
+			"private-key": privateKey,
+		});
+		dialog.querySelector("form")!.requestSubmit();
+		await until(() => owner.entries.length === 1);
+		expect(owner.entries[0]).toMatchObject({
+			website: "Alice <alice@example.com>",
+			kind: "pgp-key",
+		});
 
-    [...root.querySelectorAll<HTMLButtonElement>("ul[role=list] li button")]
-      .find((button) => button.textContent?.includes("Alice"))!
-      .click();
-    await until(() => root.textContent?.includes("User IDs") === true);
-    await until(() =>
-      metaParts(root).some(
-        (parts) => parts.join("|") === "PGP key|EdDSA Ed25519",
-      ),
-    );
-    expect(root.textContent).toContain("alice@example.com");
-  });
+		[...root.querySelectorAll<HTMLButtonElement>("ul[role=list] li button")].find((button) => button.textContent?.includes("Alice"))!.click();
+		await until(() => root.textContent?.includes("User IDs") === true);
+		await until(() => metaParts(root).some((parts) => parts.join("|") === "PGP key|EdDSA Ed25519"));
+		expect(root.textContent).toContain("alice@example.com");
+	});
 
-  test("refuse a private key pasted as the public key", async () => {
-    const owner = await signedIn();
-    gpgRun(
-      "--quick-gen-key",
-      "Bob <bob@example.com>",
-      "ed25519",
-      "default",
-      "never",
-    );
-    const privateKey = gpgRun(
-      "--armor",
-      "--export-secret-keys",
-      "bob@example.com",
-    );
+	test("refuse a private key pasted as the public key", async () => {
+		const owner = await signedIn();
+		gpgRun("--quick-gen-key", "Bob <bob@example.com>", "ed25519", "default", "never");
+		const privateKey = gpgRun("--armor", "--export-secret-keys", "bob@example.com");
 
-    const dialog = await addKey("PGP key", {
-      "key-name": "Bob",
-      "public-key": privateKey,
-    });
-    dialog.querySelector("form")!.requestSubmit();
-    await until(
-      () => dialog.textContent?.includes("not a valid public key") === true,
-    );
-    expect(owner.entries).toHaveLength(0);
-  });
+		const dialog = await addKey("PGP key", {
+			"key-name": "Bob",
+			"public-key": privateKey,
+		});
+		dialog.querySelector("form")!.requestSubmit();
+		await until(() => dialog.textContent?.includes("not a valid public key") === true);
+		expect(owner.entries).toHaveLength(0);
+	});
 });

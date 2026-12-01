@@ -2,40 +2,39 @@ import type { Platform } from "../../src/platform/platform.ts";
 import { memoryStore } from "../../src/platform/storage.ts";
 
 export function testPlatform(overrides: Partial<Platform> = {}): Platform & {
-  copied: string[];
-  saved: { name: string; content: string }[];
-  opened: string[];
+	copied: string[];
+	saved: { name: string; content: string }[];
+	opened: string[];
 } {
-  const copied: string[] = [];
-  const saved: { name: string; content: string }[] = [];
-  const opened: string[] = [];
+	const copied: string[] = [];
+	const saved: { name: string; content: string }[] = [];
+	const opened: string[] = [];
 
-  return {
-    name: "web",
-    store: memoryStore(),
-    copy: async (text) => void copied.push(text),
-    clearClipboard: async () => void copied.push(""),
-    openUrl: async (url) => void opened.push(url),
-    saveFile: async (file) =>
-      void saved.push({ name: file.name, content: file.content }),
-    securityKeys: null,
-    session: null,
-    currentTab: async () => null,
-    sshAgent: null,
-    biometrics: null,
-    compactOnly: overrides.name === "extension",
-    openInTab: null,
-    setWindowTheme: null,
-    backButton: null,
-    autofill: null,
-    passkeyRequest: null,
-    windowControls: null,
-    passkeyProvider: null,
-    waitingPasskey: null,
-    backgroundClipboard: null,
-    copied,
-    saved,
-    opened,
-    ...overrides,
-  };
+	return {
+		name: "web",
+		store: memoryStore(),
+		copy: async (text) => void copied.push(text),
+		clearClipboard: async () => void copied.push(""),
+		openUrl: async (url) => void opened.push(url),
+		saveFile: async (file) => void saved.push({ name: file.name, content: file.content }),
+		securityKeys: null,
+		session: null,
+		currentTab: async () => null,
+		sshAgent: null,
+		biometrics: null,
+		compactOnly: overrides.name === "extension",
+		openInTab: null,
+		setWindowTheme: null,
+		backButton: null,
+		autofill: null,
+		passkeyRequest: null,
+		windowControls: null,
+		passkeyProvider: null,
+		waitingPasskey: null,
+		backgroundClipboard: null,
+		copied,
+		saved,
+		opened,
+		...overrides,
+	};
 }

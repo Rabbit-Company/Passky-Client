@@ -1,164 +1,134 @@
 import { describe, expect, test } from "bun:test";
-import {
-  emptyEntry,
-  type Entry,
-  type StoredEntry,
-} from "@rabbit-company/passky-api";
+import { emptyEntry, type Entry, type StoredEntry } from "@rabbit-company/passky-api";
 
 import { autofillPicker } from "../../src/ui/views/autofill-picker.ts";
 import type { Context } from "../../src/ui/context.ts";
 import { testPlatform } from "./support.ts";
 
-function picker(
-  request: { domain: string | null; package: string | null },
-  options: { itemTypes?: boolean; apps?: string[] } = {},
-) {
-  const entries = ["github.com", "gitlab.com", "example.com"].map(
-    (website, index) =>
-      ({
-        ...emptyEntry({
-          website,
-          username: `user${index}`,
-          password: `Pass-${index}`,
-          data:
-            index === 2 && options.apps
-              ? JSON.stringify({ apps: options.apps })
-              : "",
-        }),
-        id: index + 1,
-      }) as StoredEntry,
-  );
-  const filled: string[][] = [];
-  const updated: { id: number; value: Entry }[] = [];
-  const platform = testPlatform({
-    autofill: {
-      request: async () => null,
-      fill: async (username, password) =>
-        void filled.push([username, password]),
-      enabled: async () => true,
-      setup: async () => undefined,
-    },
-  });
-  const account = {
-    entries,
-    capabilities: { itemTypes: options.itemTypes ?? true },
-    update: async (id: number, value: Entry) =>
-      void updated.push({ id, value }),
-  };
-  const context = {
-    account,
-    platform,
-    settings: { websiteIcons: false },
-  } as unknown as Context;
-  const root = autofillPicker(context, request);
-  document.body.replaceChildren(root);
-  const names = () =>
-    [...root.querySelectorAll("li p:first-child")].map(
-      (name) => name.textContent,
-    );
-  const pick = async (name: string) => {
-    [...root.querySelectorAll<HTMLButtonElement>("li button")]
-      .find((row) => row.textContent?.includes(name))!
-      .click();
-    await Bun.sleep(10);
-  };
-  return { root, filled, updated, names, pick };
+function picker(request: { domain: string | null; package: string | null }, options: { itemTypes?: boolean; apps?: string[] } = {}) {
+	const entries = ["github.com", "gitlab.com", "example.com"].map(
+		(website, index) =>
+			({
+				...emptyEntry({
+					website,
+					username: `user${index}`,
+					password: `Pass-${index}`,
+					data: index === 2 && options.apps ? JSON.stringify({ apps: options.apps }) : "",
+				}),
+				id: index + 1,
+			}) as StoredEntry,
+	);
+	const filled: string[][] = [];
+	const updated: { id: number; value: Entry }[] = [];
+	const platform = testPlatform({
+		autofill: {
+			request: async () => null,
+			fill: async (username, password) => void filled.push([username, password]),
+			enabled: async () => true,
+			setup: async () => undefined,
+		},
+	});
+	const account = {
+		entries,
+		capabilities: { itemTypes: options.itemTypes ?? true },
+		update: async (id: number, value: Entry) => void updated.push({ id, value }),
+	};
+	const context = {
+		account,
+		platform,
+		settings: { websiteIcons: false },
+	} as unknown as Context;
+	const root = autofillPicker(context, request);
+	document.body.replaceChildren(root);
+	const names = () => [...root.querySelectorAll("li p:first-child")].map((name) => name.textContent);
+	const pick = async (name: string) => {
+		[...root.querySelectorAll<HTMLButtonElement>("li button")].find((row) => row.textContent?.includes(name))!.click();
+		await Bun.sleep(10);
+	};
+	return { root, filled, updated, names, pick };
 }
 
 describe("the autofill picker", () => {
-  test("shows only the logins of the site that asked and fills the chosen one", async () => {
-    const { filled, updated, names, pick } = picker({
-      domain: "github.com",
-      package: "com.android.chrome",
-    });
-    expect(names()).toEqual(["github.com"]);
-    await pick("github.com");
-    expect(filled).toEqual([["user0", "Pass-0"]]);
-    expect(updated).toEqual([]);
-  });
+	test("shows only the logins of the site that asked and fills the chosen one", async () => {
+		const { filled, updated, names, pick } = picker({
+			domain: "github.com",
+			package: "com.android.chrome",
+		});
+		expect(names()).toEqual(["github.com"]);
+		await pick("github.com");
+		expect(filled).toEqual([["user0", "Pass-0"]]);
+		expect(updated).toEqual([]);
+	});
 
-  test("ignores a website that another app shows inside itself", async () => {
-    const { root, names, pick, filled, updated } = picker({
-      domain: "github.com",
-      package: "com.example.reader",
-    });
+	test("ignores a website that another app shows inside itself", async () => {
+		const { root, names, pick, filled, updated } = picker({
+			domain: "github.com",
+			package: "com.example.reader",
+		});
 
-    expect(names()).toEqual(["github.com", "gitlab.com", "example.com"]);
-    expect(root.querySelector("header")!.textContent).toContain(
-      "com.example.reader",
-    );
-    expect(root.querySelector("header")!.textContent).not.toContain(
-      "github.com",
-    );
-    expect(root.textContent).toContain("Passky will remember your choice.");
+		expect(names()).toEqual(["github.com", "gitlab.com", "example.com"]);
+		expect(root.querySelector("header")!.textContent).toContain("com.example.reader");
+		expect(root.querySelector("header")!.textContent).not.toContain("github.com");
+		expect(root.textContent).toContain("Passky will remember your choice.");
 
-    await pick("github.com");
-    expect(JSON.parse(updated[0]!.value.data)).toEqual({
-      apps: ["com.example.reader"],
-    });
-    expect(filled).toEqual([["user0", "Pass-0"]]);
-  });
+		await pick("github.com");
+		expect(JSON.parse(updated[0]!.value.data)).toEqual({
+			apps: ["com.example.reader"],
+		});
+		expect(filled).toEqual([["user0", "Pass-0"]]);
+	});
 
-  test("matches an app by its remembered logins even when it shows another website", () => {
-    const { names } = picker(
-      { domain: "github.com", package: "com.example.app" },
-      { apps: ["com.example.app"] },
-    );
-    expect(names()).toEqual(["example.com"]);
-  });
+	test("matches an app by its remembered logins even when it shows another website", () => {
+		const { names } = picker({ domain: "github.com", package: "com.example.app" }, { apps: ["com.example.app"] });
+		expect(names()).toEqual(["example.com"]);
+	});
 
-  test("shows every login with search when an app asks for the first time", () => {
-    const { root, names } = picker({
-      domain: null,
-      package: "com.github.android",
-    });
-    expect(names()).toEqual(["github.com", "gitlab.com", "example.com"]);
-    expect(root.textContent).toContain("Passky will remember your choice.");
+	test("shows every login with search when an app asks for the first time", () => {
+		const { root, names } = picker({
+			domain: null,
+			package: "com.github.android",
+		});
+		expect(names()).toEqual(["github.com", "gitlab.com", "example.com"]);
+		expect(root.textContent).toContain("Passky will remember your choice.");
 
-    const search = root.querySelector<HTMLInputElement>("input[type=search]")!;
-    search.value = "lab";
-    search.dispatchEvent(new Event("input"));
-    expect(names()).toEqual(["gitlab.com"]);
-  });
+		const search = root.querySelector<HTMLInputElement>("input[type=search]")!;
+		search.value = "lab";
+		search.dispatchEvent(new Event("input"));
+		expect(names()).toEqual(["gitlab.com"]);
+	});
 
-  test("remembers the app on the chosen login before filling", async () => {
-    const { filled, updated, pick } = picker({
-      domain: null,
-      package: "com.github.android",
-    });
-    await pick("gitlab.com");
+	test("remembers the app on the chosen login before filling", async () => {
+		const { filled, updated, pick } = picker({
+			domain: null,
+			package: "com.github.android",
+		});
+		await pick("gitlab.com");
 
-    expect(updated).toHaveLength(1);
-    expect(updated[0]!.id).toBe(2);
-    expect(JSON.parse(updated[0]!.value.data)).toEqual({
-      apps: ["com.github.android"],
-    });
-    expect((updated[0]!.value as Partial<StoredEntry>).id).toBeUndefined();
-    expect(filled).toEqual([["user1", "Pass-1"]]);
-  });
+		expect(updated).toHaveLength(1);
+		expect(updated[0]!.id).toBe(2);
+		expect(JSON.parse(updated[0]!.value.data)).toEqual({
+			apps: ["com.github.android"],
+		});
+		expect((updated[0]!.value as Partial<StoredEntry>).id).toBeUndefined();
+		expect(filled).toEqual([["user1", "Pass-1"]]);
+	});
 
-  test("offers remembered logins first and does not save them again", async () => {
-    const { root, updated, names, pick } = picker(
-      { domain: null, package: "com.example.app" },
-      { apps: ["com.example.app"] },
-    );
-    expect(names()).toEqual(["example.com"]);
-    expect(root.textContent).not.toContain("Passky will remember your choice.");
-    await pick("example.com");
-    expect(updated).toEqual([]);
-  });
+	test("offers remembered logins first and does not save them again", async () => {
+		const { root, updated, names, pick } = picker({ domain: null, package: "com.example.app" }, { apps: ["com.example.app"] });
+		expect(names()).toEqual(["example.com"]);
+		expect(root.textContent).not.toContain("Passky will remember your choice.");
+		await pick("example.com");
+		expect(updated).toEqual([]);
+	});
 
-  test("never remembers a browser or saves on servers without item types", async () => {
-    const browser = picker({ domain: null, package: "com.android.chrome" });
-    await browser.pick("github.com");
-    expect(browser.updated).toEqual([]);
+	test("never remembers a browser or saves on servers without item types", async () => {
+		const browser = picker({ domain: null, package: "com.android.chrome" });
+		await browser.pick("github.com");
+		expect(browser.updated).toEqual([]);
 
-    const legacy = picker(
-      { domain: null, package: "com.github.android" },
-      { itemTypes: false },
-    );
-    await legacy.pick("github.com");
-    expect(legacy.updated).toEqual([]);
-    expect(legacy.filled).toEqual([["user0", "Pass-0"]]);
-  });
+		const legacy = picker({ domain: null, package: "com.github.android" }, { itemTypes: false });
+		await legacy.pick("github.com");
+		expect(legacy.updated).toEqual([]);
+		expect(legacy.filled).toEqual([["user0", "Pass-0"]]);
+	});
 });

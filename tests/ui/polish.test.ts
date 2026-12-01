@@ -1,12 +1,4 @@
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  setDefaultTimeout,
-  test,
-} from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 
 import type { Account } from "../../src/core/account.ts";
 import { register } from "../../src/core/connect.ts";
@@ -30,135 +22,125 @@ let context: Context;
 let platform: ReturnType<typeof testPlatform>;
 
 async function until(check: () => boolean, timeout = 10_000): Promise<void> {
-  const started = Date.now();
-  while (!check()) {
-    if (Date.now() - started > timeout) throw new Error("timed out");
-    await Bun.sleep(20);
-  }
+	const started = Date.now();
+	while (!check()) {
+		if (Date.now() - started > timeout) throw new Error("timed out");
+		await Bun.sleep(20);
+	}
 }
 
 const buttonNamed = (scope: ParentNode, name: string) =>
-  [...scope.querySelectorAll<HTMLButtonElement>("button")].find(
-    (candidate) =>
-      candidate.textContent?.trim() === name ||
-      candidate.getAttribute("aria-label") === name,
-  );
+	[...scope.querySelectorAll<HTMLButtonElement>("button")].find(
+		(candidate) => candidate.textContent?.trim() === name || candidate.getAttribute("aria-label") === name,
+	);
 const press = (key: string) =>
-  document.dispatchEvent(
-    new KeyboardEvent("keydown", {
-      key,
-      ctrlKey: true,
-      bubbles: true,
-      cancelable: true,
-    }),
-  );
+	document.dispatchEvent(
+		new KeyboardEvent("keydown", {
+			key,
+			ctrlKey: true,
+			bubbles: true,
+			cancelable: true,
+		}),
+	);
 
 async function start(overrides: Partial<Platform> = {}): Promise<Account> {
-  root = document.createElement("div");
-  document.body.replaceChildren(root);
-  platform = testPlatform(overrides);
-  context = await startApp(root, platform, "10.0.0");
-  counter += 1;
-  const account = await register(
-    server.url,
-    `polishuser${counter}`,
-    `polish${counter}@example.com`,
-    "correct horse battery staple",
-    { pins: new KdfPins(memoryStore()), securityKeys: null },
-    fast,
-  );
-  context.setAccount(account);
-  context.show({ name: "main", section: "vault" });
-  return account;
+	root = document.createElement("div");
+	document.body.replaceChildren(root);
+	platform = testPlatform(overrides);
+	context = await startApp(root, platform, "10.0.0");
+	counter += 1;
+	const account = await register(
+		server.url,
+		`polishuser${counter}`,
+		`polish${counter}@example.com`,
+		"correct horse battery staple",
+		{ pins: new KdfPins(memoryStore()), securityKeys: null },
+		fast,
+	);
+	context.setAccount(account);
+	context.show({ name: "main", section: "vault" });
+	return account;
 }
 
 beforeAll(async () => {
-  if (serverMissing) return;
-  server = await startServer();
+	if (serverMissing) return;
+	server = await startServer();
 });
 
 afterAll(async () => {
-  if (serverMissing) return;
-  await server.stop();
+	if (serverMissing) return;
+	await server.stop();
 });
 
 beforeEach(() => {
-  for (const dialog of document.querySelectorAll("dialog")) dialog.remove();
+	for (const dialog of document.querySelectorAll("dialog")) dialog.remove();
 });
 
 describe.skipIf(serverMissing)("master password hints", () => {
-  test("explain what would make the password stronger", () => {
-    expect(strengthHint("")).toBeNull();
-    expect(strengthHint("short1!")).toBe("hintTooShort");
-    expect(strengthHint("aaaabbbbccccdddd")).toBe("hintRepeats");
-    expect(strengthHint("abcdefghijkl")).toBe("hintVariety");
-    expect(strengthHint("correct horse battery staple 2026")).toBeNull();
-  });
+	test("explain what would make the password stronger", () => {
+		expect(strengthHint("")).toBeNull();
+		expect(strengthHint("short1!")).toBe("hintTooShort");
+		expect(strengthHint("aaaabbbbccccdddd")).toBe("hintRepeats");
+		expect(strengthHint("abcdefghijkl")).toBe("hintVariety");
+		expect(strengthHint("correct horse battery staple 2026")).toBeNull();
+	});
 
-  test("show under the meter while registering", async () => {
-    root = document.createElement("div");
-    document.body.replaceChildren(root);
-    context = await startApp(root, testPlatform(), "10.0.0");
-    context.show({ name: "register" });
+	test("show under the meter while registering", async () => {
+		root = document.createElement("div");
+		document.body.replaceChildren(root);
+		context = await startApp(root, testPlatform(), "10.0.0");
+		context.show({ name: "register" });
 
-    const input = root.querySelector<HTMLInputElement>("input[name=password]")!;
-    input.value = "short";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(root.textContent).toContain("Use at least 12 characters.");
-  });
+		const input = root.querySelector<HTMLInputElement>("input[name=password]")!;
+		input.value = "short";
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+		expect(root.textContent).toContain("Use at least 12 characters.");
+	});
 });
 
 describe.skipIf(serverMissing)("the busy bar", () => {
-  test("is part of every sign-in card", async () => {
-    root = document.createElement("div");
-    document.body.replaceChildren(root);
-    context = await startApp(root, testPlatform(), "10.0.0");
-    expect(
-      root.querySelector("[data-auth-card] [data-busy-bar]"),
-    ).not.toBeNull();
-  });
+	test("is part of every sign-in card", async () => {
+		root = document.createElement("div");
+		document.body.replaceChildren(root);
+		context = await startApp(root, testPlatform(), "10.0.0");
+		expect(root.querySelector("[data-auth-card] [data-busy-bar]")).not.toBeNull();
+	});
 });
 
 describe.skipIf(serverMissing)("the generator history", () => {
-  test("remembers copied passwords until Passky locks", async () => {
-    const account = await start();
-    context.show({ name: "main", section: "generator" });
-    buttonNamed(root, "Copy password")!.click();
-    await until(
-      () => root.querySelector("ul[aria-label='Recently copied'] li") !== null,
-    );
-    const copied = platform.copied.at(-1)!;
-    expect(
-      root.querySelector("ul[aria-label='Recently copied']")!.textContent,
-    ).toContain(copied);
+	test("remembers copied passwords until Passky locks", async () => {
+		const account = await start();
+		context.show({ name: "main", section: "generator" });
+		buttonNamed(root, "Copy password")!.click();
+		await until(() => root.querySelector("ul[aria-label='Recently copied'] li") !== null);
+		const copied = platform.copied.at(-1)!;
+		expect(root.querySelector("ul[aria-label='Recently copied']")!.textContent).toContain(copied);
 
-    account.lock();
-    context.show({ name: "locked" });
-    await account.unlock("correct horse battery staple");
-    context.show({ name: "main", section: "generator" });
-    expect(root.querySelector("ul[aria-label='Recently copied']")).toBeNull();
-  });
+		account.lock();
+		context.show({ name: "locked" });
+		await account.unlock("correct horse battery staple");
+		context.show({ name: "main", section: "generator" });
+		expect(root.querySelector("ul[aria-label='Recently copied']")).toBeNull();
+	});
 });
 
 describe.skipIf(serverMissing)("desktop shortcuts", () => {
-  test("lock with Ctrl+L and add with Ctrl+N in the desktop app", async () => {
-    const account = await start({ name: "app" });
-    context.show({ name: "main", section: "settings" });
+	test("lock with Ctrl+L and add with Ctrl+N in the desktop app", async () => {
+		const account = await start({ name: "app" });
+		context.show({ name: "main", section: "settings" });
 
-    press("n");
-    await until(
-      () => document.querySelector("dialog[open], [role=menu]") !== null,
-    );
-    document.querySelector("[role=menu]")?.remove();
+		press("n");
+		await until(() => document.querySelector("dialog[open], [role=menu]") !== null);
+		document.querySelector("[role=menu]")?.remove();
 
-    press("l");
-    expect(account.locked).toBe(true);
-    expect(root.textContent).toContain("Vault locked");
-  });
+		press("l");
+		expect(account.locked).toBe(true);
+		expect(root.textContent).toContain("Vault locked");
+	});
 
-  test("leave the browser keys alone on the web", async () => {
-    const account = await start();
-    press("l");
-    expect(account.locked).toBe(false);
-  });
+	test("leave the browser keys alone on the web", async () => {
+		const account = await start();
+		press("l");
+		expect(account.locked).toBe(false);
+	});
 });
