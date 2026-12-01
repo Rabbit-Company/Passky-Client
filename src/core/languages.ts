@@ -1,4 +1,4 @@
-export const languages = { en: "English", fr: "Français" } as const;
+export const languages = { en: "English", de: "Deutsch", fr: "Français" } as const;
 
 export type Language = keyof typeof languages;
 

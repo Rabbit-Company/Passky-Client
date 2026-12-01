@@ -39,8 +39,9 @@ describe("choosing the language", () => {
 
 	test("follows the first supported system language", () => {
 		expect(systemLanguage(["fr-CA", "en-US"])).toBe("fr");
-		expect(systemLanguage(["de-DE", "fr-FR"])).toBe("fr");
-		expect(systemLanguage(["de-DE"])).toBe("en");
+		expect(systemLanguage(["it-IT", "fr-FR"])).toBe("fr");
+		expect(systemLanguage(["de-CH", "fr-CH"])).toBe("de");
+		expect(systemLanguage(["it-IT"])).toBe("en");
 		expect(systemLanguage([])).toBe("en");
 	});
 

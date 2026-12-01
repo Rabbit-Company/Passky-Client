@@ -1,6 +1,7 @@
 import { ErrorCode, errorMessage } from "@rabbit-company/passky-api";
 
 import { isLanguage, languages, type Language } from "../core/languages.ts";
+import german from "../locales/de.json";
 import french from "../locales/fr.json";
 
 export const en = {
@@ -603,7 +604,7 @@ export interface Catalog {
 
 export { isLanguage, languages, type Language };
 
-export const catalogs: Record<Exclude<Language, "en">, Catalog> = { fr: french };
+export const catalogs: Record<Exclude<Language, "en">, Catalog> = { de: german, fr: french };
 
 let current: Language = "en";
 

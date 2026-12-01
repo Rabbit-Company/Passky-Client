@@ -158,7 +158,7 @@ describe("the background script", () => {
 
 describe("the manifests", () => {
 	test("have their name and description in every language", async () => {
-		const locales = ["en", "fr"];
+		const locales = ["en", "de", "fr"];
 		for (const browser of ["chromium", "firefox"] as const) {
 			const built = manifest(browser, "10.0.0");
 			const keys = JSON.stringify(built)

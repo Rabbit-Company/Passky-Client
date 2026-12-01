@@ -75,9 +75,9 @@ Passky is built on zero-knowledge encryption. Your master password and your data
 
 ## Translations
 
-Passky is available in English and French. It follows the language of your system, and you can choose another one under Settings, Appearance.
+Passky is available in English, German and French. It follows the language of your system, and you can choose another one under Settings, Appearance.
 
-Most French texts are new, so corrections from native speakers are very welcome. [Open an issue](https://github.com/Rabbit-Company/Passky-Client/issues) or a pull request for `src/locales/fr.json`. To add a language, copy `src/locales/fr.json`, translate it, add the language to `src/core/languages.ts` and its file to `catalogs` in `src/ui/i18n.ts`. `bun test tests/locales.test.ts` checks that every text and placeholder is there.
+Most German and French texts are new, so corrections from native speakers are very welcome. [Open an issue](https://github.com/Rabbit-Company/Passky-Client/issues) or a pull request for the file in `src/locales`. To add a language, copy `src/locales/fr.json`, translate it, add the language to `src/core/languages.ts` and its file to `catalogs` in `src/ui/i18n.ts`. `bun test tests/locales.test.ts` checks that every text and placeholder is there.
 
 ## Development
 

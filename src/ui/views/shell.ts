@@ -52,7 +52,7 @@ export function shell(context: Context, active: Section, content: HTMLElement): 
 				type: "button",
 				class: cx(
 					compact
-						? "flex flex-1 flex-col items-center gap-1 py-2 text-xs font-medium"
+						? "flex min-w-0 flex-1 flex-col items-center gap-1 px-0.5 py-2 text-xs font-medium"
 						: "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium",
 					item.section === active
 						? compact
@@ -66,7 +66,7 @@ export function shell(context: Context, active: Section, content: HTMLElement): 
 				},
 			},
 			icon(item.icon, compact ? "size-6" : "size-5"),
-			t(compact ? item.short : item.label),
+			compact ? h("span", { class: "max-w-full truncate" }, t(item.short)) : t(item.label),
 		);
 
 	const sidebar = h(

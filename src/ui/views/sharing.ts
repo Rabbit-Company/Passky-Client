@@ -16,11 +16,9 @@ import { editEntry, entryDetail, itemAvatar, itemSubtitle, newItemChoices, type 
 
 type Invite = Exclude<Role, "owner">;
 
-const roleLabels: Record<Role, string> = {
-	owner: t("roleOwner"),
-	editor: t("roleEditor"),
-	viewer: t("roleViewer"),
-};
+const roleKeys = { owner: "roleOwner", editor: "roleEditor", viewer: "roleViewer" } as const;
+
+const roleLabel = (role: Role) => t(roleKeys[role]);
 
 function failing<T>(work: Promise<T>): Promise<T> {
 	return work.catch((caught) => Promise.reject(new Error(describeError(caught))));
@@ -426,7 +424,7 @@ export function sharingView(context: Context): HTMLElement {
 				h(
 					"p",
 					{ class: "mt-0.5 truncate text-xs text-gray-500 dark:text-gray-400" },
-					folder.owner === sharing.me.username ? t("membersCount", { count: folder.members.length }) : `${folder.owner} (${roleLabels[folder.role]})`,
+					folder.owner === sharing.me.username ? t("membersCount", { count: folder.members.length }) : `${folder.owner} (${roleLabel(folder.role)})`,
 				),
 			),
 		);
@@ -687,7 +685,7 @@ export function sharingView(context: Context): HTMLElement {
 						h("p", { class: "text-sm text-gray-500 dark:text-gray-400" }, t("membersCount", { count: folder.members.length })),
 					),
 				),
-				h("div", { class: "mt-4 flex flex-wrap gap-2" }, ...folder.members.map((member) => badge(`${member.username} (${roleLabels[member.role]})`))),
+				h("div", { class: "mt-4 flex flex-wrap gap-2" }, ...folder.members.map((member) => badge(`${member.username} (${roleLabel(member.role)})`))),
 				canEdit || owner
 					? h(
 							"div",

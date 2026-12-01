@@ -1,0 +1,8 @@
+<resources>
+    <string name="autofill_title">"Mit Passky ausfüllen"</string>
+    <string name="autofill_unlock">"Entsperren, um Zugangsdaten auszuwählen"</string>
+    <string name="passkey_save">"Passkey in Ihrem Passky-Tresor speichern"</string>
+    <string name="passkey_use">"Einen in Passky gespeicherten Passkey verwenden"</string>
+    <string name="biometric_title">"Passky entsperren"</string>
+    <string name="biometric_cancel">"Master-Passwort verwenden"</string>
+</resources>
