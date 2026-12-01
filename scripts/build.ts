@@ -1,0 +1,207 @@
+import { cp, mkdir, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { watch } from "node:fs";
+
+import { PASSKEY_ORIGINS } from "../src/extension/passkey-messages.ts";
+
+const targets = ["app", "web", "chromium", "firefox"] as const;
+type Target = (typeof targets)[number];
+
+const args = new Set(process.argv.slice(2));
+const target = (targets.find((name) => args.has(`--${name}`)) ??
+  "app") as Target;
+const development = args.has("--watch") || args.has("--dev");
+const output = join("dist", target);
+const argon2id = join("node_modules", "@rabbit-company", "argon2id", "module");
+
+export const contentSecurityPolicy = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "style-src 'self'",
+  "img-src 'self' data: https://icons.duckduckgo.com",
+  "connect-src 'self' https: http: ipc: http://ipc.localhost",
+  "worker-src 'self'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join("; ");
+
+const extensionTargets = new Set<Target>(["chromium", "firefox"]);
+
+export function manifest(
+  browser: "chromium" | "firefox",
+  version: string,
+): Record<string, unknown> {
+  const icons = {
+    16: "icons/logo16.png",
+    32: "icons/logo32.png",
+    48: "icons/logo48.png",
+    128: "icons/logo128.png",
+  };
+
+  return {
+    manifest_version: 3,
+    name: "Passky - Password Manager",
+    short_name: "Passky",
+    description: "Simple, modern, open source and secure password manager.",
+    version,
+    homepage_url: "https://passky.org",
+    permissions: [
+      "storage",
+      "alarms",
+      "activeTab",
+      "scripting",
+      "clipboardWrite",
+      ...(browser === "chromium" ? ["offscreen"] : []),
+    ],
+    optional_host_permissions: PASSKEY_ORIGINS,
+    optional_permissions:
+      browser === "firefox"
+        ? ["clipboardRead", ...PASSKEY_ORIGINS]
+        : ["clipboardRead"],
+    action: {
+      default_popup: "index.html",
+      default_title: "Passky",
+      default_icon: icons,
+    },
+    icons,
+    background:
+      browser === "chromium"
+        ? { service_worker: "background.js" }
+        : { scripts: ["background.js"] },
+    content_security_policy: {
+      extension_pages:
+        "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    },
+    ...(browser === "firefox"
+      ? {
+          browser_specific_settings: {
+            gecko: {
+              id: "{c27461c5-20e7-47b4-9e82-9f48e8d5e005}",
+              strict_min_version: "128.0",
+            },
+          },
+        }
+      : { minimum_chrome_version: "116" }),
+  };
+}
+
+async function run(command: string[]): Promise<void> {
+  const child = Bun.spawn(command, { stdout: "inherit", stderr: "inherit" });
+  if ((await child.exited) !== 0)
+    throw new Error(`${command.join(" ")} failed`);
+}
+
+async function build(): Promise<void> {
+  const started = performance.now();
+
+  await rm(output, { recursive: true, force: true });
+  await mkdir(output, { recursive: true });
+  await run([process.execPath, "scripts/icons.ts"]);
+  await run([process.execPath, "scripts/suffixes.ts"]);
+
+  const bundle = await Bun.build({
+    entrypoints: ["src/main.ts"],
+    outdir: output,
+    naming: "app.js",
+    target: "browser",
+    format: "esm",
+    minify: !development,
+    sourcemap: development ? "linked" : "none",
+    define: { "process.env.PASSKY_TARGET": JSON.stringify(target) },
+  });
+
+  if (!bundle.success) {
+    for (const log of bundle.logs) console.error(log);
+    throw new Error("Bundling failed");
+  }
+
+  await run([
+    process.execPath,
+    "x",
+    "@tailwindcss/cli",
+    "-i",
+    "src/styles/app.css",
+    "-o",
+    join(output, "app.css"),
+    ...(development ? [] : ["--minify"]),
+  ]);
+
+  let html = (await Bun.file("src/index.html").text()).replace(
+    "%CONTENT_SECURITY_POLICY%",
+    contentSecurityPolicy,
+  );
+  if (extensionTargets.has(target))
+    html = html.replace('<html lang="en">', '<html lang="en" class="popup">');
+  await Bun.write(join(output, "index.html"), html);
+  await cp("src/assets", join(output, "assets"), { recursive: true });
+  await cp(
+    join(argon2id, "argon2id_worker.js"),
+    join(output, "argon2id_worker.js"),
+  );
+  await cp(
+    join(argon2id, "argon2id_wasm_bg.wasm"),
+    join(output, "argon2id_wasm_bg.wasm"),
+  );
+
+  if (extensionTargets.has(target))
+    await buildExtension(target as "chromium" | "firefox");
+
+  console.log(
+    `Built ${target} in ${Math.round(performance.now() - started)} ms`,
+  );
+}
+
+async function buildExtension(browser: "chromium" | "firefox"): Promise<void> {
+  for (const [entry, name] of [
+    ["src/extension/background.ts", "background.js"],
+    ["src/extension/passkey-page-entry.ts", "passkey-page.js"],
+    ["src/extension/passkey-bridge-entry.ts", "passkey-bridge.js"],
+    ...(browser === "chromium"
+      ? ([["src/extension/offscreen-entry.ts", "offscreen.js"]] as const)
+      : []),
+  ]) {
+    const script = await Bun.build({
+      entrypoints: [entry],
+      outdir: output,
+      naming: name,
+      target: "browser",
+      format: "iife",
+      minify: !development,
+    });
+    if (!script.success) {
+      for (const log of script.logs) console.error(log);
+      throw new Error(`Bundling ${name} failed`);
+    }
+  }
+
+  const { version } = (await Bun.file("package.json").json()) as {
+    version: string;
+  };
+  await Bun.write(
+    join(output, "manifest.json"),
+    `${JSON.stringify(manifest(browser, version), null, "\t")}\n`,
+  );
+  await cp("src/extension/icons", join(output, "icons"), { recursive: true });
+  if (browser === "chromium")
+    await Bun.write(
+      join(output, "offscreen.html"),
+      '<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8"><script src="offscreen.js"></script></head>\n</html>\n',
+    );
+}
+
+if (import.meta.main) {
+  await build();
+
+  if (args.has("--watch")) {
+    let pending: ReturnType<typeof setTimeout> | undefined;
+    watch("src", { recursive: true }, (_event, file) => {
+      if (file?.includes("icons.generated")) return;
+      clearTimeout(pending);
+      pending = setTimeout(
+        () => build().catch((error) => console.error(error)),
+        100,
+      );
+    });
+  }
+}

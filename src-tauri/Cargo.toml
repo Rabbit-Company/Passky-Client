@@ -1,0 +1,106 @@
+[package]
+name = "passky"
+version = "10.0.0"
+description = "Passky password manager"
+authors = ["Rabbit Company <info@rabbit-company.com>"]
+license = "EUPL-1.2"
+repository = "https://github.com/Rabbit-Company/Passky-Client"
+edition = "2024"
+rust-version = "1.85"
+
+[lib]
+name = "passky_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.0", features = [] }
+
+[dependencies]
+tauri = { version = "2.13.0", features = [] }
+tauri-plugin-clipboard-manager = "2.5.0"
+tauri-plugin-opener = "2.7.3"
+url = "2.5.9"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+base64 = "0.22"
+tokio = { version = "1.54.1", features = ["time", "sync", "macros"] }
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+ssh-key = { version = "0.6", default-features = false, features = [
+  "std",
+  "ed25519",
+  "ecdsa",
+  "p256",
+  "p384",
+  "p521",
+  "rsa",
+  "encryption",
+  "getrandom",
+] }
+ssh-encoding = { version = "0.2", features = ["alloc"] }
+rsa = { version = "0.9", features = ["sha2"] }
+
+[target.'cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))'.dependencies]
+authenticator = { version = "0.5.0", default-features = false, features = [
+  "crypto_rust",
+] }
+serde_cbor = "0.11"
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+futures-util = { version = "0.3.34", default-features = false }
+oo7 = { version = "0.5.0", default-features = false, features = [
+  "tokio",
+  "native_crypto",
+] }
+zbus = { version = "5.13.2", default-features = false, features = ["tokio"] }
+
+[target."cfg(windows)".dependencies]
+windows = { version = "0.62.2", features = [
+  "Foundation",
+  "Security_Credentials",
+  "Security_Credentials_UI",
+  "Security_Cryptography",
+  "Storage_Streams",
+  "Win32_Foundation",
+  "Win32_Networking_WindowsWebServices",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_Security_Cryptography",
+  "Win32_Storage_FileSystem",
+  "Win32_System_DataExchange",
+  "Win32_System_IO",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Memory",
+  "Win32_System_Pipes",
+  "Win32_System_Services",
+  "Win32_System_Threading",
+  "Win32_System_WinRT",
+  "Win32_UI_WindowsAndMessaging",
+] }
+windows-future = "0.3.2"
+chacha20poly1305 = "0.10"
+getrandom = "0.3"
+hkdf = "0.12"
+x25519-dalek = { version = "2", features = ["static_secrets", "zeroize"] }
+zeroize = "1"
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["rt", "rt-multi-thread"] }
+chacha20poly1305 = "0.10"
+getrandom = "0.3"
+hkdf = "0.12"
+x25519-dalek = { version = "2", features = ["static_secrets", "zeroize"] }
+zeroize = "1"

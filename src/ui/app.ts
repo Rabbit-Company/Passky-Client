@@ -1,0 +1,430 @@
+import { SecretClipboard } from "../core/clipboard.ts";
+import { sessionEnded, type Account } from "../core/account.ts";
+import { restore } from "../core/connect.ts";
+import { readKeyData } from "../core/items.ts";
+import type { AccountSnapshot } from "../core/snapshot.ts";
+import { IdleTimer } from "../core/idle.ts";
+import { KdfPins } from "../core/kdf-pins.ts";
+import { loadSettings, saveSettings } from "../core/settings.ts";
+import type { Platform } from "../platform/platform.ts";
+import { clearBackLayers, closeTopLayer } from "./back.ts";
+import { autofillPicker } from "./views/autofill-picker.ts";
+import { passkeyApproval } from "./views/passkey-approval.ts";
+import { showAgentPrompt } from "./components/agent-prompt.ts";
+import { titleBar } from "./components/title-bar.ts";
+import { blockContextMenu } from "./context-menu.ts";
+import { narrowQuery, neededHeight, readForm, restoreForm } from "./compact.ts";
+import { toast } from "./components/toast.ts";
+import type { Context, Screen, Section } from "./context.ts";
+import { replace } from "./dom.ts";
+import { t } from "./i18n.ts";
+import { lockedView, registerView, signInView } from "./views/auth.ts";
+import { forgetCopiedPasswords, generatorView } from "./views/generator.ts";
+import { settingsView, upgradeSecurity } from "./views/settings.ts";
+import { sharingView } from "./views/sharing.ts";
+import { shell } from "./views/shell.ts";
+import { transferView } from "./views/transfer.ts";
+import { vaultView } from "./views/vault.ts";
+
+type AuthScreen = Exclude<Screen["name"], "main">;
+
+const authViews: Record<AuthScreen, (context: Context) => HTMLElement> = {
+  "sign-in": signInView,
+  register: registerView,
+  locked: lockedView,
+};
+
+const sections: Record<Section, (context: Context) => HTMLElement> = {
+  vault: vaultView,
+  sharing: sharingView,
+  generator: generatorView,
+  transfer: transferView,
+  settings: settingsView,
+};
+
+const offeredUpgrade = new WeakSet<Account>();
+
+export interface AppOptions {
+  mainView?: (context: Context) => HTMLElement;
+}
+
+export async function startApp(
+  root: HTMLElement,
+  platform: Platform,
+  version: string,
+  options: AppOptions = {},
+): Promise<Context> {
+  const settings = await loadSettings(platform.store);
+  const darkScheme = window.matchMedia("(prefers-color-scheme: dark)");
+  let idle: IdleTimer | null = null;
+
+  const applyTheme = () => {
+    const dark =
+      context.settings.theme === "dark" ||
+      (context.settings.theme === "system" && darkScheme.matches);
+    document.documentElement.classList.toggle("dark", dark);
+    void platform
+      .setWindowTheme?.(
+        context.settings.theme === "system" ? null : context.settings.theme,
+      )
+      .catch(() => undefined);
+  };
+
+  let current: Screen = { name: "sign-in" };
+  const autofillRequest =
+    (await platform.autofill?.request().catch(() => null)) ?? null;
+  const passkeyChannel =
+    (await platform.passkeyRequest?.().catch(() => null)) ?? null;
+  const narrow = window.matchMedia(narrowQuery);
+  const availableHeight = () => root.clientHeight || window.innerHeight;
+  const fullHeights = new Map<AuthScreen, number>();
+  const wantsCompact = (name: AuthScreen) =>
+    platform.compactOnly ||
+    narrow.matches ||
+    (fullHeights.get(name) ?? 0) > availableHeight();
+
+  let relayoutFrame = 0;
+  const scheduleRelayout = () => {
+    cancelAnimationFrame(relayoutFrame);
+    relayoutFrame = requestAnimationFrame(() => relayout());
+  };
+  const contentWatch =
+    typeof ResizeObserver === "undefined"
+      ? null
+      : new ResizeObserver(scheduleRelayout);
+
+  const renderAuth = (name: AuthScreen) => {
+    contentWatch?.disconnect();
+    context.compact = wantsCompact(name);
+    replace(root, authViews[name](context));
+    if (context.compact) return;
+
+    const content = root.querySelector("[data-auth-content]");
+    if (content) contentWatch?.observe(content);
+
+    const needed = neededHeight(root);
+    if (needed === null) return;
+    fullHeights.set(name, needed);
+    if (needed <= availableHeight()) return;
+
+    context.compact = true;
+    replace(root, authViews[name](context));
+  };
+  let savedAt = 0;
+  let agentKeys = "[]";
+
+  let passkeySites = "";
+  const syncPasskeySites = () => {
+    const provider = platform.passkeyProvider;
+    const account = context.account;
+    if (!provider || (account && account.locked)) return;
+
+    const sites = account
+      ? [
+          ...new Set(
+            account.entries
+              .filter((entry) => entry.kind === "passkey")
+              .map((entry) => entry.website),
+          ),
+        ].sort()
+      : [];
+    const signature = sites.join("\n");
+    if (signature === passkeySites) return;
+    passkeySites = signature;
+    void provider.remember(sites).catch(() => undefined);
+  };
+
+  const syncAgent = () => {
+    const agent = platform.sshAgent;
+    if (!agent) return;
+
+    const account = context.account;
+    const keys =
+      account && !account.locked
+        ? account.entries
+            .filter((entry) => entry.kind === "ssh-key")
+            .map((entry) => ({
+              id: entry.id,
+              name: entry.website,
+              privateKey: readKeyData(entry.data).privateKey,
+              passphrase: entry.password,
+            }))
+            .filter((key) => key.privateKey)
+        : [];
+
+    const signature = JSON.stringify(keys);
+    if (signature === agentKeys) return;
+    agentKeys = signature;
+    void agent.setKeys(keys).catch(() => undefined);
+  };
+
+  const persist = () => {
+    const store = platform.session;
+    if (!store) return;
+
+    savedAt = Date.now();
+    const account = context.account;
+    if (!account) return void store.clear().catch(() => undefined);
+    void store
+      .save(
+        account.snapshot(),
+        Date.now() + context.settings.autoLockMinutes * 60_000,
+      )
+      .catch(() => undefined);
+  };
+
+  const persistOnActivity = () => {
+    if (Date.now() - savedAt > 10_000) persist();
+  };
+
+  const lockForInactivity = () => {
+    if (!context.account || context.account.locked) return;
+    context.account.lock();
+    persist();
+    syncAgent();
+    syncPasskeySites();
+    void context.clipboard.clear();
+    context.show({ name: "locked" });
+  };
+
+  const context: Context = {
+    platform,
+    pins: new KdfPins(platform.store),
+    clipboard: new SecretClipboard(platform),
+    settings,
+    account: null,
+    version,
+    compact: platform.compactOnly,
+
+    async updateSettings(changes) {
+      Object.assign(context.settings, changes);
+      await saveSettings(platform.store, context.settings);
+      applyTheme();
+      idle?.setMinutes(context.settings.autoLockMinutes);
+    },
+
+    setAccount(account) {
+      if (context.account !== account)
+        void context.account?.signOut().catch(() => undefined);
+      context.account = account;
+      idle?.stop();
+      idle = account
+        ? new IdleTimer(context.settings.autoLockMinutes, lockForInactivity)
+        : null;
+      if (!account) void context.clipboard.clear();
+      persist();
+      syncAgent();
+      syncPasskeySites();
+    },
+
+    show(screen: Screen) {
+      for (const dialog of document.querySelectorAll("dialog[open]"))
+        (dialog as HTMLDialogElement).close();
+      document.querySelector("[data-menu]")?.remove();
+      clearBackLayers();
+
+      const account = context.account;
+      if ((screen.name === "main" || screen.name === "locked") && !account)
+        return context.show({ name: "sign-in" });
+      if (screen.name === "main" && account?.locked)
+        return context.show({ name: "locked" });
+
+      current = screen;
+      if (screen.name !== "main") forgetCopiedPasswords();
+      if (account) persist();
+      syncAgent();
+      syncPasskeySites();
+
+      if (screen.name === "main")
+        replace(
+          root,
+          options.mainView
+            ? options.mainView(context)
+            : passkeyChannel
+              ? passkeyApproval(context, passkeyChannel)
+              : autofillRequest
+                ? autofillPicker(context, autofillRequest)
+                : shell(
+                    context,
+                    screen.section,
+                    sections[screen.section](context),
+                  ),
+        );
+      else renderAuth(screen.name);
+    },
+
+    unlocked(method) {
+      const account = context.account;
+      if (!account) return;
+
+      if (method === "password")
+        void platform.biometrics
+          ?.renew(account.snapshot())
+          .catch(() => undefined);
+      context.show({ name: "main", section: "vault" });
+      refreshInBackground(account);
+      if (method === "password") context.offerSecurityUpgrade();
+    },
+
+    offerSecurityUpgrade() {
+      const account = context.account;
+      if (
+        !account?.canUpgradeSecurity ||
+        passkeyChannel ||
+        autofillRequest ||
+        offeredUpgrade.has(account)
+      )
+        return;
+
+      offeredUpgrade.add(account);
+      upgradeSecurity(context, true);
+    },
+
+    async copySecret(text, field) {
+      try {
+        await context.clipboard.copy(
+          text,
+          context.settings.clipboardClearSeconds,
+        );
+        toast(
+          t("copied", {
+            field,
+            seconds: context.settings.clipboardClearSeconds,
+          }),
+        );
+        return true;
+      } catch {
+        toast(t("errorGeneric"), "error");
+        return false;
+      }
+    },
+  };
+
+  const refreshInBackground = (account: Account) => {
+    void account
+      .refresh()
+      .then(() => {
+        if (
+          context.account === account &&
+          current.name === "main" &&
+          !document.querySelector("dialog[open]")
+        )
+          context.show(current);
+      })
+      .catch((caught) => {
+        if (context.account !== account || !sessionEnded(caught)) return;
+        context.setAccount(null);
+        context.show({ name: "sign-in" });
+        toast(t("sessionEnded"), "error", 6000);
+      });
+  };
+
+  const relayout = () => {
+    if (current.name === "main" || platform.compactOnly) return;
+    const name = current.name;
+
+    if (!context.compact) {
+      const needed = neededHeight(root);
+      if (needed !== null) fullHeights.set(name, needed);
+    }
+    if (wantsCompact(name) === context.compact) return;
+    if (
+      root.querySelector(
+        "[data-second-factor], [type=submit][aria-busy=true]",
+      ) ||
+      document.querySelector("dialog[open]")
+    )
+      return;
+
+    const form = readForm(root);
+    context.show(current);
+    restoreForm(root, form);
+  };
+
+  window.addEventListener("resize", scheduleRelayout);
+  document.addEventListener("contextmenu", blockContextMenu);
+  if (platform.windowControls && !document.querySelector("[data-title-bar]")) {
+    document.documentElement.classList.add("has-title-bar");
+    root.before(titleBar(platform.windowControls));
+  }
+  if (platform.name === "app") {
+    document.addEventListener("keydown", (event) => {
+      if (
+        !(event.ctrlKey || event.metaKey) ||
+        event.altKey ||
+        event.shiftKey ||
+        document.querySelector("dialog[open]")
+      )
+        return;
+      const key = event.key.toLowerCase();
+      if (key === "l" && context.account && !context.account.locked) {
+        event.preventDefault();
+        lockForInactivity();
+      } else if (key === "n" && current.name === "main") {
+        event.preventDefault();
+        if (current.section !== "vault")
+          context.show({ name: "main", section: "vault" });
+        root.querySelector<HTMLButtonElement>("[data-add-item]")?.click();
+      }
+    });
+  }
+  darkScheme.addEventListener("change", applyTheme);
+  applyTheme();
+
+  const restored = await restoreSession(platform);
+  if (!restored) {
+    context.show({ name: "sign-in" });
+  } else {
+    context.setAccount(restored);
+    context.show(
+      restored.locked ? { name: "locked" } : { name: "main", section: "vault" },
+    );
+    if (!restored.locked) refreshInBackground(restored);
+  }
+
+  if (platform.sshAgent) {
+    const agent = platform.sshAgent;
+    void agent
+      .attach((prompt) => showAgentPrompt(agent, prompt))
+      .catch(() => undefined);
+    setInterval(syncAgent, 3_000);
+  }
+
+  if (platform.session) {
+    for (const event of ["pointerdown", "keydown"])
+      window.addEventListener(event, persistOnActivity, { passive: true });
+    document.addEventListener(
+      "visibilitychange",
+      () => document.visibilityState === "hidden" && persist(),
+    );
+    setInterval(persist, 15_000);
+  }
+
+  platform.backButton?.(() => {
+    if (closeTopLayer()) return true;
+    if (current.name === "main" && current.section !== "vault")
+      return (context.show({ name: "main", section: "vault" }), true);
+    if (current.name === "register")
+      return (context.show({ name: "sign-in" }), true);
+    return false;
+  });
+
+  return context;
+}
+
+async function restoreSession(platform: Platform) {
+  const stored = await platform.session?.load().catch(() => null);
+  if (!stored) return null;
+
+  try {
+    const account = await restore(
+      stored.snapshot as AccountSnapshot,
+      platform.securityKeys,
+    );
+    if (stored.lockAt <= Date.now()) account.lock();
+    return account;
+  } catch {
+    await platform.session?.clear().catch(() => undefined);
+    return null;
+  }
+}

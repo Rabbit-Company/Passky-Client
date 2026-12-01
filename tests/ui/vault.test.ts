@@ -1,0 +1,413 @@
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { emptyEntry } from "@rabbit-company/passky-api";
+
+import type { Account } from "../../src/core/account.ts";
+import { register } from "../../src/core/connect.ts";
+import { KdfPins } from "../../src/core/kdf-pins.ts";
+import { memoryStore } from "../../src/platform/storage.ts";
+import { startApp } from "../../src/ui/app.ts";
+import type { Context } from "../../src/ui/context.ts";
+import { serverMissing, startServer } from "../support/server.ts";
+import { testPlatform } from "./support.ts";
+
+let server: Awaited<ReturnType<typeof startServer>>;
+let counter = 0;
+let root: HTMLElement;
+let context: Context;
+let account: Account;
+
+const fast = { memory: 19_456, iterations: 2, parallelism: 1 };
+
+async function until(check: () => boolean, timeout = 5000): Promise<void> {
+  const started = Date.now();
+  while (!check()) {
+    if (Date.now() - started > timeout) throw new Error("timed out");
+    await Bun.sleep(20);
+  }
+}
+
+const chips = () => [...root.querySelectorAll<HTMLButtonElement>("[role=tab]")];
+const chip = (name: string) =>
+  chips().find((candidate) => candidate.textContent?.startsWith(name))!;
+const buttonNamed = (scope: ParentNode, name: string) =>
+  [...scope.querySelectorAll<HTMLButtonElement>("button")].find(
+    (candidate) =>
+      candidate.textContent?.trim() === name ||
+      candidate.getAttribute("aria-label") === name,
+  )!;
+const openDialog = () =>
+  document.querySelector<HTMLDialogElement>("dialog[open]")!;
+const chooseFromMenu = (label: string) =>
+  [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      "[role=menu] [role=menuitem]",
+    ),
+  ]
+    .find((item) => item.textContent?.trim() === label)!
+    .click();
+
+function drag(from: Element, to: Element): void {
+  const transfer = new DataTransfer();
+  from.dispatchEvent(
+    Object.assign(new Event("dragstart", { bubbles: true }), {
+      dataTransfer: transfer,
+    }),
+  );
+  to.dispatchEvent(
+    Object.assign(new Event("dragover", { bubbles: true, cancelable: true }), {
+      dataTransfer: transfer,
+    }),
+  );
+  to.dispatchEvent(
+    Object.assign(new Event("drop", { bubbles: true, cancelable: true }), {
+      dataTransfer: transfer,
+    }),
+  );
+}
+
+beforeAll(async () => {
+  if (serverMissing) return;
+  server = await startServer();
+});
+
+afterAll(async () => {
+  if (serverMissing) return;
+  await server.stop();
+});
+
+beforeEach(async () => {
+  for (const dialog of document.querySelectorAll("dialog")) dialog.remove();
+  root = document.createElement("div");
+  document.body.replaceChildren(root);
+  context = await startApp(root, testPlatform(), "10.0.0");
+
+  counter += 1;
+  account = await register(
+    server.url,
+    `vaultuser${counter}`,
+    `vault${counter}@example.com`,
+    "correct horse battery staple",
+    { pins: new KdfPins(memoryStore()), securityKeys: null },
+    fast,
+  );
+  await account.import([
+    emptyEntry({
+      website: "github.com",
+      username: "octocat",
+      password: "Secret-1",
+      folder: "Work",
+    }),
+    emptyEntry({
+      website: "mail.google.com",
+      username: "me",
+      password: "Secret-2",
+    }),
+  ]);
+  context.setAccount(account);
+  context.show({ name: "main", section: "vault" });
+});
+
+describe.skipIf(serverMissing)("folders in the vault", () => {
+  test("show a chip for every folder and a button for a new one", () => {
+    expect(chips().map((candidate) => candidate.textContent)).toEqual([
+      "All2",
+      "Work1",
+      "No folder1",
+    ]);
+    expect(buttonNamed(root, "New folder")).toBeDefined();
+  });
+
+  test("create a folder and add new passwords to it", async () => {
+    buttonNamed(root, "New folder").click();
+    const dialog = openDialog();
+    const input = dialog.querySelector<HTMLInputElement>(
+      "input[name=new-folder]",
+    )!;
+    input.value = "Banking";
+    dialog.querySelector("form")!.requestSubmit();
+
+    await until(
+      () => chip("Banking")?.getAttribute("aria-selected") === "true",
+    );
+    expect(chip("Banking").textContent).toBe("Banking0");
+    expect(
+      root.querySelector("button[aria-label='Add password to Banking']"),
+    ).not.toBeNull();
+
+    root
+      .querySelector<HTMLButtonElement>(
+        "button[aria-label='Add password to Banking']",
+      )!
+      .click();
+    chooseFromMenu("Login");
+    expect(
+      openDialog().querySelector<HTMLSelectElement>(
+        "select[name=folder-choice]",
+      )!.value,
+    ).toBe("Banking");
+  });
+
+  test("move a password by dropping it on a folder", async () => {
+    const row = [...root.querySelectorAll("ul[role=list] > li")].find((item) =>
+      item.textContent?.includes("mail.google.com"),
+    )!;
+
+    drag(row, chip("Work"));
+
+    await until(
+      () =>
+        account.entries.find((entry) => entry.website === "mail.google.com")
+          ?.folder === "Work",
+    );
+    await until(() => chip("Work")?.textContent === "Work2");
+  });
+
+  test("mark a favorite by dropping it on Favorites and take it out of a folder by dropping it on All", async () => {
+    await account.setFavorite(
+      account.entries.find((entry) => entry.website === "github.com")!.id,
+      true,
+    );
+    context.show({ name: "main", section: "vault" });
+
+    const mail = () =>
+      [...root.querySelectorAll("ul[role=list] > li")].find((item) =>
+        item.textContent?.includes("mail.google.com"),
+      )!;
+    drag(mail(), chip("Favorites"));
+    await until(
+      () =>
+        account.entries.find((entry) => entry.website === "mail.google.com")
+          ?.favorite === true,
+    );
+
+    const github = () =>
+      [...root.querySelectorAll("ul[role=list] > li")].find((item) =>
+        item.textContent?.includes("github.com"),
+      )!;
+    drag(github(), chip("All"));
+    await until(
+      () =>
+        account.entries.find((entry) => entry.website === "github.com")
+          ?.folder === "",
+    );
+  });
+
+  test("ignore drops that are not passwords", () => {
+    const transfer = new DataTransfer();
+    transfer.setData("text/plain", "1");
+    const event = Object.assign(
+      new Event("drop", { bubbles: true, cancelable: true }),
+      { dataTransfer: transfer },
+    );
+
+    chip("Work").dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  test("move a password with the move to folder dialog", async () => {
+    [...root.querySelectorAll<HTMLButtonElement>("ul[role=list] li button")]
+      .find((candidate) => candidate.textContent?.includes("mail.google.com"))!
+      .click();
+    root
+      .querySelector<HTMLButtonElement>("button[aria-label='Move to folder']")!
+      .click();
+
+    const dialog = openDialog();
+    const select = dialog.querySelector<HTMLSelectElement>(
+      "select[name=folder-choice]",
+    )!;
+    select.value = "\u0000new";
+    select.dispatchEvent(new Event("change"));
+    dialog.querySelector<HTMLInputElement>("input[name=folder]")!.value =
+      "Personal";
+    dialog.querySelector("form")!.requestSubmit();
+
+    await until(
+      () =>
+        account.entries.find((entry) => entry.website === "mail.google.com")
+          ?.folder === "Personal",
+    );
+  });
+});
+
+describe.skipIf(serverMissing)("the password form", () => {
+  test("offers existing folders instead of typing", async () => {
+    root
+      .querySelector<HTMLButtonElement>("button[aria-label='Add password']")!
+      .click();
+    chooseFromMenu("Login");
+    const dialog = openDialog();
+    const options = [
+      ...dialog.querySelectorAll<HTMLOptionElement>(
+        "select[name=folder-choice] option",
+      ),
+    ].map((option) => option.textContent);
+
+    expect(options).toEqual(["No folder", "Work", "New folder…"]);
+
+    dialog.querySelector<HTMLInputElement>("input[name=website]")!.value =
+      "nlb.si";
+    dialog.querySelector<HTMLInputElement>(
+      "input[name=entry-username]",
+    )!.value = "ziga";
+    dialog.querySelector<HTMLInputElement>(
+      "input[name=entry-password]",
+    )!.value = "Bank-Secret-1";
+    const select = dialog.querySelector<HTMLSelectElement>(
+      "select[name=folder-choice]",
+    )!;
+    select.value = "Work";
+    select.dispatchEvent(new Event("change"));
+    dialog.querySelector("form")!.requestSubmit();
+
+    await until(() =>
+      account.entries.some((entry) => entry.website === "nlb.si"),
+    );
+    expect(
+      account.entries.find((entry) => entry.website === "nlb.si")?.folder,
+    ).toBe("Work");
+  });
+
+  test("explains when an image has no QR code", async () => {
+    root
+      .querySelector<HTMLButtonElement>("button[aria-label='Add password']")!
+      .click();
+    chooseFromMenu("Login");
+    const dialog = openDialog();
+    const input = dialog.querySelector<HTMLInputElement>(
+      "input[name=qr-image]",
+    )!;
+    const transfer = new DataTransfer();
+    transfer.items.add(
+      new File([new Uint8Array([1, 2, 3])], "photo.png", { type: "image/png" }),
+    );
+    Object.defineProperty(input, "files", { value: transfer.files });
+
+    input.dispatchEvent(new Event("change"));
+
+    await until(
+      () =>
+        dialog.textContent?.includes("No QR code was found in this image.") ??
+        false,
+    );
+    expect(
+      dialog.querySelector<HTMLInputElement>("input[name=otp]")!.value,
+    ).toBe("");
+  });
+});
+
+describe.skipIf(serverMissing)("the password generator", () => {
+  const slide = (scope: ParentNode, length: number) => {
+    const slider = scope.querySelector<HTMLInputElement>(
+      "input[name=generator-length]",
+    )!;
+    slider.value = String(length);
+    slider.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const chipNamed = (scope: ParentNode, name: string) =>
+    scope.querySelector<HTMLButtonElement>(
+      `button[aria-label="${name}"][aria-pressed]`,
+    )!;
+  const shownPassword = () =>
+    root.querySelector("p[aria-live=polite].font-mono")!.textContent ?? "";
+
+  test("follows the options and remembers them", async () => {
+    context.show({ name: "main", section: "generator" });
+    expect(shownPassword()).toHaveLength(context.settings.generator.length);
+
+    slide(root, 12);
+    chipNamed(root, "Symbols").click();
+    expect(chipNamed(root, "Symbols").getAttribute("aria-pressed")).toBe(
+      "false",
+    );
+    expect(shownPassword()).toHaveLength(12);
+    expect(shownPassword()).toMatch(/^[A-Za-z0-9]{12}$/);
+    expect(context.settings.generator).toEqual({
+      length: 12,
+      uppercase: true,
+      numbers: true,
+      symbols: false,
+    });
+
+    const before = shownPassword();
+    buttonNamed(root, "Regenerate").click();
+    expect(shownPassword()).not.toBe(before);
+
+    context.show({ name: "main", section: "vault" });
+    context.show({ name: "main", section: "generator" });
+    expect(shownPassword()).toMatch(/^[A-Za-z0-9]{12}$/);
+    await context.updateSettings({
+      generator: { length: 24, uppercase: true, numbers: true, symbols: true },
+    });
+  });
+
+  test("colors digits and symbols and offers to save the password", () => {
+    context.show({ name: "main", section: "generator" });
+    const characters = [
+      ...root.querySelectorAll("p[aria-live=polite].font-mono span"),
+    ];
+    expect(characters.map((span) => span.textContent).join("")).toBe(
+      shownPassword(),
+    );
+    for (const span of characters) {
+      if (/\d/.test(span.textContent!))
+        expect(span.className).toContain("text-indigo-600");
+      else if (!/[a-z]/i.test(span.textContent!))
+        expect(span.className).toContain("text-rose-600");
+    }
+
+    const password = shownPassword();
+    buttonNamed(root, "Save to vault").click();
+    expect(
+      openDialog().querySelector<HTMLInputElement>(
+        "input[name=entry-password]",
+      )!.value,
+    ).toBe(password);
+  });
+
+  test("can be tuned while adding a password", async () => {
+    context.show({ name: "main", section: "vault" });
+    buttonNamed(root, "Add password").click();
+    chooseFromMenu("Login");
+    const dialog = openDialog();
+    const field = dialog.querySelector<HTMLInputElement>(
+      "input[name=entry-password]",
+    )!;
+    const panel = dialog.querySelector<HTMLElement>(
+      "[aria-label='Generator options']",
+    )!;
+    expect(panel.hidden).toBe(true);
+
+    buttonNamed(dialog, "Generate")!.click();
+    expect(panel.hidden).toBe(false);
+    expect(field.value).toHaveLength(24);
+    expect(field.type).toBe("text");
+
+    slide(dialog, 16);
+    chipNamed(dialog, "Symbols").click();
+    expect(field.value).toMatch(/^[A-Za-z0-9]{16}$/);
+    chipNamed(dialog, "Uppercase letters").click();
+    chipNamed(dialog, "Numbers").click();
+    expect(field.value).toMatch(/^[a-z]{16}$/);
+    expect(context.settings.generator).toEqual({
+      length: 16,
+      uppercase: false,
+      numbers: false,
+      symbols: false,
+    });
+
+    buttonNamed(panel, "Close generator options")!.click();
+    expect(panel.hidden).toBe(true);
+    await context.updateSettings({
+      generator: { length: 24, uppercase: true, numbers: true, symbols: true },
+    });
+  });
+});

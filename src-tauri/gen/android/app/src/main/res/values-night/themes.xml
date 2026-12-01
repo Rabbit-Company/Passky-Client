@@ -1,0 +1,7 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="Theme.passky" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/passky_background</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/passky_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="31">@android:color/transparent</item>
+    </style>
+</resources>

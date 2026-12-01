@@ -1,0 +1,1545 @@
+import type { SecurityKeyInfo } from "../../core/account.ts";
+import type {
+  AppAutofill,
+  BackgroundClipboard,
+  BiometricStatus,
+  Biometrics,
+  PasskeyProvider,
+  PermissionToggle,
+  SshAgent,
+  SshAgentStatus,
+} from "../../platform/platform.ts";
+import { enableFingerprint, say } from "../components/fingerprint.ts";
+import { metaLine } from "../components/meta.ts";
+import {
+  autoLockOptions,
+  clipboardClearOptions,
+  passwordAgeOptions,
+  themes,
+  type Settings,
+} from "../../core/settings.ts";
+import { button, setBusy } from "../components/button.ts";
+import { confirmDialog, openDialog } from "../components/dialog.ts";
+import {
+  formError,
+  passwordField,
+  switchControl,
+  textField,
+} from "../components/fields.ts";
+import { toast } from "../components/toast.ts";
+import { qrCode, strengthMeter, strengthOf } from "../components/visuals.ts";
+import type { Context } from "../context.ts";
+import { cx, h, replace, type Child } from "../dom.ts";
+import { describeError, passwordCount, t } from "../i18n.ts";
+import { icon, type IconName } from "../icons.ts";
+import { pageHeader } from "./shell.ts";
+
+type Tone = "normal" | "danger";
+
+function group(title: string, tone: Tone, ...rows: Child[]): HTMLElement {
+  return h(
+    "section",
+    { class: "space-y-2", attrs: { "aria-label": title } },
+    h(
+      "h2",
+      {
+        class: cx(
+          "px-1 text-xs font-semibold tracking-wide uppercase",
+          tone === "danger"
+            ? "text-red-600 dark:text-red-400"
+            : "text-gray-500 dark:text-gray-400",
+        ),
+      },
+      title,
+    ),
+    h(
+      "div",
+      {
+        class: cx(
+          "divide-y overflow-hidden rounded-2xl bg-white shadow-xs ring-1 dark:bg-gray-900",
+          tone === "danger"
+            ? "divide-red-100 ring-red-200 dark:divide-red-500/10 dark:ring-red-500/30"
+            : "divide-gray-100 ring-gray-900/5 dark:divide-white/5 dark:ring-white/10",
+        ),
+      },
+      ...rows,
+    ),
+  );
+}
+
+function row(
+  options: {
+    icon: IconName;
+    title: string;
+    description?: string | null;
+    action?: HTMLElement | null;
+    tone?: Tone;
+  },
+  ...below: Child[]
+): HTMLElement {
+  const danger = options.tone === "danger";
+
+  return h(
+    "div",
+    { class: "px-4 py-3" },
+    h(
+      "div",
+      { class: "flex items-center gap-3" },
+      h(
+        "div",
+        {
+          class: cx(
+            "flex size-9 shrink-0 items-center justify-center rounded-lg",
+            danger
+              ? "bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-400"
+              : "bg-indigo-50 text-indigo-600 dark:bg-indigo-500/10 dark:text-indigo-400",
+          ),
+        },
+        icon(options.icon, "size-5"),
+      ),
+      h(
+        "div",
+        { class: "min-w-0 flex-1" },
+        h("p", { class: "text-sm font-medium" }, options.title),
+        options.description
+          ? h(
+              "p",
+              { class: "mt-0.5 text-xs text-gray-500 dark:text-gray-400" },
+              options.description,
+            )
+          : null,
+      ),
+      options.action ? h("div", { class: "shrink-0" }, options.action) : null,
+    ),
+    below.some(Boolean)
+      ? h("div", { class: "mt-3 space-y-2 sm:pl-12" }, ...below)
+      : null,
+  );
+}
+
+function small(
+  label: string,
+  onClick: () => void,
+  options: {
+    icon?: IconName;
+    variant?: "secondary" | "danger" | "primary";
+    name?: string;
+    disabled?: boolean;
+  } = {},
+): HTMLButtonElement {
+  const element = button({
+    label,
+    size: "sm",
+    variant: options.variant ?? "secondary",
+    disabled: options.disabled ?? false,
+    onClick,
+    ...(options.icon ? { icon: options.icon } : {}),
+  });
+  if (options.name) element.setAttribute("aria-label", options.name);
+  return element;
+}
+
+function badge(
+  text: string,
+  tone: "green" | "amber" | "indigo" | "gray",
+): HTMLElement {
+  const tones = {
+    green:
+      "bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/30",
+    amber:
+      "bg-amber-50 text-amber-800 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30",
+    indigo:
+      "bg-indigo-50 text-indigo-700 ring-indigo-600/20 dark:bg-indigo-500/10 dark:text-indigo-300 dark:ring-indigo-500/30",
+    gray: "bg-gray-50 text-gray-600 ring-gray-500/20 dark:bg-white/5 dark:text-gray-300 dark:ring-white/10",
+  };
+  return h(
+    "span",
+    {
+      class: cx(
+        "inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium ring-1 ring-inset",
+        tones[tone],
+      ),
+    },
+    text,
+  );
+}
+
+function compactSelect<T extends string | number>(
+  label: string,
+  name: string,
+  value: T,
+  choices: { value: T; label: string }[],
+  onChange: (value: T) => void,
+): HTMLElement {
+  const select = h(
+    "select",
+    {
+      name,
+      class:
+        "col-start-1 row-start-1 w-full cursor-pointer appearance-none rounded-lg bg-white py-1.5 pr-8 pl-3 text-sm/6 text-gray-900 outline-1 -outline-offset-1 outline-gray-300 scheme-light hover:outline-gray-400 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 dark:bg-white/5 dark:text-white dark:outline-white/10 dark:scheme-dark dark:*:bg-gray-800 dark:hover:outline-white/20 dark:focus:outline-indigo-500",
+      attrs: { "aria-label": label },
+      on: { change: () => onChange(choices[select.selectedIndex]!.value) },
+    },
+    choices.map((choice) =>
+      h(
+        "option",
+        { value: String(choice.value), selected: choice.value === value },
+        choice.label,
+      ),
+    ),
+  );
+
+  return h(
+    "div",
+    { class: "grid w-36 shrink-0 grid-cols-1" },
+    select,
+    icon(
+      "chevron-down",
+      "pointer-events-none col-start-1 row-start-1 mr-2.5 size-4 self-center justify-self-end text-gray-500 dark:text-gray-400",
+    ),
+  );
+}
+
+function hasSecondFactor(context: Context): boolean {
+  const profile = context.account!.profile;
+  return (
+    profile.totp || profile.yubiKeys.length > 0 || profile.securityKeys > 0
+  );
+}
+
+function otpField(context: Context) {
+  const field = textField({
+    label: t("twoFactorCode"),
+    name: "otp",
+    hint: t("twoFactorPrompt"),
+    autocomplete: "one-time-code",
+    inputMode: "numeric",
+    monospace: true,
+    maxLength: 44,
+    required: false,
+    showOptional: false,
+  });
+  field.root.hidden =
+    !context.account!.capabilities.secondFactorForPasswordChange ||
+    !hasSecondFactor(context);
+
+  return field;
+}
+
+function failing<T>(work: Promise<T>): Promise<T> {
+  return work.catch((caught) =>
+    Promise.reject(new Error(describeError(caught))),
+  );
+}
+
+function withPassword(options: {
+  title: string;
+  text: string;
+  confirm: string;
+  danger?: boolean;
+  icon?: IconName;
+  extra?: HTMLElement;
+  canConfirm?: () => boolean;
+  onConfirm: (password: string) => Promise<void>;
+}): void {
+  const password = passwordField({
+    label: t("masterPassword"),
+    name: "password",
+    autocomplete: "current-password",
+  });
+
+  confirmDialog({
+    ...options,
+    extra: h(
+      "div",
+      { class: "space-y-4" },
+      options.extra ?? null,
+      password.root,
+    ),
+    canConfirm: () => {
+      const entered = password.value().length > 0;
+      password.setError(entered ? null : t("enterMasterPassword"));
+      return (options.canConfirm?.() ?? true) && entered;
+    },
+    onConfirm: () => failing(options.onConfirm(password.value())),
+  });
+  queueMicrotask(() => password.input.focus());
+}
+
+function signOutAfterChange(context: Context, message: string): void {
+  toast(message, "success", 6000);
+  context.setAccount(null);
+  context.show({ name: "sign-in" });
+}
+
+export function upgradeSecurity(context: Context, offered = false): void {
+  const password = passwordField({
+    label: t("masterPassword"),
+    name: "password",
+  });
+  const otp = otpField(context);
+
+  confirmDialog({
+    title: t("upgradeTitle"),
+    text: offered
+      ? `${t("upgradeText")} ${t("upgradeWarning")}`
+      : t("upgradeWarning"),
+    confirm: t("upgradeButton"),
+    ...(offered ? { cancel: t("upgradeLater") } : {}),
+    icon: "shield-check",
+    extra: h("div", { class: "space-y-4" }, password.root, otp.root),
+    onConfirm: async () => {
+      await failing(
+        context.account!.upgradeSecurity(
+          password.value(),
+          otp.value().replace(/\s/g, ""),
+          context.pins,
+        ),
+      );
+      signOutAfterChange(context, t("upgraded"));
+    },
+  });
+}
+
+function changeMasterPassword(context: Context): void {
+  const meter = strengthMeter({ hints: true });
+  const current = passwordField({
+    label: t("currentMasterPassword"),
+    name: "current",
+  });
+  const next = passwordField({
+    label: t("newMasterPassword"),
+    name: "new",
+    autocomplete: "new-password",
+    onInput: meter.update,
+  });
+  const confirm = passwordField({
+    label: t("confirmMasterPassword"),
+    name: "confirm",
+    autocomplete: "new-password",
+  });
+  const otp = otpField(context);
+
+  confirmDialog({
+    title: t("changeMasterPassword"),
+    text: t("masterPasswordHint"),
+    confirm: t("changeMasterPassword"),
+    icon: "key",
+    extra: h(
+      "div",
+      { class: "space-y-4" },
+      current.root,
+      h("div", { class: "space-y-2" }, next.root, meter.root),
+      confirm.root,
+      otp.root,
+    ),
+    canConfirm: () => {
+      next.setError(
+        strengthOf(next.value()).bits >= 75 ? null : t("passwordTooWeak"),
+      );
+      confirm.setError(
+        next.value() === confirm.value() ? null : t("passwordsDoNotMatch"),
+      );
+      return (
+        strengthOf(next.value()).bits >= 75 && next.value() === confirm.value()
+      );
+    },
+    onConfirm: async () => {
+      await failing(
+        context.account!.changeMasterPassword(
+          current.value(),
+          next.value(),
+          otp.value().replace(/\s/g, ""),
+          context.pins,
+        ),
+      );
+      signOutAfterChange(context, t("masterPasswordChanged"));
+    },
+  });
+}
+
+function codeList(codes: string[]): HTMLElement {
+  return h(
+    "div",
+    {},
+    h("p", { class: "text-xs font-medium text-gray-500" }, t("backupCodes")),
+    h(
+      "ul",
+      {
+        class:
+          "mt-1 grid grid-cols-2 gap-2 rounded-lg bg-gray-50 p-3 font-mono text-sm select-all dark:bg-white/5",
+      },
+      codes.map((code) => h("li", { class: "text-center" }, code)),
+    ),
+  );
+}
+
+function showBackupCodes(
+  codes: string[],
+  setup?: { secret: string; uri: string },
+): void {
+  const done = button({ label: t("done"), full: true });
+  const dialog = openDialog({
+    title: setup ? t("twoFactorSetupTitle") : t("backupCodes"),
+    content: h(
+      "div",
+      { class: "space-y-5" },
+      h(
+        "p",
+        { class: "text-sm text-gray-600 dark:text-gray-300" },
+        setup ? t("twoFactorSetupText") : t("backupCodesText"),
+      ),
+      setup
+        ? h("div", { class: "flex justify-center" }, qrCode(setup.uri))
+        : null,
+      setup ? secretBlock(setup.secret) : null,
+      codeList(codes),
+      done,
+    ),
+  });
+  done.addEventListener("click", () => dialog.close());
+}
+
+function secretBlock(secret: string): HTMLElement {
+  return h(
+    "div",
+    {},
+    h("p", { class: "text-xs font-medium text-gray-500" }, t("secretKey")),
+    h(
+      "p",
+      {
+        class:
+          "mt-1 rounded-lg bg-gray-50 p-3 text-center font-mono text-sm tracking-widest break-all select-all dark:bg-white/5",
+      },
+      secret,
+    ),
+  );
+}
+
+async function enableTotp(
+  context: Context,
+  rerender: () => void,
+): Promise<void> {
+  const account = context.account!;
+  const setup = await account.startTotp();
+
+  if (!account.capabilities.confirmsTotpSetup) {
+    showBackupCodes(setup.backupCodes ?? [], setup);
+    return rerender();
+  }
+
+  const code = textField({
+    label: t("authenticatorCode"),
+    name: "totp",
+    hint: t("totpConfirmHint"),
+    autocomplete: "one-time-code",
+    inputMode: "numeric",
+    monospace: true,
+    maxLength: 6,
+  });
+  const error = formError();
+  const submit = button({ label: t("turnOn"), type: "submit", full: true });
+  let dialog: { close(): void };
+
+  const form = h(
+    "form",
+    {
+      class: "space-y-5",
+      on: {
+        submit: async (event) => {
+          event.preventDefault();
+          error.show(null);
+          setBusy(submit, true);
+          try {
+            const codes = await account.confirmTotp(
+              code.value().replace(/\s/g, ""),
+            );
+            dialog.close();
+            rerender();
+            if (codes) showBackupCodes(codes);
+            else toast(t("twoFactorEnabled"));
+          } catch (caught) {
+            error.show(describeError(caught));
+            setBusy(submit, false);
+            code.input.select();
+          }
+        },
+      },
+    },
+    h(
+      "p",
+      { class: "text-sm text-gray-600 dark:text-gray-300" },
+      t("totpScanText"),
+    ),
+    h("div", { class: "flex justify-center" }, qrCode(setup.uri)),
+    secretBlock(setup.secret),
+    code.root,
+    error.root,
+    submit,
+  );
+
+  dialog = openDialog({ title: t("twoFactorSetupTitle"), content: form });
+  queueMicrotask(() => code.input.focus());
+}
+
+function yubiKeyDialog(
+  context: Context,
+  rerender: () => void,
+  remove?: string,
+): void {
+  const otp = textField({
+    label: t("yubiKeys"),
+    name: "yubikey",
+    hint: t("yubiKeyPrompt"),
+    monospace: true,
+    maxLength: 44,
+  });
+
+  confirmDialog({
+    title: remove ? t("removeYubiKey") : t("addYubiKey"),
+    text: t("yubiKeyPrompt"),
+    confirm: remove ? t("removeYubiKey") : t("addYubiKey"),
+    danger: Boolean(remove),
+    extra: otp.root,
+    onConfirm: async () => {
+      if (remove) {
+        await failing(
+          context.account!.removeYubiKey(remove, otp.value().trim()),
+        );
+      } else {
+        const codes = await failing(
+          context.account!.addYubiKey(otp.value().trim()),
+        );
+        if (codes) showBackupCodes(codes);
+      }
+      rerender();
+    },
+  });
+  queueMicrotask(() => otp.input.focus());
+}
+
+function removeYubiKey(
+  context: Context,
+  id: string,
+  rerender: () => void,
+): void {
+  if (context.account!.capabilities.yubiKeyRemoval === "otp")
+    return yubiKeyDialog(context, rerender, id);
+
+  withPassword({
+    title: t("removeYubiKey"),
+    text: t("removeYubiKeyText", { id }),
+    confirm: t("removeYubiKey"),
+    danger: true,
+    icon: "trash",
+    onConfirm: async (password) => {
+      await context.account!.removeYubiKey(id, password);
+      rerender();
+    },
+  });
+}
+
+function nameDialog(
+  title: string,
+  confirm: string,
+  value: string,
+  onConfirm: (name: string) => Promise<void>,
+): void {
+  const name = textField({
+    label: t("securityKeyName"),
+    name: "key-name",
+    value,
+    placeholder: t("securityKeyNamePlaceholder"),
+    maxLength: 64,
+  });
+
+  confirmDialog({
+    title,
+    text: t("securityKeyNameText"),
+    confirm,
+    icon: "finger-print",
+    extra: name.root,
+    canConfirm: () => {
+      const valid = name.value().trim().length > 0;
+      name.setError(valid ? null : t("securityKeyNameRequired"));
+      return valid;
+    },
+    onConfirm: () => failing(onConfirm(name.value().trim())),
+  });
+  queueMicrotask(() => name.input.select());
+}
+
+function formatDate(date: string): string {
+  const parsed = new Date(`${date}T00:00:00`);
+  return Number.isNaN(parsed.getTime())
+    ? date
+    : parsed.toLocaleDateString(undefined, {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      });
+}
+
+function securityKeyItem(
+  context: Context,
+  key: SecurityKeyInfo,
+  rerender: () => void,
+): HTMLElement {
+  const used = key.lastUsed
+    ? t("securityKeyUsed", { date: formatDate(key.lastUsed) })
+    : t("securityKeyNeverUsed");
+
+  return h(
+    "li",
+    {
+      class:
+        "flex items-center gap-2 rounded-lg bg-gray-50 py-1.5 pr-1.5 pl-3 dark:bg-white/5",
+    },
+    h(
+      "div",
+      { class: "min-w-0 flex-1" },
+      h("p", { class: "truncate text-sm font-medium" }, key.name),
+      metaLine(
+        [t("securityKeyAdded", { date: formatDate(key.created) }), used],
+        "text-xs text-gray-500 dark:text-gray-400",
+      ),
+    ),
+    button({
+      label: t("rename"),
+      icon: "pencil-square",
+      iconOnly: true,
+      variant: "ghost",
+      size: "sm",
+      onClick: () =>
+        nameDialog(
+          t("renameSecurityKey"),
+          t("save"),
+          key.name,
+          async (name) => (
+            await context.account!.renameSecurityKey(key.id, name),
+            rerender()
+          ),
+        ),
+    }),
+    button({
+      label: t("remove"),
+      icon: "trash",
+      iconOnly: true,
+      variant: "ghost",
+      size: "sm",
+      onClick: () =>
+        withPassword({
+          title: t("removeSecurityKey"),
+          text: t("removeSecurityKeyText", { name: key.name }),
+          confirm: t("remove"),
+          danger: true,
+          icon: "trash",
+          onConfirm: async (password) => {
+            await context.account!.removeSecurityKey(key.id, password);
+            rerender();
+          },
+        }),
+    }),
+  );
+}
+
+function securityKeysRow(context: Context, rerender: () => void): HTMLElement {
+  const account = context.account!;
+  const available = context.platform.securityKeys !== null;
+  const list = h("ul", { class: "space-y-2" });
+
+  void account
+    .securityKeys()
+    .then((keys) =>
+      replace(
+        list,
+        keys.map((key) => securityKeyItem(context, key, rerender)),
+      ),
+    )
+    .catch((caught) =>
+      replace(
+        list,
+        h(
+          "li",
+          { class: "text-sm text-red-600 dark:text-red-400" },
+          describeError(caught),
+        ),
+      ),
+    );
+
+  const add = small(
+    t("add"),
+    () =>
+      nameDialog(t("addSecurityKey"), t("addSecurityKey"), "", async (name) => {
+        const codes = await account.addSecurityKey(name);
+        rerender();
+        if (codes) showBackupCodes(codes);
+        else toast(t("securityKeyReady"));
+      }),
+    { icon: "plus", name: t("addSecurityKey"), disabled: !available },
+  );
+
+  return row(
+    {
+      icon: "finger-print",
+      title: t("securityKeys"),
+      description: available
+        ? t("securityKeysText")
+        : t("securityKeysUnavailable"),
+      action: add,
+    },
+    account.profile.securityKeys > 0 ? list : null,
+  );
+}
+
+function backupCodesRow(
+  context: Context,
+  rerender: () => void,
+): HTMLElement | null {
+  const account = context.account!;
+  if (!account.capabilities.backupCodes || !hasSecondFactor(context))
+    return null;
+
+  return row({
+    icon: "clipboard-document",
+    title: t("backupCodes"),
+    description: t("backupCodesLeft", {
+      count: account.profile.backupCodes ?? 0,
+    }),
+    action: small(
+      t("renew"),
+      () =>
+        withPassword({
+          title: t("newBackupCodes"),
+          text: t("newBackupCodesText"),
+          confirm: t("newBackupCodes"),
+          icon: "arrow-path",
+          onConfirm: async (password) => {
+            const codes = await account.replaceBackupCodes(password);
+            rerender();
+            showBackupCodes(codes);
+          },
+        }),
+      { icon: "arrow-path", name: t("newBackupCodes") },
+    ),
+  });
+}
+
+function accountCard(context: Context): HTMLElement {
+  const account = context.account!;
+  const profile = account.profile;
+  const premium = Boolean(
+    profile.premiumExpires && new Date(profile.premiumExpires) > new Date(),
+  );
+
+  return h(
+    "section",
+    {
+      class:
+        "flex items-center gap-4 rounded-2xl bg-white p-4 shadow-xs ring-1 ring-gray-900/5 dark:bg-gray-900 dark:ring-white/10",
+      attrs: { "aria-label": t("account") },
+    },
+    h(
+      "div",
+      {
+        class:
+          "flex size-12 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-lg font-semibold text-white uppercase dark:bg-indigo-500",
+      },
+      account.username.slice(0, 1),
+    ),
+    h(
+      "div",
+      { class: "min-w-0 flex-1" },
+      h("p", { class: "truncate text-base font-semibold" }, account.username),
+      h(
+        "p",
+        { class: "truncate text-xs text-gray-500 dark:text-gray-400" },
+        t("connectedTo", { server: new URL(account.server).host }),
+      ),
+      h(
+        "div",
+        { class: "mt-2 flex flex-wrap gap-1.5" },
+        premium
+          ? badge(t("premium"), "indigo")
+          : badge(
+              profile.maxPasswords === null
+                ? t("unlimitedPlan")
+                : t("freePlan", { count: profile.maxPasswords }),
+              "gray",
+            ),
+        account.usesLegacySecurity
+          ? badge(t("upgradeNeeded"), "amber")
+          : badge(t("argon2Badge"), "green"),
+      ),
+    ),
+  );
+}
+
+function securitySection(context: Context, rerender: () => void): HTMLElement {
+  const account = context.account!;
+  const upgrade = account.canUpgradeSecurity
+    ? h(
+        "div",
+        { class: "bg-amber-50 px-4 py-3 dark:bg-amber-500/10" },
+        h(
+          "div",
+          { class: "flex gap-3" },
+          icon(
+            "exclamation-triangle",
+            "mt-0.5 size-5 shrink-0 text-amber-600 dark:text-amber-400",
+          ),
+          h(
+            "div",
+            { class: "min-w-0 flex-1" },
+            h(
+              "p",
+              {
+                class:
+                  "text-sm font-semibold text-amber-900 dark:text-amber-200",
+              },
+              t("upgradeTitle"),
+            ),
+            h(
+              "p",
+              { class: "mt-1 text-xs text-amber-800 dark:text-amber-300" },
+              t("upgradeText"),
+            ),
+          ),
+        ),
+        h(
+          "div",
+          { class: "mt-3 flex justify-end" },
+          small(t("upgradeButton"), () => upgradeSecurity(context), {
+            icon: "shield-check",
+            variant: "primary",
+          }),
+        ),
+      )
+    : null;
+
+  const totpAction = account.profile.totp
+    ? small(t("disableTwoFactor"), () =>
+        withPassword({
+          title: t("authenticatorApp"),
+          text: t("disableTwoFactorText"),
+          confirm: t("disableTwoFactor"),
+          danger: true,
+          onConfirm: async (password) => {
+            await account.disableTotp(password);
+            rerender();
+          },
+        }),
+      )
+    : small(
+        t("enableTwoFactor"),
+        () =>
+          void enableTotp(context, rerender).catch((caught) =>
+            toast(describeError(caught), "error"),
+          ),
+      );
+
+  const yubiKeyList = h(
+    "ul",
+    { class: "space-y-2" },
+    account.profile.yubiKeys.map((id) =>
+      h(
+        "li",
+        {
+          class:
+            "flex items-center justify-between gap-2 rounded-lg bg-gray-50 py-1.5 pr-1.5 pl-3 dark:bg-white/5",
+        },
+        h("span", { class: "truncate font-mono text-sm" }, id),
+        button({
+          label: t("removeYubiKey"),
+          variant: "ghost",
+          size: "sm",
+          onClick: () => removeYubiKey(context, id, rerender),
+        }),
+      ),
+    ),
+  );
+
+  return group(
+    t("security"),
+    "normal",
+    upgrade,
+    row({
+      icon: "lock-closed",
+      title: t("masterPassword"),
+      description: t("masterPasswordRow"),
+      action: small(t("change"), () => changeMasterPassword(context), {
+        name: t("changeMasterPassword"),
+      }),
+    }),
+    context.platform.biometrics
+      ? fingerprintRow(context, context.platform.biometrics)
+      : null,
+    context.platform.passkeyProvider
+      ? passkeyProviderRow(context.platform.passkeyProvider)
+      : null,
+    context.platform.autofill
+      ? autofillServiceRow(context.platform.autofill)
+      : null,
+    row({
+      icon: "device-phone-mobile",
+      title: t("authenticatorApp"),
+      description: account.profile.totp ? t("twoFactorOn") : t("twoFactorOff"),
+      action: totpAction,
+    }),
+    account.capabilities.securityKeys
+      ? securityKeysRow(context, rerender)
+      : null,
+    row(
+      {
+        icon: "key",
+        title: t("yubiKeys"),
+        description:
+          account.profile.yubiKeys.length > 0
+            ? t("yubiKeysLinked", { count: account.profile.yubiKeys.length })
+            : t("yubiKeysText"),
+        action: small(t("add"), () => yubiKeyDialog(context, rerender), {
+          icon: "plus",
+          name: t("addYubiKey"),
+        }),
+      },
+      account.profile.yubiKeys.length > 0 ? yubiKeyList : null,
+    ),
+    backupCodesRow(context, rerender),
+  );
+}
+
+function autofillServiceRow(autofill: AppAutofill): HTMLElement {
+  const holder = h("div");
+
+  const render = (enabled: boolean) =>
+    replace(
+      holder,
+      row({
+        icon: "key",
+        title: t("autofillService"),
+        description: enabled ? t("autofillServiceOn") : t("autofillServiceOff"),
+        action: small(
+          enabled ? t("change") : t("turnOn"),
+          () => void autofill.setup().catch(() => undefined),
+          {
+            name: t("autofillService"),
+            variant: enabled ? "secondary" : "primary",
+          },
+        ),
+      }),
+    );
+
+  const refresh = () => void autofill.enabled().then(render, () => undefined);
+  const visible = () => {
+    if (!holder.isConnected)
+      return document.removeEventListener("visibilitychange", visible);
+    if (document.visibilityState === "visible") refresh();
+  };
+  document.addEventListener("visibilitychange", visible);
+  render(false);
+  refresh();
+  return holder;
+}
+
+function permissionRow(
+  toggle: PermissionToggle,
+  options: {
+    icon: IconName;
+    title: string;
+    description: string;
+    denied: string;
+    failed: (reason: string) => string;
+  },
+): HTMLElement {
+  const holder = h("div");
+
+  const render = (enabled: boolean) => {
+    const change = async (on: boolean) => {
+      if (on) {
+        const granted = await toggle.enable().catch((caught: unknown) => {
+          toast(
+            options.failed(
+              caught instanceof Error ? caught.message : String(caught),
+            ),
+            "error",
+            10_000,
+          );
+          return null;
+        });
+        if (granted === false) toast(options.denied, "error");
+      }
+      if (!on) await toggle.disable().catch(() => undefined);
+      render(await toggle.enabled().catch(() => false));
+    };
+    replace(
+      holder,
+      row({
+        icon: options.icon,
+        title: options.title,
+        description: options.description,
+        action: switchControl({
+          label: options.title,
+          checked: enabled,
+          onChange: (on) => void change(on),
+        }),
+      }),
+    );
+  };
+
+  render(false);
+  void toggle.enabled().then(render, () => undefined);
+  return holder;
+}
+
+function passkeyProviderRow(provider: PasskeyProvider): HTMLElement {
+  return permissionRow(provider, {
+    icon: "finger-print",
+    title: t("passkeyProvider"),
+    description: t("passkeyProviderText"),
+    denied: t("passkeyProviderDenied"),
+    failed: (reason) => t("passkeyProviderFailed", { reason }),
+  });
+}
+
+function backgroundClipboardRow(clipboard: BackgroundClipboard): HTMLElement {
+  return permissionRow(clipboard, {
+    icon: "clipboard-document",
+    title: t("backgroundClipboard"),
+    description: t("backgroundClipboardText"),
+    denied: t("backgroundClipboardDenied"),
+    failed: (reason) => t("backgroundClipboardFailed", { reason }),
+  });
+}
+
+let knownFingerprintStatus: BiometricStatus | null = null;
+let knownAgentStatus: SshAgentStatus | null = null;
+
+function fingerprintRow(context: Context, biometrics: Biometrics): HTMLElement {
+  const holder = h("div");
+  holder.hidden = true;
+
+  const render = (status: BiometricStatus) => {
+    knownFingerprintStatus = status;
+    holder.hidden = false;
+    const change = async (on: boolean) => {
+      if (on) {
+        if (await enableFingerprint(context.account!, biometrics))
+          toast(say(biometrics.method, "fingerprintEnabled"), "success");
+      } else {
+        await biometrics.disable().then(
+          () => toast(say(biometrics.method, "fingerprintDisabled")),
+          () => toast(say(biometrics.method, "fingerprintKeyring"), "error"),
+        );
+      }
+      await refresh();
+    };
+
+    const description = !status.enrolled
+      ? say(biometrics.method, "fingerprintNoneEnrolled")
+      : status.enabled && !status.unlockable
+        ? say(biometrics.method, "fingerprintUnlockPaused")
+        : say(biometrics.method, "fingerprintUnlockText");
+    replace(
+      holder,
+      row({
+        icon: "finger-print",
+        title: say(biometrics.method, "fingerprintUnlock"),
+        description,
+        action: status.enrolled
+          ? switchControl({
+              label: say(biometrics.method, "fingerprintUnlock"),
+              checked: status.enabled,
+              onChange: (on) => void change(on),
+            })
+          : null,
+      }),
+    );
+  };
+
+  const refresh = () => biometrics.status().then(render, () => undefined);
+  if (knownFingerprintStatus) render(knownFingerprintStatus);
+  void refresh();
+  return holder;
+}
+
+function themeSwitch(
+  context: Context,
+  onChange: (theme: Settings["theme"]) => void,
+): HTMLElement {
+  const icons: Record<Settings["theme"], IconName> = {
+    system: "computer-desktop",
+    light: "sun",
+    dark: "moon",
+  };
+  const labels: Record<Settings["theme"], string> = {
+    system: t("themeSystem"),
+    light: t("themeLight"),
+    dark: t("themeDark"),
+  };
+
+  return h(
+    "div",
+    {
+      class: "flex gap-0.5 rounded-lg bg-gray-100 p-0.5 dark:bg-white/5",
+      attrs: { role: "radiogroup", "aria-label": t("theme") },
+    },
+    themes.map((theme) => {
+      const active = context.settings.theme === theme;
+      return h(
+        "button",
+        {
+          type: "button",
+          title: labels[theme],
+          class: cx(
+            "rounded-md p-1.5 transition-colors",
+            active
+              ? "bg-white text-indigo-600 shadow-xs dark:bg-white/10 dark:text-indigo-400"
+              : "text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white",
+          ),
+          attrs: {
+            role: "radio",
+            "aria-checked": String(active),
+            "aria-label": labels[theme],
+          },
+          on: { click: () => onChange(theme) },
+        },
+        icon(icons[theme], "size-4"),
+      );
+    }),
+  );
+}
+
+function focusedControl(scope: HTMLElement): string | null {
+  const active = document.activeElement;
+  if (!active || !scope.contains(active)) return null;
+  return active.getAttribute("name") ?? active.getAttribute("aria-label");
+}
+
+function refocus(scope: HTMLElement, control: string | null): void {
+  if (!control) return;
+  const escaped = CSS.escape(control);
+  scope
+    .querySelector<HTMLElement>(
+      `[name="${escaped}"], [aria-label="${escaped}"]:not([role=radiogroup])`,
+    )
+    ?.focus();
+}
+
+function preferencesSection(context: Context): HTMLElement {
+  const update = (changes: Partial<Settings>) =>
+    void context.updateSettings(changes).then(() => {
+      const control = focusedControl(section);
+      const next = preferencesSection(context);
+      section.replaceWith(next);
+      refocus(next, control);
+    });
+
+  const section = group(
+    t("appearance"),
+    "normal",
+    row({
+      icon: "sun",
+      title: t("theme"),
+      action: themeSwitch(context, (theme) => update({ theme })),
+    }),
+    row({
+      icon: "clock",
+      title: t("autoLock"),
+      action: compactSelect(
+        t("autoLock"),
+        "autolock",
+        context.settings.autoLockMinutes,
+        autoLockOptions.map((minutes) => ({
+          value: minutes,
+          label: minutes === 1 ? t("minute") : t("minutes", { count: minutes }),
+        })),
+        (autoLockMinutes) => update({ autoLockMinutes }),
+      ),
+    }),
+    row({
+      icon: "clipboard-document",
+      title: t("clipboardClear"),
+      action: compactSelect(
+        t("clipboardClear"),
+        "clipboard",
+        context.settings.clipboardClearSeconds,
+        clipboardClearOptions.map((seconds) => ({
+          value: seconds,
+          label: t("seconds", { count: seconds }),
+        })),
+        (clipboardClearSeconds) => update({ clipboardClearSeconds }),
+      ),
+    }),
+    context.platform.backgroundClipboard
+      ? backgroundClipboardRow(context.platform.backgroundClipboard)
+      : null,
+    row({
+      icon: "clock",
+      title: t("passwordAge"),
+      description: t("passwordAgeText"),
+      action: compactSelect(
+        t("passwordAge"),
+        "password-age",
+        context.settings.passwordAgeMonths,
+        passwordAgeOptions.map((months) => ({
+          value: months,
+          label:
+            months === 0
+              ? t("passwordAgeNever")
+              : months === 12
+                ? t("passwordAgeYear")
+                : months % 12 === 0
+                  ? t("passwordAgeYears", { count: months / 12 })
+                  : t("passwordAgeMonths", { count: months }),
+        })),
+        (passwordAgeMonths) => update({ passwordAgeMonths }),
+      ),
+    }),
+    row({
+      icon: "globe-alt",
+      title: t("websiteIcons"),
+      description: t("websiteIconsText"),
+      action: switchControl({
+        label: t("websiteIcons"),
+        checked: context.settings.websiteIcons,
+        onChange: (websiteIcons) => update({ websiteIcons }),
+      }),
+    }),
+  );
+
+  return section;
+}
+
+function accountSection(context: Context, rerender: () => void): HTMLElement {
+  const profile = context.account!.profile;
+  const premium =
+    profile.premiumExpires && new Date(profile.premiumExpires) > new Date();
+  const plan = premium
+    ? t("premium")
+    : profile.maxPasswords === null
+      ? t("unlimitedPlan")
+      : t("freePlan", { count: profile.maxPasswords });
+  const license = textField({
+    label: t("license"),
+    name: "license",
+    placeholder: "XXXXX-XXXXX-XXXXX-XXXXX-XXXXX",
+    monospace: true,
+    maxLength: 29,
+    compact: true,
+  });
+  const redeem = small(t("redeem"), async () => {
+    try {
+      await context.account!.redeemLicense(license.value().trim());
+      rerender();
+    } catch (caught) {
+      license.setError(describeError(caught));
+    }
+  });
+
+  return group(
+    t("account"),
+    "normal",
+    row({
+      icon: "star",
+      title: plan,
+      description: premium
+        ? t("premiumUntil", { date: profile.premiumExpires! })
+        : t("premiumText"),
+    }),
+    row(
+      { icon: "ticket", title: t("license") },
+      h(
+        "div",
+        { class: "flex items-start gap-2" },
+        h("div", { class: "min-w-0 flex-1" }, license.root),
+        h("div", { class: "pt-0.5" }, redeem),
+      ),
+    ),
+  );
+}
+
+const WINDOWS_AGENT_OFF =
+  "Stop-Service ssh-agent; Set-Service ssh-agent -StartupType Disabled";
+const GIT_WINDOWS_SSH =
+  "git config --global core.sshCommand C:/Windows/System32/OpenSSH/ssh.exe";
+
+function codeBlock(
+  context: Context,
+  text: string,
+  note: string,
+  failed = false,
+): HTMLElement {
+  return h(
+    "div",
+    { class: "space-y-2" },
+    h(
+      "p",
+      {
+        class: cx(
+          "text-xs",
+          failed
+            ? "text-red-600 dark:text-red-400"
+            : "text-gray-500 dark:text-gray-400",
+        ),
+      },
+      note,
+    ),
+    h(
+      "div",
+      {
+        class:
+          "flex items-start gap-1 rounded-lg bg-gray-50 p-2 dark:bg-white/5",
+      },
+      h(
+        "pre",
+        {
+          class:
+            "min-w-0 flex-1 overflow-x-auto font-mono select-text text-xs leading-relaxed whitespace-pre text-gray-800 dark:text-gray-200",
+        },
+        text,
+      ),
+      button({
+        label: t("copy"),
+        icon: "clipboard-document",
+        iconOnly: true,
+        variant: "ghost",
+        size: "sm",
+        onClick: () => void context.platform.copy(text),
+      }),
+    ),
+  );
+}
+
+function agentDescription(context: Context, status: SshAgentStatus): string {
+  const unlocked = context.account !== null && !context.account.locked;
+  if (!status.running)
+    return status.error === "in-use"
+      ? t("agentInUse")
+      : status.error === "windows-service"
+        ? t("agentWindowsService")
+        : t("agentFailed");
+  if (!unlocked) return t("agentLocked");
+  return status.keys === 1
+    ? t("agentRunningOne")
+    : t("agentRunning", { count: status.keys });
+}
+
+function configRows(
+  context: Context,
+  agent: SshAgent,
+  status: SshAgentStatus,
+  render: (status: SshAgentStatus, failed?: boolean) => void,
+  failed: boolean,
+): HTMLElement | null {
+  if (!status.running) return null;
+
+  const change = async (enable: boolean) => {
+    try {
+      render(await agent.setup(enable));
+      toast(enable ? t("agentSetupDone") : t("agentRemoved"));
+    } catch {
+      render(status, true);
+    }
+  };
+
+  const manual =
+    status.configLine && (!status.configured || failed)
+      ? codeBlock(
+          context,
+          status.configLine.trim(),
+          failed
+            ? t("agentSetupFailed")
+            : status.sandboxed
+              ? t("agentManualSandboxed")
+              : t("agentManual"),
+          failed,
+        )
+      : null;
+
+  return row(
+    {
+      icon: "key",
+      title: t("agentSetup"),
+      description: status.configured
+        ? t("agentConfigured")
+        : t("agentNotConfigured"),
+      action: small(
+        status.configured ? t("agentRemoveButton") : t("agentSetupButton"),
+        () => void change(!status.configured),
+        { variant: status.configured ? "secondary" : "primary" },
+      ),
+    },
+    manual,
+  );
+}
+
+function windowsRows(context: Context, status: SshAgentStatus): HTMLElement[] {
+  const openssh = status.socket !== null;
+
+  return [
+    openssh
+      ? row(
+          {
+            icon: "key",
+            title: t("agentSetup"),
+            description: t("agentWindowsReady"),
+          },
+          codeBlock(context, GIT_WINDOWS_SSH, t("agentWindowsGit")),
+        )
+      : row(
+          {
+            icon: "exclamation-triangle",
+            title: t("agentWindowsOpenSsh"),
+            description:
+              status.error === "windows-service"
+                ? t("agentWindowsService")
+                : status.error === "in-use"
+                  ? t("agentInUse")
+                  : t("agentFailed"),
+          },
+          status.error === "windows-service"
+            ? codeBlock(context, WINDOWS_AGENT_OFF, t("agentWindowsServiceFix"))
+            : null,
+        ),
+    row({
+      icon: "command-line",
+      title: t("agentPageant"),
+      description:
+        status.pageant === "running"
+          ? t("agentPageantReady")
+          : status.pageant === "in-use"
+            ? t("agentPageantInUse")
+            : t("agentPageantFailed"),
+    }),
+  ];
+}
+
+function agentSection(context: Context): HTMLElement | null {
+  const agent = context.platform.sshAgent;
+  if (!agent) return null;
+
+  const body = h("div");
+  const root = group(t("sshAgent"), "normal", body);
+
+  const render = (status: SshAgentStatus, failed = false) => {
+    knownAgentStatus = status;
+    replace(
+      root.lastElementChild as HTMLElement,
+      row({
+        icon: "command-line",
+        title: t("sshAgent"),
+        description: agentDescription(context, status),
+      }),
+      ...(status.needsConfig
+        ? [configRows(context, agent, status, render, failed)]
+        : windowsRows(context, status)),
+    );
+  };
+
+  if (knownAgentStatus) render(knownAgentStatus);
+  void agent
+    .status()
+    .then((status) => render(status))
+    .catch(() => undefined);
+  return root;
+}
+
+function dangerSection(context: Context): HTMLElement {
+  const account = context.account!;
+
+  return group(
+    t("dangerZone"),
+    "danger",
+    row({
+      icon: "trash",
+      tone: "danger",
+      title: t("deleteAllPasswords"),
+      description: t("deleteAllRow"),
+      action: small(
+        t("delete"),
+        () =>
+          withPassword({
+            title: t("deleteAllTitle"),
+            text: t("deleteAllText", {
+              count: passwordCount(account.entries.length),
+            }),
+            confirm: t("deleteAllPasswords"),
+            danger: true,
+            icon: "trash",
+            onConfirm: (password) => account.removeAll(password),
+          }),
+        {
+          name: t("deleteAllPasswords"),
+          disabled: account.entries.length === 0,
+        },
+      ),
+    }),
+    row({
+      icon: "exclamation-triangle",
+      tone: "danger",
+      title: t("deleteAccount"),
+      description: t("deleteAccountRow"),
+      action: small(
+        t("delete"),
+        () => {
+          const confirmation = textField({
+            label: t("typeUsername", { username: account.username }),
+            name: "confirm-username",
+          });
+          withPassword({
+            title: t("deleteAccountTitle"),
+            text: t("deleteAccountText"),
+            confirm: t("deleteAccount"),
+            danger: true,
+            icon: "exclamation-triangle",
+            extra: confirmation.root,
+            canConfirm: () => {
+              const matches =
+                confirmation.value().trim().toLowerCase() === account.username;
+              confirmation.setError(
+                matches
+                  ? null
+                  : t("typeUsername", { username: account.username }),
+              );
+              return matches;
+            },
+            onConfirm: async (password) => {
+              await account.deleteAccount(context.pins, password);
+              await context.updateSettings({ username: "" });
+              context.setAccount(null);
+              context.show({ name: "sign-in" });
+            },
+          });
+        },
+        { variant: "danger", name: t("deleteAccount") },
+      ),
+    }),
+  );
+}
+
+export function settingsView(context: Context): HTMLElement {
+  const root = h("div", { class: "mx-auto max-w-2xl space-y-6 p-4 sm:p-8" });
+
+  const render = () => {
+    const scroller = root.closest("main");
+    const top = scroller?.scrollTop ?? 0;
+    replace(
+      root,
+      pageHeader(t("settings")),
+      accountCard(context),
+      securitySection(context, render),
+      agentSection(context),
+      preferencesSection(context),
+      accountSection(context, render),
+      dangerSection(context),
+      metaLine(
+        [t("appName"), t("version", { version: context.version })],
+        "justify-center text-xs text-gray-400 dark:text-gray-500",
+      ),
+    );
+    if (scroller) scroller.scrollTop = top;
+  };
+  render();
+
+  return root;
+}

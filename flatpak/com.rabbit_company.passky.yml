@@ -1,0 +1,45 @@
+id: com.rabbit_company.passky
+runtime: org.gnome.Platform
+runtime-version: "51"
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: passky
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=all
+  - --system-talk-name=net.reactivated.Fprint
+modules:
+  - name: passky
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_HOME: /run/build/passky/cargo
+      build-args:
+        - --share=network
+    build-commands:
+      - cargo build --release --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+      - install -Dm755 src-tauri/target/release/passky /app/bin/passky
+      - install -Dm644 flatpak/com.rabbit_company.passky.desktop /app/share/applications/com.rabbit_company.passky.desktop
+      - install -Dm644 flatpak/com.rabbit_company.passky.metainfo.xml /app/share/metainfo/com.rabbit_company.passky.metainfo.xml
+      - install -Dm644 src-tauri/icons/128x128.png /app/share/icons/hicolor/128x128/apps/com.rabbit_company.passky.png
+      - install -Dm644 src-tauri/icons/128x128@2x.png /app/share/icons/hicolor/256x256/apps/com.rabbit_company.passky.png
+    sources:
+      - type: dir
+        path: ..
+        skip:
+          - .git
+          - node_modules
+          - src-tauri/target
+          - src-tauri/gen
+          - dist/chromium
+          - dist/firefox
+          - dist/web
+          - dist/screenshots
+          - dist/windows-test
+          - dist/passky-windows-test.zip
+          - tests

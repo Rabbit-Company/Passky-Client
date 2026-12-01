@@ -1,0 +1,101 @@
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
+
+import { register } from "../../src/core/connect.ts";
+import { KdfPins } from "../../src/core/kdf-pins.ts";
+import { memoryStore } from "../../src/platform/storage.ts";
+import { startApp } from "../../src/ui/app.ts";
+import type { Context } from "../../src/ui/context.ts";
+import { serverMissing, startServer } from "../support/server.ts";
+import { testPlatform } from "./support.ts";
+
+const fast = { memory: 19_456, iterations: 2, parallelism: 1 };
+
+setDefaultTimeout(30_000);
+
+let server: Awaited<ReturnType<typeof startServer>>;
+let counter = 0;
+let root: HTMLElement;
+let context: Context;
+
+async function until(check: () => boolean, timeout = 10_000): Promise<void> {
+  const started = Date.now();
+  while (!check()) {
+    if (Date.now() - started > timeout) throw new Error("timed out");
+    await Bun.sleep(20);
+  }
+}
+
+const section = (name: string) =>
+  root.querySelector<HTMLElement>(`section[aria-label="${name}"]`)!;
+
+beforeAll(async () => {
+  if (serverMissing) return;
+  server = await startServer();
+});
+
+afterAll(async () => {
+  if (serverMissing) return;
+  await server.stop();
+});
+
+beforeEach(async () => {
+  root = document.createElement("div");
+  document.body.replaceChildren(root);
+  context = await startApp(root, testPlatform(), "10.0.0");
+  counter += 1;
+  const account = await register(
+    server.url,
+    `settingsuser${counter}`,
+    `settings${counter}@example.com`,
+    "correct horse battery staple",
+    { pins: new KdfPins(memoryStore()), securityKeys: null },
+    fast,
+  );
+  context.setAccount(account);
+  context.show({ name: "main", section: "settings" });
+});
+
+describe.skipIf(serverMissing)("changing a preference", () => {
+  test("redraws only the appearance group and keeps the focus", async () => {
+    const security = section("Security");
+    const select = root.querySelector<HTMLSelectElement>(
+      "select[name=autolock]",
+    )!;
+    select.focus();
+    select.selectedIndex = 0;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+
+    await until(
+      () =>
+        context.settings.autoLockMinutes === 1 &&
+        root.querySelector("select[name=autolock]") !== select,
+    );
+    expect(section("Security")).toBe(security);
+    expect(
+      root.querySelector<HTMLSelectElement>("select[name=autolock]")!.value,
+    ).toBe("1");
+    expect(document.activeElement).toBe(
+      root.querySelector("select[name=autolock]"),
+    );
+  });
+
+  test("keeps the focus on the chosen theme", async () => {
+    const dark = () =>
+      root.querySelector<HTMLButtonElement>("[role=radio][aria-label=Dark]")!;
+    const before = dark();
+    before.focus();
+    before.click();
+
+    await until(() => dark() !== before);
+    expect(dark().getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(dark());
+  });
+});

@@ -1,0 +1,162 @@
+import type { PasskeyChannel } from "../ui/views/passkey-approval.ts";
+import type { SecurityKeys } from "../core/account.ts";
+import type { ExportFile } from "../core/exporters.ts";
+import type {
+  PasskeyAnswer,
+  PasskeyRequest,
+} from "../extension/passkey-messages.ts";
+import type { FillOutcome } from "./fill.ts";
+import type { CardFill } from "./fill-card.ts";
+import type { KeyValueStore } from "./storage.ts";
+
+export interface SessionStore {
+  load(): Promise<{ snapshot: unknown; lockAt: number } | null>;
+  save(snapshot: unknown, lockAt: number): Promise<void>;
+  clear(): Promise<void>;
+}
+
+export interface BrowserTab {
+  url: string;
+  fill(
+    username: string,
+    password: string,
+    expectedHost: string,
+    code?: string,
+  ): Promise<FillOutcome>;
+  hasCardFields?(): Promise<boolean>;
+  fillCard?(card: CardFill, expectedHost: string): Promise<FillOutcome>;
+}
+
+export interface SshAgentStatus {
+  available: boolean;
+  running: boolean;
+  socket: string | null;
+  configured: boolean;
+  needsConfig: boolean;
+  pageant: "running" | "in-use" | "failed" | null;
+  sandboxed: boolean;
+  keys: number;
+  error: string | null;
+  configLine: string | null;
+}
+
+export interface SshAgentPrompt {
+  id: number;
+  key: string;
+  fingerprint: string;
+  program: string | null;
+}
+
+export interface SshAgentKey {
+  id: number;
+  name: string;
+  privateKey: string;
+  passphrase: string;
+}
+
+export interface SshAgent {
+  status(): Promise<SshAgentStatus>;
+  setKeys(keys: SshAgentKey[]): Promise<number[]>;
+  attach(onPrompt: (prompt: SshAgentPrompt) => void): Promise<void>;
+  answer(id: number, allow: boolean, remember: boolean): Promise<void>;
+  setup(enable: boolean): Promise<SshAgentStatus>;
+}
+
+export type BiometricMethod = "fingerprint" | "windows-hello" | "android";
+
+export interface BiometricStatus {
+  available: boolean;
+  enrolled: boolean;
+  method: BiometricMethod;
+  enabled: boolean;
+  unlockable: boolean;
+  expiresAt: number | null;
+}
+
+export interface BiometricProgress {
+  kind: "touch" | "retry" | "no-match";
+  attemptsLeft: number;
+}
+
+export class BiometricError extends Error {
+  constructor(readonly reason: string) {
+    super(reason);
+    this.name = "BiometricError";
+  }
+}
+
+export interface Biometrics {
+  method: BiometricMethod;
+  status(): Promise<BiometricStatus>;
+  enable(
+    snapshot: unknown,
+    onProgress: (progress: BiometricProgress) => void,
+  ): Promise<void>;
+  unlock(onProgress: (progress: BiometricProgress) => void): Promise<unknown>;
+  renew(snapshot: unknown): Promise<void>;
+  cancel(): Promise<void>;
+  disable(): Promise<void>;
+}
+
+export interface WaitingPasskey {
+  origin: string;
+  request: Extract<PasskeyRequest, { kind: "get" }>;
+  answer(answer: PasskeyAnswer): void;
+}
+
+export interface PermissionToggle {
+  enabled(): Promise<boolean>;
+  enable(): Promise<boolean>;
+  disable(): Promise<void>;
+}
+
+export interface PasskeyProvider extends PermissionToggle {
+  remember(sites: string[]): Promise<void>;
+}
+
+export interface BackgroundClipboard extends PermissionToggle {
+  schedule(text: string, seconds: number): Promise<void>;
+}
+
+export interface WindowControls {
+  minimize(): Promise<void>;
+  toggleMaximize(): Promise<void>;
+  close(): Promise<void>;
+  isMaximized(): Promise<boolean>;
+}
+
+export interface AutofillRequest {
+  package: string | null;
+  domain: string | null;
+}
+
+export interface AppAutofill {
+  request(): Promise<AutofillRequest | null>;
+  fill(username: string, password: string): Promise<void>;
+  enabled(): Promise<boolean>;
+  setup(): Promise<void>;
+}
+
+export interface Platform {
+  name: "app" | "web" | "extension";
+  store: KeyValueStore;
+  copy(text: string): Promise<void>;
+  clearClipboard(expected: string): Promise<void>;
+  backgroundClipboard: BackgroundClipboard | null;
+  openUrl(url: string): Promise<void>;
+  saveFile(file: ExportFile): Promise<void>;
+  securityKeys: SecurityKeys | null;
+  session: SessionStore | null;
+  currentTab(): Promise<BrowserTab | null>;
+  sshAgent: SshAgent | null;
+  biometrics: Biometrics | null;
+  compactOnly: boolean;
+  openInTab: (() => Promise<void>) | null;
+  setWindowTheme: ((theme: "light" | "dark" | null) => Promise<void>) | null;
+  backButton: ((handler: () => boolean) => void) | null;
+  autofill: AppAutofill | null;
+  passkeyRequest: (() => Promise<PasskeyChannel | null>) | null;
+  windowControls: WindowControls | null;
+  passkeyProvider: PasskeyProvider | null;
+  waitingPasskey: (() => Promise<WaitingPasskey | null>) | null;
+}

@@ -1,0 +1,1965 @@
+import {
+  emptyEntry,
+  validateEntry,
+  type Entry,
+  type StoredEntry,
+} from "@rabbit-company/passky-api";
+
+import type { Account } from "../../core/account.ts";
+import { generatePassword } from "../../core/generator.ts";
+import {
+  filterEntries,
+  olderThan,
+  passwordHealth,
+  type HealthCheck,
+  searchEntries,
+  type VaultFilter,
+} from "../../core/search.ts";
+import { imageFrom, readQrImage } from "../../core/qr-image.ts";
+import { otpCode, otpSuggestion, parseOtp } from "../../core/totp.ts";
+import { websiteUrl } from "../../core/website.ts";
+import { loginApps, withLoginApps } from "../../core/login-apps.ts";
+import { backLayer } from "../back.ts";
+import { button, setBusy } from "../components/button.ts";
+import { confirmDialog, openDialog } from "../components/dialog.ts";
+import {
+  formError,
+  inputClass,
+  passwordField,
+  selectField,
+  textField,
+  toggle,
+} from "../components/fields.ts";
+import { scrollRow } from "../components/scroll-row.ts";
+import { metaLine } from "../components/meta.ts";
+import { readCard } from "../../core/cards.ts";
+import {
+  cardAvatar,
+  cardDetail,
+  cardSummary,
+  editCard,
+  editNote,
+  noteAvatar,
+  noteDetail,
+} from "./note-card.ts";
+import { passkeyOffer } from "./passkey-approval.ts";
+import { passkeyAvatar, passkeyDetail } from "./passkey-item.ts";
+import { toast } from "../components/toast.ts";
+import { generatorControls } from "../components/generator-controls.ts";
+import { avatar, strengthMeter } from "../components/visuals.ts";
+import type { Context } from "../context.ts";
+import { cx, h, replace } from "../dom.ts";
+import { describeError, passwordCount, t } from "../i18n.ts";
+import { icon } from "../icons.ts";
+import {
+  cardFillBlock,
+  currentPage,
+  fillButton,
+  suggestionBlock,
+  suggestions,
+  type CurrentPage,
+} from "./autofill.ts";
+import { editKeyItem, keyAvatar, keyDetail, keyLabel } from "./key-item.ts";
+import { shareEntry } from "./share-item.ts";
+import { openMenu, type MenuItem } from "../components/menu.ts";
+import { readKeyData, type KeyKind } from "../../core/items.ts";
+
+type FormField =
+  "website" | "username" | "password" | "message" | "folder" | "otp";
+
+const entryType = "application/x-passky-entry";
+
+const entryErrors: Record<number, FormField> = {
+  1003: "website",
+  1004: "username",
+  1005: "password",
+  1006: "message",
+  1012: "folder",
+  1013: "otp",
+  300: "website",
+  301: "username",
+  302: "password",
+  303: "message",
+  304: "folder",
+  306: "otp",
+};
+
+export function vaultView(context: Context): HTMLElement {
+  const account = context.account!;
+  let query = "";
+  let filter: VaultFilter = { kind: "all" };
+  let selectedId: number | null = null;
+  let current: CurrentPage | null = null;
+
+  const search = h("input", {
+    type: "search",
+    placeholder: t("search"),
+    class: cx(inputClass, "pl-10"),
+    attrs: {
+      "aria-label": t("search"),
+      autocomplete: "off",
+      spellcheck: "false",
+      enterkeyhint: "search",
+    },
+    on: {
+      input: () => {
+        query = search.value;
+        renderList();
+      },
+      keydown: (event) => {
+        if (event.key === "Enter") {
+          const first = visible()[0];
+          if (first) select(first.id);
+        }
+        if (event.key === "Escape") {
+          search.value = "";
+          query = "";
+          renderList();
+        }
+      },
+    },
+  });
+
+  const list = h("ul", {
+    class: "divide-y divide-gray-100 dark:divide-white/5",
+    attrs: { role: "list" },
+  });
+  const suggested = h("div");
+  const offer = h("div");
+  const cardOffer = h("div");
+  const banner = h("div");
+  const filters = h("div", {
+    class:
+      "-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+    attrs: { role: "tablist", "aria-label": t("folder") },
+  });
+  const updateFilterFade = scrollRow(filters);
+  const folderActions = h("div", {
+    class: "flex items-center justify-between gap-2",
+  });
+  const count = h("p", {
+    class: "text-xs font-medium text-gray-500 dark:text-gray-400",
+  });
+  const folderForNew = () => (filter.kind === "folder" ? filter.name : "");
+  const addButton = button({
+    label: t("addPassword"),
+    icon: "plus",
+    iconOnly: true,
+    onClick: () => {
+      if (!account.capabilities.itemTypes)
+        return editEntry(context, null, refresh, undefined, folderForNew());
+      openMenu(
+        addButton,
+        t("newItem"),
+        newItemChoices(context, refresh, folderForNew()),
+      );
+    },
+  });
+  if (account.capabilities.itemTypes)
+    addButton.setAttribute("aria-haspopup", "menu");
+  addButton.dataset.addItem = "";
+  const listPane = h(
+    "div",
+    {
+      class:
+        "flex min-h-0 w-full flex-col border-gray-200 bg-white lg:w-[26rem] lg:border-r dark:border-white/10 dark:bg-transparent",
+    },
+    h(
+      "div",
+      { class: "space-y-3 border-b border-gray-200 p-4 dark:border-white/10" },
+      h(
+        "div",
+        { class: "flex items-center gap-2" },
+        h(
+          "div",
+          { class: "relative flex-1" },
+          h(
+            "div",
+            {
+              class:
+                "pointer-events-none absolute inset-y-0 left-3 flex items-center text-gray-400",
+            },
+            icon("magnifying-glass"),
+          ),
+          search,
+        ),
+        addButton,
+      ),
+      filters,
+      folderActions,
+    ),
+    banner,
+    h(
+      "div",
+      { class: "relative min-h-0 flex-1 overflow-y-auto" },
+      offer,
+      cardOffer,
+      suggested,
+      list,
+    ),
+  );
+  const detailPane = h("div", {
+    class:
+      "relative min-h-0 flex-1 overflow-y-auto bg-white dark:bg-transparent",
+  });
+  const root = h("div", { class: "flex h-full" }, listPane, detailPane);
+
+  const wide = window.matchMedia("(min-width: 1024px)");
+  let mounted = false;
+
+  const visible = () =>
+    searchEntries(filterEntries(account.entries, filter), query);
+
+  const layout = () => {
+    if (mounted && !root.isConnected)
+      return wide.removeEventListener("change", layout);
+    listPane.hidden = !wide.matches && selectedId !== null;
+    detailPane.classList.toggle("hidden", !wide.matches && selectedId === null);
+  };
+
+  let releaseDetail: (() => void) | null = null;
+  const select = (id: number | null) => {
+    if (id !== null && releaseDetail === null && !wide.matches) {
+      releaseDetail = backLayer(() => {
+        releaseDetail = null;
+        select(null);
+      });
+    } else if (id === null && releaseDetail) {
+      releaseDetail();
+      releaseDetail = null;
+    }
+    selectedId = id;
+    renderList();
+    renderDetail();
+    layout();
+  };
+  wide.addEventListener("change", layout);
+
+  const refresh = () => {
+    if (
+      selectedId !== null &&
+      !account.entries.some((entry) => entry.id === selectedId)
+    )
+      selectedId = null;
+    if (
+      filter.kind === "folder" &&
+      !account.folders.some(
+        (folder) => folder.name === (filter as { name: string }).name,
+      )
+    )
+      filter = { kind: "all" };
+    if (
+      filter.kind === "favorites" &&
+      !account.entries.some((entry) => entry.favorite)
+    )
+      filter = { kind: "all" };
+    if (
+      filter.kind === "type" &&
+      !account.entries.some(
+        (entry) => entry.kind === (filter as { type: string }).type,
+      )
+    )
+      filter = { kind: "all" };
+    renderList();
+    renderDetail();
+  };
+
+  const setFilter = (next: VaultFilter) => {
+    filter = next;
+    const label =
+      filter.kind === "folder"
+        ? t("addToFolder", { folder: filter.name })
+        : t("addPassword");
+    addButton.title = label;
+    addButton.setAttribute("aria-label", label);
+    renderList();
+  };
+
+  const dropEntry = async (id: number, target: VaultFilter) => {
+    try {
+      if (target.kind === "favorites") await account.setFavorite(id, true);
+      else
+        await account.moveToFolder(
+          id,
+          target.kind === "folder" ? target.name : "",
+        );
+      toast(
+        target.kind === "folder"
+          ? t("moved", { folder: target.name })
+          : target.kind === "favorites"
+            ? t("addFavorite")
+            : t("movedOut"),
+      );
+      refresh();
+    } catch (caught) {
+      toast(describeError(caught), "error");
+    }
+  };
+
+  function renderFilters(): void {
+    const chip = (
+      label: string,
+      amount: number,
+      active: boolean,
+      next: VaultFilter,
+      iconName?:
+        | "star"
+        | "folder"
+        | "command-line"
+        | "envelope"
+        | "exclamation-triangle"
+        | "finger-print"
+        | "document-text"
+        | "credit-card",
+    ) =>
+      h(
+        "button",
+        {
+          type: "button",
+          class: cx(
+            "inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-sm font-medium transition-colors",
+            active
+              ? "bg-indigo-600 text-white dark:bg-indigo-500"
+              : "bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-white/5 dark:text-gray-300 dark:hover:bg-white/10",
+          ),
+          attrs: { role: "tab", "aria-selected": String(active) },
+          on: {
+            click: () => setFilter(next),
+            dragover: (event) => {
+              if (
+                next.kind === "type" ||
+                !event.dataTransfer?.types.includes(entryType)
+              )
+                return;
+              event.preventDefault();
+              event.dataTransfer.dropEffect = "move";
+              (event.currentTarget as HTMLElement).classList.add(
+                "ring-2",
+                "ring-indigo-500",
+              );
+            },
+            dragleave: (event) =>
+              (event.currentTarget as HTMLElement).classList.remove(
+                "ring-2",
+                "ring-indigo-500",
+              ),
+            drop: (event) => {
+              (event.currentTarget as HTMLElement).classList.remove(
+                "ring-2",
+                "ring-indigo-500",
+              );
+              const id = Number(event.dataTransfer?.getData(entryType));
+              if (!Number.isSafeInteger(id) || id < 1) return;
+              event.preventDefault();
+              void dropEntry(id, next);
+            },
+          },
+        },
+        iconName ? icon(iconName, "size-4") : null,
+        label,
+        h(
+          "span",
+          {
+            class: active
+              ? "text-indigo-100"
+              : "text-gray-400 dark:text-gray-500",
+          },
+          String(amount),
+        ),
+      );
+
+    const folders = account.folders;
+    const favorites = account.entries.filter((entry) => entry.favorite).length;
+    const unfiled = account.entries.filter((entry) => !entry.folder).length;
+    const sshKeys = account.entries.filter(
+      (entry) => entry.kind === "ssh-key",
+    ).length;
+    const pgpKeys = account.entries.filter(
+      (entry) => entry.kind === "pgp-key",
+    ).length;
+    const passkeys = account.entries.filter(
+      (entry) => entry.kind === "passkey",
+    ).length;
+    const notes = account.entries.filter(
+      (entry) => entry.kind === "note",
+    ).length;
+    const cards = account.entries.filter(
+      (entry) => entry.kind === "card",
+    ).length;
+    const show = account.supportsEntryFields && account.entries.length > 0;
+
+    filters.hidden = !show;
+    if (!show) return replace(filters);
+
+    const newFolder = h(
+      "button",
+      {
+        type: "button",
+        class:
+          "inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1 text-sm font-medium text-indigo-600 ring-1 ring-indigo-200 ring-inset hover:bg-indigo-50 dark:text-indigo-400 dark:ring-indigo-500/30 dark:hover:bg-indigo-500/10",
+        on: {
+          click: () =>
+            createFolder(context, (name) =>
+              setFilter({ kind: "folder", name }),
+            ),
+        },
+      },
+      icon("plus", "size-4"),
+      t("newFolder"),
+    );
+
+    replace(
+      filters,
+      chip(t("allPasswords"), account.entries.length, filter.kind === "all", {
+        kind: "all",
+      }),
+      favorites > 0
+        ? chip(
+            t("favorites"),
+            favorites,
+            filter.kind === "favorites",
+            { kind: "favorites" },
+            "star",
+          )
+        : null,
+      sshKeys > 0
+        ? chip(
+            t("sshKeys"),
+            sshKeys,
+            filter.kind === "type" && filter.type === "ssh-key",
+            { kind: "type", type: "ssh-key" },
+            "command-line",
+          )
+        : null,
+      pgpKeys > 0
+        ? chip(
+            t("pgpKeys"),
+            pgpKeys,
+            filter.kind === "type" && filter.type === "pgp-key",
+            { kind: "type", type: "pgp-key" },
+            "envelope",
+          )
+        : null,
+      passkeys > 0
+        ? chip(
+            t("passkeys"),
+            passkeys,
+            filter.kind === "type" && filter.type === "passkey",
+            { kind: "type", type: "passkey" },
+            "finger-print",
+          )
+        : null,
+      notes > 0
+        ? chip(
+            t("secureNotes"),
+            notes,
+            filter.kind === "type" && filter.type === "note",
+            { kind: "type", type: "note" },
+            "document-text",
+          )
+        : null,
+      cards > 0
+        ? chip(
+            t("paymentCards"),
+            cards,
+            filter.kind === "type" && filter.type === "card",
+            { kind: "type", type: "card" },
+            "credit-card",
+          )
+        : null,
+      filter.kind === "check"
+        ? chip(
+            t(
+              filter.check === "weak"
+                ? "weakPasswords"
+                : filter.check === "reused"
+                  ? "reusedPasswords"
+                  : "oldPasswords",
+            ),
+            filterEntries(account.entries, filter).length,
+            true,
+            filter,
+            "exclamation-triangle",
+          )
+        : null,
+      folders.map((folder) =>
+        chip(
+          folder.name,
+          folder.count,
+          filter.kind === "folder" && filter.name === folder.name,
+          { kind: "folder", name: folder.name },
+          "folder",
+        ),
+      ),
+      folders.length > 0 && unfiled > 0
+        ? chip(t("unfiled"), unfiled, filter.kind === "unfiled", {
+            kind: "unfiled",
+          })
+        : null,
+      newFolder,
+    );
+    filters
+      .querySelector("[aria-selected=true]")
+      ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    requestAnimationFrame(updateFilterFade);
+  }
+
+  function renderFolderActions(): void {
+    const current = filter;
+    const shown = visible().length;
+
+    replace(
+      folderActions,
+      count,
+      current.kind === "folder"
+        ? h(
+            "div",
+            { class: "flex gap-1" },
+            button({
+              label: t("renameFolder"),
+              icon: "pencil-square",
+              variant: "ghost",
+              size: "sm",
+              iconOnly: true,
+              onClick: () =>
+                renameFolder(
+                  context,
+                  current.name,
+                  (name) => (setFilter({ kind: "folder", name }), refresh()),
+                ),
+            }),
+            button({
+              label: t("removeFolder"),
+              icon: "trash",
+              variant: "ghost",
+              size: "sm",
+              iconOnly: true,
+              onClick: () => removeFolder(context, current.name, refresh),
+            }),
+          )
+        : null,
+    );
+    count.textContent = passwordCount(
+      filter.kind === "all" && !query ? account.entries.length : shown,
+    );
+  }
+
+  function renderList(): void {
+    const results = visible();
+    renderFilters();
+    renderFolderActions();
+
+    const matches =
+      filter.kind === "all" && !query
+        ? suggestions(account.entries, current)
+        : [];
+    replace(
+      suggested,
+      current && matches.length > 0
+        ? suggestionBlock(context, current, matches, select)
+        : null,
+    );
+
+    replace(
+      banner,
+      account.damaged.length > 0
+        ? h(
+            "div",
+            {
+              class:
+                "m-4 flex gap-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300",
+            },
+            icon("exclamation-triangle", "size-5 shrink-0"),
+            t("damagedEntries", { count: account.damaged.length }),
+          )
+        : null,
+    );
+
+    if (account.entries.length === 0)
+      return replace(list, emptyState(context, refresh));
+    if (results.length === 0) {
+      const clear = () => {
+        search.value = "";
+        query = "";
+        setFilter({ kind: "all" });
+        search.focus();
+      };
+      return replace(
+        list,
+        query
+          ? noResults(
+              t("noResultsTitle", { query: query.trim() }),
+              t("noResultsText"),
+              "magnifying-glass",
+              t("clearSearch"),
+              clear,
+            )
+          : noResults(
+              t("emptyFilterTitle"),
+              t("emptyFilterText"),
+              "folder",
+              t("showAll"),
+              clear,
+            ),
+      );
+    }
+
+    replace(
+      list,
+      results.map((entry) =>
+        entryRow(context, entry, entry.id === selectedId, () =>
+          select(entry.id),
+        ),
+      ),
+    );
+  }
+
+  function renderDetail(): void {
+    const entry = account.entries.find(
+      (candidate) => candidate.id === selectedId,
+    );
+
+    replace(
+      detailPane,
+      entry
+        ? entryDetail(context, entry, current, {
+            back: () => select(null),
+            edit: () => editEntry(context, entry, refresh),
+            remove: () => removeEntry(context, entry, refresh),
+            favorite: async () => {
+              try {
+                await account.setFavorite(entry.id, !entry.favorite);
+                refresh();
+              } catch (caught) {
+                toast(describeError(caught), "error");
+              }
+            },
+            forgetApp: async (app) => {
+              const value = emptyEntry({
+                ...entry,
+                data: withLoginApps(
+                  entry.data,
+                  loginApps(entry.data).filter((known) => known !== app),
+                ),
+              });
+              delete (value as Partial<StoredEntry>).id;
+              try {
+                await account.update(entry.id, value);
+                refresh();
+              } catch (caught) {
+                toast(describeError(caught), "error");
+              }
+            },
+            openFolder: (name) => setFilter({ kind: "folder", name }),
+            move: () => chooseFolder(context, entry, refresh),
+            share:
+              account.supportsSharing && entry.kind !== "passkey"
+                ? () => void shareEntry(context, entry)
+                : undefined,
+          })
+        : securityOverview(
+            account.entries,
+            context.settings.passwordAgeMonths,
+            (check) =>
+              setFilter({
+                kind: "check",
+                check,
+                months: context.settings.passwordAgeMonths,
+              }),
+          ),
+    );
+  }
+
+  const shortcut = (event: KeyboardEvent) => {
+    if (!root.isConnected)
+      return document.removeEventListener("keydown", shortcut);
+    const typing =
+      event.target instanceof HTMLInputElement ||
+      event.target instanceof HTMLTextAreaElement;
+    if (
+      (event.key === "k" && (event.ctrlKey || event.metaKey)) ||
+      (event.key === "/" && !typing)
+    ) {
+      event.preventDefault();
+      search.focus();
+      search.select();
+    }
+  };
+  document.addEventListener("keydown", shortcut);
+
+  refresh();
+  layout();
+  void context.platform
+    .waitingPasskey?.()
+    .then((waiting) => {
+      if (waiting && root.isConnected)
+        replace(offer, passkeyOffer(context, waiting));
+    })
+    .catch(() => undefined);
+  void currentPage(context).then((page) => {
+    current = page;
+    const cards = account.entries.filter((entry) => entry.kind === "card");
+    if (page?.tab.hasCardFields && cards.length > 0) {
+      void page.tab
+        .hasCardFields()
+        .then((found) => {
+          if (found && root.isConnected)
+            replace(cardOffer, cardFillBlock(context, page, cards));
+        })
+        .catch(() => undefined);
+    }
+    if (page && root.isConnected) refresh();
+  });
+  queueMicrotask(() => {
+    mounted = true;
+    if (wide.matches) search.focus();
+  });
+
+  return root;
+}
+
+function noResults(
+  title: string,
+  text: string,
+  iconName: "magnifying-glass" | "folder",
+  action: string,
+  onAction: () => void,
+): HTMLElement {
+  return h(
+    "li",
+    { class: "flex flex-col items-center px-6 py-14 text-center" },
+    h(
+      "div",
+      {
+        class:
+          "flex size-12 items-center justify-center rounded-2xl bg-gray-100 text-gray-500 dark:bg-white/5 dark:text-gray-400",
+      },
+      icon(iconName, "size-6"),
+    ),
+    h("h2", { class: "mt-4 max-w-full truncate text-sm font-semibold" }, title),
+    h(
+      "p",
+      { class: "mt-1 max-w-xs text-sm text-gray-500 dark:text-gray-400" },
+      text,
+    ),
+    h(
+      "div",
+      { class: "mt-5" },
+      button({
+        label: action,
+        variant: "secondary",
+        size: "sm",
+        onClick: onAction,
+      }),
+    ),
+  );
+}
+
+function securityOverview(
+  entries: readonly StoredEntry[],
+  ageMonths: number,
+  open: (check: HealthCheck) => void,
+): HTMLElement {
+  const health = passwordHealth(entries, ageMonths);
+  const logins = entries.filter(
+    (entry) => entry.kind === "login" && entry.password,
+  ).length;
+  const healthy =
+    health.weak.size === 0 && health.reused.size === 0 && health.old.size === 0;
+
+  const line = (check: HealthCheck, label: string, amount: number) =>
+    h(
+      "button",
+      {
+        type: "button",
+        disabled: amount === 0,
+        class:
+          "flex w-full items-center gap-3 px-4 py-3 text-left transition-colors enabled:hover:bg-gray-50 disabled:cursor-default dark:enabled:hover:bg-white/5",
+        on: { click: () => open(check) },
+      },
+      amount === 0
+        ? icon("check-circle", "size-5 shrink-0 text-emerald-500")
+        : icon("exclamation-triangle", "size-5 shrink-0 text-amber-500"),
+      h("span", { class: "flex-1 text-sm font-medium" }, label),
+      h(
+        "span",
+        {
+          class: cx(
+            "text-sm font-semibold tabular-nums",
+            amount === 0
+              ? "text-gray-400 dark:text-gray-500"
+              : "text-amber-600 dark:text-amber-400",
+          ),
+        },
+        String(amount),
+      ),
+      amount === 0 ? null : icon("chevron-right", "size-4 text-gray-400"),
+    );
+
+  return h(
+    "div",
+    { class: "flex h-full flex-col items-center justify-center gap-6 p-8" },
+    h(
+      "section",
+      {
+        class:
+          "w-full max-w-sm overflow-hidden rounded-2xl bg-white shadow-xs ring-1 ring-gray-900/5 dark:bg-gray-900 dark:ring-white/10",
+        attrs: { "aria-label": t("securityCheck") },
+      },
+      h(
+        "div",
+        {
+          class:
+            "flex items-center gap-3 border-b border-gray-100 px-4 py-3 dark:border-white/5",
+        },
+        h(
+          "div",
+          {
+            class: cx(
+              "flex size-9 items-center justify-center rounded-lg",
+              healthy
+                ? "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400"
+                : "bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400",
+            ),
+          },
+          icon("shield-check", "size-5"),
+        ),
+        h(
+          "div",
+          { class: "min-w-0" },
+          h("h2", { class: "text-sm font-semibold" }, t("securityCheck")),
+          h(
+            "p",
+            { class: "text-xs text-gray-500 dark:text-gray-400" },
+            healthy
+              ? t("securityHealthy")
+              : t("securityChecked", { count: logins }),
+          ),
+        ),
+      ),
+      h(
+        "div",
+        { class: "divide-y divide-gray-100 dark:divide-white/5" },
+        line("weak", t("weakPasswords"), health.weak.size),
+        line("reused", t("reusedPasswords"), health.reused.size),
+        ageMonths > 0 ? line("old", t("oldPasswords"), health.old.size) : null,
+      ),
+    ),
+    h(
+      "p",
+      { class: "text-sm text-gray-400 dark:text-gray-500" },
+      t("selectEntry"),
+    ),
+  );
+}
+
+function emptyState(context: Context, refresh: () => void): HTMLElement {
+  return h(
+    "li",
+    { class: "flex flex-col items-center px-6 py-16 text-center" },
+    h(
+      "div",
+      {
+        class:
+          "flex size-14 items-center justify-center rounded-2xl bg-indigo-100 text-indigo-600 dark:bg-indigo-500/10 dark:text-indigo-400",
+      },
+      icon("shield-check", "size-7"),
+    ),
+    h("h2", { class: "mt-4 text-base font-semibold" }, t("emptyVaultTitle")),
+    h(
+      "p",
+      { class: "mt-1 max-w-xs text-sm text-gray-500 dark:text-gray-400" },
+      t("emptyVaultText"),
+    ),
+    h(
+      "div",
+      { class: "mt-6 flex gap-3" },
+      button({
+        label: t("addPassword"),
+        icon: "plus",
+        onClick: () => editEntry(context, null, refresh),
+      }),
+      button({
+        label: t("transfer"),
+        icon: "arrow-down-tray",
+        variant: "secondary",
+        onClick: () => context.show({ name: "main", section: "transfer" }),
+      }),
+    ),
+  );
+}
+
+const isKeyItem = (kind: string): kind is KeyKind =>
+  kind === "ssh-key" || kind === "pgp-key";
+
+export function itemAvatar(
+  context: Context,
+  entry: Entry,
+  size = "size-10",
+): HTMLElement {
+  if (entry.kind === "passkey") return passkeyAvatar(size);
+  if (entry.kind === "note") return noteAvatar(size);
+  if (entry.kind === "card") return cardAvatar(size);
+  if (isKeyItem(entry.kind)) return keyAvatar(entry.kind, size);
+  return avatar(entry.website, context.settings.websiteIcons, size);
+}
+
+export function itemSubtitle(entry: Entry): string {
+  if (entry.kind === "passkey")
+    return `${t("passkey")} ${entry.username}`.trim();
+  if (entry.kind === "note") return t("secureNote");
+  if (entry.kind === "card") return cardSummary(readCard(entry.data));
+  if (isKeyItem(entry.kind)) return keyLabel(entry.kind);
+  return entry.username;
+}
+
+function entryRow(
+  context: Context,
+  entry: StoredEntry,
+  selected: boolean,
+  onSelect: () => void,
+): HTMLElement {
+  const passkey = entry.kind === "passkey";
+  const keyItem = isKeyItem(entry.kind);
+  const publicKey = keyItem ? readKeyData(entry.data).publicKey.trim() : "";
+  const quick = (
+    label: string,
+    iconName: "user" | "key" | "clipboard-document",
+    value: string,
+    field: string,
+  ) =>
+    h(
+      "button",
+      {
+        type: "button",
+        title: label,
+        class:
+          "rounded-md p-2 text-gray-400 hover:bg-gray-200 hover:text-gray-900 dark:hover:bg-white/10 dark:hover:text-white",
+        attrs: { "aria-label": `${label} ${entry.website}` },
+        on: {
+          click: (event) => {
+            event.stopPropagation();
+            void context.copySecret(value, field);
+          },
+        },
+      },
+      icon(iconName, "size-4"),
+    );
+
+  return h(
+    "li",
+    {
+      class: cx(
+        "group flex items-center gap-1 pr-2",
+        selected
+          ? "bg-indigo-50 dark:bg-indigo-500/10"
+          : "hover:bg-gray-50 dark:hover:bg-white/5",
+      ),
+      draggable: context.account!.supportsEntryFields,
+      on: {
+        dragstart: (event) => {
+          event.dataTransfer?.setData(entryType, String(entry.id));
+          if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+        },
+      },
+    },
+    h(
+      "button",
+      {
+        type: "button",
+        class: "flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left",
+        attrs: { "aria-current": selected ? "true" : undefined },
+        on: { click: onSelect },
+      },
+      itemAvatar(context, entry),
+      h(
+        "div",
+        { class: "min-w-0" },
+        h(
+          "p",
+          { class: "flex items-center gap-1.5 text-sm font-semibold" },
+          h("span", { class: "truncate" }, entry.website),
+          entry.favorite
+            ? icon("star", "size-3.5 shrink-0 fill-amber-400 text-amber-400")
+            : null,
+          entry.otp ? icon("clock", "size-3.5 shrink-0 text-gray-400") : null,
+        ),
+        passkey
+          ? metaLine(
+              [t("passkey"), entry.username],
+              "flex-nowrap text-sm text-gray-500 dark:text-gray-400",
+            )
+          : h(
+              "p",
+              { class: "truncate text-sm text-gray-500 dark:text-gray-400" },
+              itemSubtitle(entry),
+            ),
+      ),
+    ),
+    h(
+      "div",
+      {
+        class:
+          "flex shrink-0 opacity-100 transition-opacity lg:opacity-0 lg:group-focus-within:opacity-100 lg:group-hover:opacity-100",
+      },
+      entry.kind === "note" || entry.kind === "card"
+        ? null
+        : passkey
+          ? entry.username
+            ? quick(t("copyUsername"), "user", entry.username, t("username"))
+            : null
+          : keyItem
+            ? publicKey
+              ? quick(
+                  t("copyPublicKey"),
+                  "clipboard-document",
+                  publicKey,
+                  t("publicKey"),
+                )
+              : null
+            : [
+                quick(t("copyUsername"), "user", entry.username, t("username")),
+                quick(t("copyPassword"), "key", entry.password, t("password")),
+              ],
+    ),
+  );
+}
+
+export function copyButton(
+  context: Context,
+  label: string,
+  value: () => string,
+): HTMLButtonElement {
+  let restore = 0;
+  const copy: HTMLButtonElement = h(
+    "button",
+    {
+      type: "button",
+      title: t("copy"),
+      class:
+        "rounded-md p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10 dark:hover:text-white",
+      attrs: { "aria-label": `${t("copy")} ${label}` },
+      on: {
+        click: async () => {
+          if (!(await context.copySecret(value(), label))) return;
+          clearTimeout(restore);
+          replace(copy, icon("check", "size-4 text-emerald-500"));
+          restore = window.setTimeout(
+            () => replace(copy, icon("clipboard-document", "size-4")),
+            1500,
+          );
+        },
+      },
+    },
+    icon("clipboard-document", "size-4"),
+  );
+  return copy;
+}
+
+export function detailField(
+  context: Context,
+  label: string,
+  value: string,
+  options: { secret?: boolean; multiline?: boolean } = {},
+): HTMLElement {
+  let revealed = !options.secret;
+  const text = h("p", {
+    class: cx(
+      "min-w-0 flex-1 text-sm break-all",
+      options.secret && "font-mono",
+      options.multiline && "whitespace-pre-wrap break-words select-text",
+    ),
+  });
+  const reveal = options.secret
+    ? h("button", {
+        type: "button",
+        class:
+          "rounded-md p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10 dark:hover:text-white",
+      })
+    : null;
+
+  const render = () => {
+    text.textContent = revealed
+      ? value
+      : "•".repeat(Math.min(Math.max(value.length, 8), 24));
+    if (!reveal) return;
+    reveal.title = revealed ? t("hide") : t("show");
+    reveal.setAttribute("aria-label", reveal.title);
+    replace(reveal, icon(revealed ? "eye-slash" : "eye", "size-4"));
+  };
+  reveal?.addEventListener("click", () => {
+    revealed = !revealed;
+    render();
+  });
+  render();
+
+  return h(
+    "div",
+    { class: "rounded-xl bg-gray-50 px-4 py-3 dark:bg-white/5" },
+    h(
+      "p",
+      { class: "text-xs font-medium text-gray-500 dark:text-gray-400" },
+      label,
+    ),
+    h(
+      "div",
+      { class: "mt-1 flex items-center gap-1" },
+      text,
+      reveal,
+      options.multiline ? null : copyButton(context, label, () => value),
+    ),
+  );
+}
+
+function otpPanel(context: Context, secret: string): HTMLElement | null {
+  const settings = parseOtp(secret);
+  if (!settings) return null;
+
+  const code = h("p", {
+    class:
+      "min-w-0 flex-1 font-mono text-2xl font-semibold tracking-widest tabular-nums",
+  });
+  const bar = h("div", {
+    class:
+      "h-full rounded-full bg-indigo-500 transition-[width] duration-1000 ease-linear",
+  });
+  const remaining = h("p", {
+    class: "mt-1 text-xs text-gray-500 dark:text-gray-400",
+  });
+  let current = "";
+
+  const root = h(
+    "div",
+    { class: "rounded-xl bg-gray-50 px-4 py-3 dark:bg-white/5" },
+    h(
+      "p",
+      { class: "text-xs font-medium text-gray-500 dark:text-gray-400" },
+      t("oneTimeCode"),
+    ),
+    h(
+      "div",
+      { class: "mt-1 flex items-center gap-1" },
+      code,
+      copyButton(context, t("oneTimeCode"), () => current),
+    ),
+    h(
+      "div",
+      {
+        class:
+          "mt-2 h-1 overflow-hidden rounded-full bg-gray-200 dark:bg-white/10",
+      },
+      bar,
+    ),
+    remaining,
+  );
+
+  let started = false;
+  const tick = async () => {
+    if (started && !root.isConnected) return clearInterval(timer);
+    started = true;
+
+    const next = await otpCode(settings);
+    current = next.code;
+    code.textContent =
+      next.code.length === 6
+        ? `${next.code.slice(0, 3)} ${next.code.slice(3)}`
+        : next.code;
+    bar.style.width = `${(next.remaining / settings.period) * 100}%`;
+    bar.classList.toggle("bg-red-500", next.remaining <= 5);
+    bar.classList.toggle("bg-indigo-500", next.remaining > 5);
+    remaining.textContent = t("codeExpires", { seconds: next.remaining });
+  };
+  const timer = setInterval(() => void tick(), 1000);
+  void tick();
+
+  return root;
+}
+
+export interface DetailActions {
+  back: () => void;
+  edit?: () => void;
+  remove?: () => void;
+  favorite?: () => void;
+  forgetApp?: (app: string) => void;
+  openFolder?: (name: string) => void;
+  move?: () => void;
+  share?: () => void;
+  standalone?: boolean;
+}
+
+export function detailBack(actions: DetailActions): HTMLElement {
+  return h(
+    "div",
+    { class: actions.standalone ? "mb-4" : "mb-4 lg:hidden" },
+    button({
+      label: t("back"),
+      icon: "arrow-left",
+      variant: "ghost",
+      size: "sm",
+      onClick: actions.back,
+    }),
+  );
+}
+
+export function folderLink(
+  entry: Entry,
+  actions: DetailActions,
+  className: string,
+): HTMLElement | null {
+  const open = actions.openFolder;
+  if (!entry.folder || !open) return null;
+  return h(
+    "button",
+    {
+      type: "button",
+      class: className,
+      on: { click: () => open(entry.folder) },
+    },
+    icon("folder", "size-4"),
+    entry.folder,
+  );
+}
+
+export function detailActions(
+  context: Context,
+  entry: StoredEntry,
+  current: CurrentPage | null,
+  actions: DetailActions,
+): HTMLElement {
+  const fields = context.account!.supportsEntryFields;
+
+  return h(
+    "div",
+    { class: "flex gap-2" },
+    current && current.page.secure && suggestions([entry], current).length > 0
+      ? fillButton(current, entry, { size: "md" })
+      : null,
+    fields && actions.favorite
+      ? h(
+          "button",
+          {
+            type: "button",
+            title: entry.favorite ? t("removeFavorite") : t("addFavorite"),
+            class:
+              "rounded-lg p-2 text-gray-400 ring-1 ring-gray-300 ring-inset hover:bg-gray-50 dark:ring-white/10 dark:hover:bg-white/10",
+            attrs: {
+              "aria-label": entry.favorite
+                ? t("removeFavorite")
+                : t("addFavorite"),
+              "aria-pressed": String(entry.favorite),
+            },
+            on: { click: actions.favorite },
+          },
+          icon(
+            "star",
+            cx("size-4", entry.favorite && "fill-amber-400 text-amber-400"),
+          ),
+        )
+      : null,
+    actions.share
+      ? button({
+          label: t("shareItem"),
+          icon: "user-group",
+          variant: "secondary",
+          iconOnly: true,
+          onClick: actions.share,
+        })
+      : null,
+    fields && actions.move
+      ? button({
+          label: t("moveToFolder"),
+          icon: "folder",
+          variant: "secondary",
+          iconOnly: true,
+          onClick: actions.move,
+        })
+      : null,
+    entry.kind === "passkey" || !actions.edit
+      ? null
+      : button({
+          label: entry.kind === "login" ? t("editPassword") : t("editItem"),
+          icon: "pencil-square",
+          variant: "secondary",
+          iconOnly: true,
+          onClick: actions.edit,
+        }),
+    actions.remove
+      ? button({
+          label: t("delete"),
+          icon: "trash",
+          variant: "secondary",
+          iconOnly: true,
+          onClick: actions.remove,
+        })
+      : null,
+  );
+}
+
+export function entryDetail(
+  context: Context,
+  entry: StoredEntry,
+  current: CurrentPage | null,
+  actions: DetailActions,
+): HTMLElement {
+  if (entry.kind === "passkey") return passkeyDetail(context, entry, actions);
+  if (entry.kind === "note") return noteDetail(context, entry, actions);
+  if (entry.kind === "card") return cardDetail(context, entry, actions);
+  if (entry.kind !== "login") return keyDetail(context, entry, actions);
+
+  const url = websiteUrl(entry.website);
+
+  return h(
+    "article",
+    { class: "mx-auto max-w-2xl p-4 sm:p-8" },
+    detailBack(actions),
+    h(
+      "header",
+      { class: "flex flex-col gap-4 sm:flex-row sm:items-center" },
+      h(
+        "div",
+        { class: "flex min-w-0 flex-1 items-center gap-4" },
+        avatar(entry.website, context.settings.websiteIcons, "size-14"),
+        h(
+          "div",
+          { class: "min-w-0 flex-1" },
+          h(
+            "h2",
+            { class: "truncate text-xl font-bold tracking-tight" },
+            entry.website,
+          ),
+          h(
+            "div",
+            {
+              class:
+                "mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm",
+            },
+            url
+              ? h(
+                  "button",
+                  {
+                    type: "button",
+                    class:
+                      "inline-flex items-center gap-1 whitespace-nowrap text-indigo-600 hover:underline dark:text-indigo-400",
+                    on: { click: () => void context.platform.openUrl(url) },
+                  },
+                  t("openWebsite"),
+                  icon("arrow-top-right-on-square", "size-3.5"),
+                )
+              : null,
+            folderLink(
+              entry,
+              actions,
+              "inline-flex items-center gap-1 text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white",
+            ),
+          ),
+        ),
+      ),
+      detailActions(context, entry, current, actions),
+    ),
+    h(
+      "div",
+      { class: "mt-8 space-y-3" },
+      olderThan(entry.passwordChangedAt, context.settings.passwordAgeMonths)
+        ? h(
+            "div",
+            {
+              class:
+                "flex gap-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300",
+            },
+            icon("clock", "size-5 shrink-0"),
+            t("passwordOld", { date: formatDay(entry.passwordChangedAt!) }),
+          )
+        : null,
+      detailField(context, t("username"), entry.username),
+      detailField(context, t("password"), entry.password, { secret: true }),
+      entry.otp ? otpPanel(context, entry.otp) : null,
+      entry.message
+        ? detailField(context, t("note"), entry.message, { multiline: true })
+        : null,
+      appsField(entry, actions),
+      itemTimes(entry),
+    ),
+  );
+}
+
+function appsField(
+  entry: StoredEntry,
+  actions: DetailActions,
+): HTMLElement | null {
+  const apps = loginApps(entry.data);
+  if (apps.length === 0) return null;
+
+  return h(
+    "div",
+    { class: "rounded-xl bg-gray-50 px-4 py-3 dark:bg-white/5" },
+    h(
+      "p",
+      { class: "text-xs font-medium text-gray-500 dark:text-gray-400" },
+      t("androidApps"),
+    ),
+    h(
+      "ul",
+      { class: "mt-1 space-y-1" },
+      apps.map((app) =>
+        h(
+          "li",
+          { class: "flex items-center gap-2" },
+          h("p", { class: "min-w-0 flex-1 truncate font-mono text-sm" }, app),
+          actions.forgetApp
+            ? button({
+                label: t("forgetApp", { app }),
+                icon: "x-mark",
+                iconOnly: true,
+                variant: "ghost",
+                size: "sm",
+                onClick: () => actions.forgetApp!(app),
+              })
+            : null,
+        ),
+      ),
+    ),
+  );
+}
+
+export function formatDay(time: string): string {
+  return new Date(time).toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+export function itemTimes(entry: StoredEntry): HTMLElement | null {
+  const parts = [
+    entry.createdAt
+      ? t("itemCreated", { date: formatDay(entry.createdAt) })
+      : null,
+    entry.updatedAt && entry.updatedAt !== entry.createdAt
+      ? t("itemUpdated", { date: formatDay(entry.updatedAt) })
+      : null,
+    entry.kind === "login" &&
+    entry.passwordChangedAt &&
+    entry.passwordChangedAt !== entry.createdAt
+      ? t("itemPasswordChanged", { date: formatDay(entry.passwordChangedAt) })
+      : null,
+  ].filter((part): part is string => part !== null);
+
+  return parts.length === 0
+    ? null
+    : metaLine(parts, "px-1 pt-2 text-xs text-gray-400 dark:text-gray-500");
+}
+
+export function newItemChoices(
+  context: Context,
+  done: () => void,
+  initialFolder = "",
+  target?: ItemTarget,
+): MenuItem[] {
+  return [
+    {
+      label: t("login"),
+      icon: "key",
+      onSelect: () =>
+        editEntry(context, null, done, undefined, initialFolder, target),
+    },
+    {
+      label: t("sshKey"),
+      icon: "command-line",
+      onSelect: () =>
+        editKeyItem(context, "ssh-key", null, done, initialFolder, target),
+    },
+    {
+      label: t("pgpKey"),
+      icon: "envelope",
+      onSelect: () =>
+        editKeyItem(context, "pgp-key", null, done, initialFolder, target),
+    },
+    {
+      label: t("secureNote"),
+      icon: "document-text",
+      onSelect: () => editNote(context, null, done, initialFolder, target),
+    },
+    {
+      label: t("paymentCard"),
+      icon: "credit-card",
+      onSelect: () =>
+        void editCard(context, null, done, initialFolder, false, target),
+    },
+  ];
+}
+
+export interface ItemTarget {
+  personal: boolean;
+  save(value: Entry): Promise<unknown>;
+}
+
+export function vaultTarget(
+  context: Context,
+  entry: StoredEntry | null,
+): ItemTarget {
+  const account = context.account!;
+  return {
+    personal: true,
+    save: (value) =>
+      entry ? account.update(entry.id, value) : account.add(value),
+  };
+}
+
+export function editEntry(
+  context: Context,
+  entry: StoredEntry | null,
+  done: () => void,
+  initialPassword?: string,
+  initialFolder = "",
+  target = vaultTarget(context, entry),
+): void {
+  if (entry?.kind === "passkey") return;
+  if (entry?.kind === "note")
+    return editNote(context, entry, done, initialFolder, target);
+  if (entry?.kind === "card")
+    return void editCard(context, entry, done, initialFolder, false, target);
+  if (entry && entry.kind !== "login")
+    return editKeyItem(context, entry.kind, entry, done, initialFolder, target);
+
+  const account = context.account!;
+  const extended = account.supportsEntryFields;
+  const personal = extended && target.personal;
+  const meter = strengthMeter();
+  const website = textField({
+    label: t("website"),
+    name: "website",
+    value: entry?.website ?? "",
+    placeholder: "passky.org",
+    inputMode: "url",
+    maxLength: 100,
+  });
+  const username = textField({
+    label: t("username"),
+    name: "entry-username",
+    value: entry?.username ?? "",
+    autocomplete: "off",
+    maxLength: 100,
+  });
+  const generate = h(
+    "button",
+    {
+      type: "button",
+      title: t("generate"),
+      class:
+        "rounded-md p-1.5 text-gray-400 hover:text-indigo-600 dark:hover:text-indigo-400",
+      attrs: { "aria-label": t("generate") },
+    },
+    icon("sparkles", "size-5"),
+  );
+  const password = passwordField({
+    label: t("password"),
+    name: "entry-password",
+    value: entry?.password ?? initialPassword ?? "",
+    autocomplete: "new-password",
+    onInput: meter.update,
+    extra: generate,
+    maxLength: 100,
+  });
+  const folder = folderPicker(account, entry?.folder ?? initialFolder);
+  const otp = textField({
+    label: t("authenticatorKey"),
+    name: "otp",
+    value: entry?.otp ?? "",
+    hint: t("qrHint"),
+    required: false,
+    showOptional: false,
+    monospace: true,
+    maxLength: 256,
+  });
+  const qrInput = h("input", {
+    type: "file",
+    accept: "image/*",
+    hidden: true,
+    name: "qr-image",
+  });
+  const qrButton = button({
+    label: t("readQrCode"),
+    icon: "qr-code",
+    variant: "secondary",
+    size: "sm",
+    onClick: () => qrInput.click(),
+  });
+
+  const applyQr = async (image: Blob | null) => {
+    if (!image) return;
+    otp.setError(null);
+    const text = await readQrImage(image).catch(() => null);
+    if (!text) return otp.setError(t("qrNotFound"));
+
+    const settings = parseOtp(text);
+    if (!settings) return otp.setError(t("qrNotTotp"));
+
+    otp.input.value = text;
+    const suggestion = otpSuggestion(settings);
+    if (!website.value().trim() && suggestion.website)
+      website.input.value = suggestion.website.slice(0, 100);
+    if (!username.value() && suggestion.username)
+      username.input.value = suggestion.username.slice(0, 100);
+    toast(t("qrRead"));
+  };
+
+  qrInput.addEventListener("change", () => {
+    void applyQr(qrInput.files?.[0] ?? null);
+    qrInput.value = "";
+  });
+  otp.root.querySelector("label")?.append(qrButton);
+  otp.root.append(qrInput);
+  const message = textField({
+    label: t("note"),
+    name: "message",
+    value: entry?.message ?? "",
+    multiline: true,
+    required: false,
+    maxLength: 5000,
+  });
+  let favorite = entry?.favorite ?? false;
+  const favoriteToggle = toggle({
+    label: t("favorite"),
+    checked: favorite,
+    onChange: (checked) => (favorite = checked),
+  });
+  const error = formError();
+  const save = button({ label: t("save"), type: "submit" });
+  const fields: Record<FormField, { setError(message: string | null): void }> =
+    { website, username, password, message, folder, otp };
+  let dialog: ReturnType<typeof openDialog>;
+
+  let generatorOptions = { ...context.settings.generator };
+  const applyGenerated = () => {
+    password.input.value = generatePassword(generatorOptions);
+    password.reveal(true);
+    meter.update(password.input.value);
+  };
+  const controls = generatorControls(generatorOptions, (next) => {
+    generatorOptions = next;
+    applyGenerated();
+    void context.updateSettings({ generator: next });
+  });
+  const generatorPanel = h(
+    "div",
+    {
+      class:
+        "rounded-lg bg-gray-50 p-3 ring-1 ring-gray-900/5 dark:bg-white/5 dark:ring-white/10",
+      hidden: true,
+      attrs: { role: "group", "aria-label": t("generatorOptions") },
+    },
+    h(
+      "div",
+      { class: "mb-2 flex items-center justify-between" },
+      h(
+        "p",
+        { class: "text-xs font-semibold text-gray-500 dark:text-gray-400" },
+        t("generatorOptions"),
+      ),
+      button({
+        label: t("closeGeneratorOptions"),
+        icon: "x-mark",
+        iconOnly: true,
+        variant: "ghost",
+        size: "sm",
+        onClick: () => (generatorPanel.hidden = true),
+      }),
+    ),
+    controls.root,
+  );
+
+  generate.addEventListener("click", () => {
+    applyGenerated();
+    generatorPanel.hidden = false;
+  });
+  meter.update(password.input.value);
+
+  const form = h(
+    "form",
+    {
+      class: "space-y-5",
+      on: {
+        submit: async (event) => {
+          event.preventDefault();
+          const value: Entry = emptyEntry({
+            ...(entry ?? {}),
+            website: website.value().trim(),
+            username: username.value(),
+            password: password.value(),
+            message: message.value(),
+            folder: extended ? folder.value().trim() : (entry?.folder ?? ""),
+            favorite: extended ? favorite : (entry?.favorite ?? false),
+            otp: extended ? otp.value().trim() : (entry?.otp ?? ""),
+          });
+          delete (value as Partial<StoredEntry>).id;
+          Object.values(fields).forEach((field) => field.setError(null));
+          error.show(null);
+
+          const invalid = validateEntry(value);
+          if (invalid !== null)
+            return fields[entryErrors[invalid]!].setError(
+              describeError({ code: invalid }),
+            );
+          if (value.otp && !parseOtp(value.otp))
+            return otp.setError(t("invalidAuthenticator"));
+
+          setBusy(save, true, t("saving"));
+          try {
+            await target.save(value);
+            dialog.close();
+            done();
+          } catch (caught) {
+            const code = (caught as { code?: number }).code;
+            if (code !== undefined && entryErrors[code])
+              fields[entryErrors[code]!].setError(describeError(caught));
+            else error.show(describeError(caught));
+            setBusy(save, false, t("save"));
+          }
+        },
+      },
+    },
+    website.root,
+    username.root,
+    h("div", { class: "space-y-2" }, password.root, meter.root, generatorPanel),
+    personal ? folder.root : null,
+    extended ? otp.root : null,
+    message.root,
+    personal ? favoriteToggle : null,
+    error.root,
+    h(
+      "div",
+      { class: "flex flex-col-reverse gap-3 sm:flex-row sm:justify-end" },
+      button({
+        label: t("cancel"),
+        variant: "secondary",
+        onClick: () => dialog.close(),
+      }),
+      save,
+    ),
+  );
+
+  dialog = openDialog({
+    title: entry ? t("editPassword") : t("addPassword"),
+    content: form,
+  });
+
+  if (extended) {
+    dialog.element.addEventListener("paste", (event) => {
+      const image = imageFrom(event.clipboardData);
+      if (!image) return;
+      event.preventDefault();
+      void applyQr(image);
+    });
+    dialog.element.addEventListener("dragover", (event) => {
+      if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+    });
+    dialog.element.addEventListener("drop", (event) => {
+      const image = imageFrom(event.dataTransfer);
+      if (!image) return;
+      event.preventDefault();
+      void applyQr(image);
+    });
+  }
+
+  (entry ? password.input : website.input).focus();
+}
+
+export function folderPicker(
+  account: Account,
+  value: string,
+): {
+  root: HTMLElement;
+  value(): string;
+  setError(message: string | null): void;
+} {
+  const custom = "\u0000new";
+  const names = account.folders.map((folder) => folder.name);
+  if (value && !names.includes(value)) names.push(value);
+
+  let selected = value;
+  const name = textField({
+    label: t("folderName"),
+    name: "folder",
+    maxLength: 64,
+    required: false,
+    showOptional: false,
+  });
+  name.root.hidden = true;
+
+  const picker = selectField<string>({
+    label: t("folder"),
+    name: "folder-choice",
+    value,
+    choices: [
+      { value: "", label: t("unfiled") },
+      ...names.map((folder) => ({ value: folder, label: folder })),
+      { value: custom, label: `${t("newFolder")}…` },
+    ],
+    onChange: (choice) => {
+      selected = choice;
+      name.root.hidden = choice !== custom;
+      if (choice === custom) queueMicrotask(() => name.input.focus());
+    },
+  });
+
+  return {
+    root: h("div", { class: "space-y-3" }, picker, name.root),
+    value: () => (selected === custom ? name.value().trim() : selected),
+    setError: (message) => {
+      if (selected === custom) name.setError(message);
+      else if (message) {
+        name.root.hidden = false;
+        name.setError(message);
+      } else name.setError(null);
+    },
+  };
+}
+
+function createFolder(context: Context, done: (name: string) => void): void {
+  const name = textField({
+    label: t("folderName"),
+    name: "new-folder",
+    maxLength: 64,
+  });
+
+  confirmDialog({
+    title: t("newFolder"),
+    text: t("folderHint"),
+    confirm: t("newFolder"),
+    icon: "folder",
+    extra: name.root,
+    canConfirm: () => {
+      try {
+        context.account!.createFolder(name.value());
+        return true;
+      } catch (caught) {
+        name.setError(describeError(caught));
+        return false;
+      }
+    },
+    onConfirm: async () => done(name.value().trim()),
+  });
+  queueMicrotask(() => name.input.focus());
+}
+
+function chooseFolder(
+  context: Context,
+  entry: StoredEntry,
+  done: () => void,
+): void {
+  const account = context.account!;
+  const picker = folderPicker(account, entry.folder);
+
+  confirmDialog({
+    title: t("moveToFolder"),
+    text: entry.website,
+    confirm: t("moveToFolder"),
+    icon: "folder",
+    extra: picker.root,
+    canConfirm: () => {
+      const valid =
+        account.supportsEntryFields &&
+        picker.value().length <= 64 &&
+        !/[\u0000-\u001f]/.test(picker.value());
+      picker.setError(valid ? null : describeError({ code: 1012 }));
+      return valid;
+    },
+    onConfirm: async () => {
+      const folder = picker.value();
+      try {
+        await account.moveToFolder(entry.id, folder);
+      } catch (caught) {
+        throw new Error(describeError(caught));
+      }
+      toast(folder ? t("moved", { folder }) : t("movedOut"));
+      done();
+    },
+  });
+}
+
+function renameFolder(
+  context: Context,
+  current: string,
+  done: (name: string) => void,
+): void {
+  const name = textField({
+    label: t("newFolderName"),
+    name: "folder-name",
+    value: current,
+    maxLength: 64,
+  });
+
+  confirmDialog({
+    title: t("renameFolder"),
+    text: current,
+    confirm: t("save"),
+    icon: "folder",
+    extra: name.root,
+    canConfirm: () => {
+      const valid =
+        name.value().trim().length > 0 && name.value().trim().length <= 64;
+      name.setError(valid ? null : describeError({ code: 1012 }));
+      return valid;
+    },
+    onConfirm: async () => {
+      const next = name.value().trim();
+      try {
+        if (next !== current)
+          await context.account!.renameFolder(current, next);
+      } catch (caught) {
+        throw new Error(describeError(caught));
+      }
+      toast(t("folderRenamed"));
+      done(next);
+    },
+  });
+  queueMicrotask(() => name.input.select());
+}
+
+function removeFolder(
+  context: Context,
+  folder: string,
+  done: () => void,
+): void {
+  const count = context.account!.entries.filter(
+    (entry) => entry.folder === folder,
+  ).length;
+
+  confirmDialog({
+    title: t("removeFolder"),
+    text: t("removeFolderText", { count, folder }),
+    confirm: t("removeFolder"),
+    danger: true,
+    icon: "folder",
+    onConfirm: async () => {
+      try {
+        await context.account!.renameFolder(folder, "");
+      } catch (caught) {
+        throw new Error(describeError(caught));
+      }
+      done();
+    },
+  });
+}
+
+function removeEntry(
+  context: Context,
+  entry: StoredEntry,
+  done: () => void,
+): void {
+  confirmDialog({
+    title: t("deleteEntryTitle"),
+    text: t("deleteEntryText", { website: entry.website }),
+    confirm: t("delete"),
+    danger: true,
+    icon: "trash",
+    onConfirm: async () => {
+      try {
+        await context.account!.remove(entry.id);
+      } catch (caught) {
+        throw new Error(describeError(caught));
+      }
+      done();
+    },
+  });
+}
