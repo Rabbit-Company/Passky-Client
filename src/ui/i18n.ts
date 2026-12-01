@@ -1,15 +1,18 @@
 import { ErrorCode, errorMessage } from "@rabbit-company/passky-api";
 
-const en = {
+import { isLanguage, languages, type Language } from "../core/languages.ts";
+import french from "../locales/fr.json";
+
+export const en = {
 	appName: "Passky",
 	tagline: "Your passwords, encrypted before they leave this device.",
 
 	signIn: "Sign in",
 	signInTitle: "Sign in to Passky",
-	signingIn: "Signing in…",
+	signingIn: "Signing in...",
 	createAccount: "Create account",
 	createAccountTitle: "Create your Passky account",
-	creatingAccount: "Creating account…",
+	creatingAccount: "Creating account...",
 	haveAccount: "Already have an account?",
 	noAccount: "New to Passky?",
 	server: "Server",
@@ -57,7 +60,7 @@ const en = {
 	usernamesSent: "If an account exists, an email is on its way.",
 
 	unlock: "Unlock",
-	unlocking: "Unlocking…",
+	unlocking: "Unlocking...",
 	lockedTitle: "Vault locked",
 	lockedSubtitle: "{username} on {server}",
 	lockedText: "Enter your master password to unlock.",
@@ -84,7 +87,7 @@ const en = {
 	note: "Note",
 	optional: "Optional",
 	save: "Save",
-	saving: "Saving…",
+	saving: "Saving...",
 	cancel: "Cancel",
 	delete: "Delete",
 	deleteEntryTitle: "Delete this password?",
@@ -236,7 +239,7 @@ const en = {
 	agentDeny: "Deny",
 	sshAgent: "SSH agent",
 	agentRunning: "Running. {count} keys are ready for ssh and git while Passky is unlocked.",
-	agentRunningOne: "Running. 1 key is ready for ssh and git while Passky is unlocked.",
+	agentRunningOne: "Running. {count} key is ready for ssh and git while Passky is unlocked.",
 	agentLocked: "Running. Unlock Passky to make your SSH keys available.",
 	agentInUse: "Another Passky window already provides the SSH agent.",
 	agentFailed: "The SSH agent could not start.",
@@ -291,7 +294,7 @@ const en = {
 	pgpFormatHint: "v4 works with GnuPG, Thunderbird and most other tools. v6 follows the newest standard (RFC 9580), which not every tool reads yet.",
 	pgpExpires: "Expires",
 	pgpNever: "Never",
-	pgpOneYear: "In 1 year",
+	pgpOneYear: "In {count} year",
 	pgpYears: "In {count} years",
 	pgpPassphraseHint: "Protects the key when you use it outside Passky. Leave it empty for no passphrase.",
 	pgpKeyGenerated: "New PGP key generated. Save to keep it.",
@@ -321,7 +324,7 @@ const en = {
 	fillFailed: "Passky could not fill this page.",
 	back: "Back",
 	entries: "{count} items",
-	entry: "1 item",
+	entry: "{count} item",
 	allPasswords: "All",
 	favorites: "Favorites",
 	unfiled: "No folder",
@@ -394,7 +397,7 @@ const en = {
 	upgradeWarning: "After upgrading, Passky apps older than version 10 can no longer sign in to this account.",
 	upgradeButton: "Upgrade security",
 	upgradeLater: "Later",
-	upgrading: "Upgrading…",
+	upgrading: "Upgrading...",
 	upgraded: "Your account is upgraded. Sign in again to continue.",
 	changeMasterPassword: "Change master password",
 	change: "Change",
@@ -457,7 +460,7 @@ const en = {
 	deleteAccountRow: "Remove the account and all of its data.",
 	autoLock: "Lock after inactivity",
 	minutes: "{count} minutes",
-	minute: "1 minute",
+	minute: "{count} minute",
 	clipboardClear: "Clear copied passwords after",
 	backgroundClipboard: "Clear after the popup closes",
 	backgroundClipboardText:
@@ -467,6 +470,8 @@ const en = {
 	seconds: "{count} seconds",
 	appearance: "Appearance",
 	theme: "Theme",
+	language: "Language",
+	languageSystem: "System",
 	themeSystem: "System",
 	themeLight: "Light",
 	themeDark: "Dark",
@@ -502,7 +507,7 @@ const en = {
 	sharingSetUpText: "Passky creates your sharing keys on this device and stores them encrypted. Enter your master password to confirm.",
 	sharingUnavailable: "Sharing needs Passky Server 10 or newer.",
 	sharingUpgradeFirst: "Upgrade your account security in Settings to use sharing.",
-	sharingLoading: "Loading sharing…",
+	sharingLoading: "Loading sharing...",
 	contactCodeTitle: "Your contact code",
 	contactCodeText: "People need this code to share with you. Read it out, send it through a channel you trust, or let them scan the QR code.",
 	showQr: "Show QR code",
@@ -562,7 +567,7 @@ const en = {
 	sharingSaved: "Saved.",
 } as const;
 
-const errors: Partial<Record<ErrorCode, string>> = {
+export const errors: Partial<Record<ErrorCode, string>> = {
 	[ErrorCode.USER_NOT_FOUND]: "There is no account with this username on this server.",
 	[ErrorCode.PASSWORD_INCORRECT]: "Master password is incorrect.",
 	[ErrorCode.USERNAME_TAKEN]: "This username is already taken.",
@@ -590,15 +595,60 @@ const errors: Partial<Record<ErrorCode, string>> = {
 
 export type MessageKey = keyof typeof en;
 
+export interface Catalog {
+	messages: Partial<Record<string, string>>;
+	errors: Partial<Record<string, string>>;
+	apiErrors: Partial<Record<string, string>>;
+}
+
+export { isLanguage, languages, type Language };
+
+export const catalogs: Record<Exclude<Language, "en">, Catalog> = { fr: french };
+
+let current: Language = "en";
+
+export function systemLanguage(preferred: readonly string[] = typeof navigator === "undefined" ? [] : (navigator.languages ?? [navigator.language])): Language {
+	for (const tag of preferred) {
+		const base = tag.toLowerCase().split("-")[0];
+		if (isLanguage(base)) return base;
+	}
+	return "en";
+}
+
+export function resolveLanguage(choice: string): Language {
+	return isLanguage(choice) ? choice : systemLanguage();
+}
+
+export function setLanguage(language: Language): void {
+	current = language;
+	if (typeof document !== "undefined") document.documentElement.lang = language;
+}
+
+export function currentLanguage(): Language {
+	return current;
+}
+
+function translated(section: keyof Catalog, key: string): string | undefined {
+	return current === "en" ? undefined : catalogs[current][section][key];
+}
+
+function fill(text: string, values: Record<string, string | number>): string {
+	return text.replace(/\{(\w+)\}/g, (match, name: string) => (name in values ? String(values[name]) : match));
+}
+
 export function t(key: MessageKey, values: Record<string, string | number> = {}): string {
-	return en[key].replace(/\{(\w+)\}/g, (match, name: string) => (name in values ? String(values[name]) : match));
+	return fill(translated("messages", key) ?? en[key], values);
+}
+
+export function plural(count: number, one: MessageKey, other: MessageKey, values: Record<string, string | number> = {}): string {
+	return new Intl.PluralRules(current).select(count) === "one" ? t(one, { count, ...values }) : t(other, { count, ...values });
 }
 
 export function passwordCount(count: number): string {
-	return count === 1 ? t("entry") : t("entries", { count });
+	return plural(count, "entry", "entries");
 }
 
-const apiErrors: Record<string, string> = {
+export const apiErrors: Record<string, string> = {
 	UNVERIFIED_CONTACT: "Verify this person with their contact code first.",
 	KEY_CHANGED: "This person's key changed. Verify them again before sharing.",
 	INVALID_IDENTITY: "The server sent sharing keys that do not verify.",
@@ -669,13 +719,14 @@ export function describeError(error: unknown): string {
 		if (error.code === "VALIDATION_FAILED")
 			return "status" in error && error.status === 0 && "message" in error ? String(error.message) : t("errorInvalidField");
 
-		return apiErrors[error.code] ?? t("errorGeneric");
+		return translated("apiErrors", error.code) ?? apiErrors[error.code] ?? t("errorGeneric");
 	}
 
 	if (error && typeof error === "object" && "code" in error && typeof error.code === "number") {
 		if (error.code === ErrorCode.KDF_DOWNGRADE) return t("errorKdfDowngrade");
 
-		return errors[error.code as ErrorCode] ?? errorMessage(error.code);
+		const name = ErrorCode[error.code as ErrorCode];
+		return (name ? translated("errors", name) : undefined) ?? errors[error.code as ErrorCode] ?? errorMessage(error.code);
 	}
 
 	return t("errorGeneric");

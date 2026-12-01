@@ -37,9 +37,10 @@ export function manifest(browser: "chromium" | "firefox", version: string): Reco
 
 	return {
 		manifest_version: 3,
-		name: "Passky - Password Manager",
+		name: "__MSG_name__",
 		short_name: "Passky",
-		description: "Simple, modern, open source and secure password manager.",
+		description: "__MSG_description__",
+		default_locale: "en",
 		version,
 		homepage_url: "https://passky.org",
 		permissions: ["storage", "alarms", "activeTab", "scripting", "clipboardWrite", ...(browser === "chromium" ? ["offscreen"] : [])],
@@ -137,6 +138,7 @@ async function buildExtension(browser: "chromium" | "firefox"): Promise<void> {
 	};
 	await Bun.write(join(output, "manifest.json"), `${JSON.stringify(manifest(browser, version), null, "\t")}\n`);
 	await cp("src/extension/icons", join(output, "icons"), { recursive: true });
+	await cp("src/extension/_locales", join(output, "_locales"), { recursive: true });
 	if (browser === "chromium")
 		await Bun.write(
 			join(output, "offscreen.html"),

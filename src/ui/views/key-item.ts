@@ -22,7 +22,7 @@ import { formError, passwordField, selectField, textField, toggle, type Field } 
 import { toast } from "../components/toast.ts";
 import type { Context } from "../context.ts";
 import { cx, h, replace } from "../dom.ts";
-import { describeError, t } from "../i18n.ts";
+import { describeError, plural, t } from "../i18n.ts";
 import { icon, type IconName } from "../icons.ts";
 import { copyButton, detailActions, detailBack, detailField, folderLink, folderPicker, itemTimes, vaultTarget, type DetailActions } from "./vault.ts";
 
@@ -375,7 +375,7 @@ function pgpGenerator(onGenerated: (key: GeneratedPgpKey, passphrase: string) =>
 		value: years,
 		choices: [0, 1, 2, 5].map((count) => ({
 			value: count,
-			label: count === 0 ? t("pgpNever") : count === 1 ? t("pgpOneYear") : t("pgpYears", { count }),
+			label: count === 0 ? t("pgpNever") : plural(count, "pgpOneYear", "pgpYears"),
 		})),
 		onChange: (chosen) => (years = chosen),
 	});
@@ -452,7 +452,7 @@ export function editKeyItem(
 		multiline: true,
 		monospace: true,
 		required: false,
-		placeholder: kind === "ssh-key" ? "ssh-ed25519 AAAA…" : "-----BEGIN PGP PUBLIC KEY BLOCK-----",
+		placeholder: kind === "ssh-key" ? "ssh-ed25519 AAAA..." : "-----BEGIN PGP PUBLIC KEY BLOCK-----",
 	});
 	const privateKey = textField({
 		label: t("privateKey"),

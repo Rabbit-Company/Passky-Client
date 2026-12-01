@@ -39,8 +39,8 @@ class SealArgs {
 @InvokeArg
 class OpenArgs {
     var sealed: String = ""
-    var title: String = "Unlock Passky"
-    var cancel: String = "Use master password"
+    var title: String = ""
+    var cancel: String = ""
 }
 
 @InvokeArg
@@ -148,7 +148,7 @@ class PasskyPlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun biometricOpen(invoke: Invoke) {
         val args = invoke.parseArgs(OpenArgs::class.java)
-        vault.open(args.sealed, args.title, args.cancel) { result ->
+        vault.open(args.sealed, args.title.ifEmpty { activity.getString(R.string.biometric_title) }, args.cancel.ifEmpty { activity.getString(R.string.biometric_cancel) }) { result ->
             result.fold(
                 { text -> invoke.resolve(JSObject().apply { put("text", text) }) },
                 { error -> invoke.reject((error as? BiometricFailure)?.code ?: "failed") },

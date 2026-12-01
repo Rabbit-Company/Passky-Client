@@ -73,6 +73,12 @@ Test builds are not signed yet, so your system asks for confirmation the first t
 
 Passky is built on zero-knowledge encryption. Your master password and your data never leave your device unencrypted, so neither Passky nor anyone with access to the server can read your vault. Keys are made from your master password with Argon2id, every item is encrypted with XChaCha20-Poly1305, and shared folders are protected with X25519 and ML-KEM-768. The [Passky Server README](https://github.com/Rabbit-Company/Passky-Server#how-it-works) explains the design step by step.
 
+## Translations
+
+Passky is available in English and French. It follows the language of your system, and you can choose another one under Settings, Appearance.
+
+Most French texts are new, so corrections from native speakers are very welcome. [Open an issue](https://github.com/Rabbit-Company/Passky-Client/issues) or a pull request for `src/locales/fr.json`. To add a language, copy `src/locales/fr.json`, translate it, add the language to `src/core/languages.ts` and its file to `catalogs` in `src/ui/i18n.ts`. `bun test tests/locales.test.ts` checks that every text and placeholder is there.
+
 ## Development
 
 ```bash
@@ -81,6 +87,8 @@ bun run build            # dist/app for Tauri
 bun run build --web      # dist/web for the web vault
 bun run tauri dev        # run the desktop app
 ```
+
+`bun run tauri dev` builds the app once and restarts it when Rust code changes. To work on the interface, also run `bun run dev` in a second terminal. It rebuilds `dist/app` on every save. Open the developer tools with Ctrl+Shift+I, or by right clicking a text field and choosing Inspect Element, and press Ctrl+R there to reload the window with your changes.
 
 ## Tests
 

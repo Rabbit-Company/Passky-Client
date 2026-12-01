@@ -33,14 +33,14 @@ class PasskyCredentialService : CredentialProviderService() {
 
     override fun onBeginCreateCredentialRequest(request: BeginCreateCredentialRequest, cancellationSignal: CancellationSignal, callback: OutcomeReceiver<BeginCreateCredentialResponse, CreateCredentialException>) {
         if (request !is BeginCreatePublicKeyCredentialRequest) return callback.onError(CreateCredentialUnsupportedException("Passky only saves passkeys"))
-        val entry = CreateEntry.Builder("Passky", pending(CREATE)).setDescription("Save the passkey in your Passky vault").build()
+        val entry = CreateEntry.Builder("Passky", pending(CREATE)).setDescription(getString(R.string.passkey_save)).build()
         callback.onResult(BeginCreateCredentialResponse.Builder().addCreateEntry(entry).build())
     }
 
     override fun onBeginGetCredentialRequest(request: BeginGetCredentialRequest, cancellationSignal: CancellationSignal, callback: OutcomeReceiver<BeginGetCredentialResponse, GetCredentialException>) {
         val response = BeginGetCredentialResponse.Builder()
         for (option in request.beginGetCredentialOptions.filterIsInstance<BeginGetPublicKeyCredentialOption>()) {
-            response.addCredentialEntry(PublicKeyCredentialEntry.Builder(this, "Passky", pending(GET), option).setDisplayName("Use a passkey saved in Passky").build())
+            response.addCredentialEntry(PublicKeyCredentialEntry.Builder(this, "Passky", pending(GET), option).setDisplayName(getString(R.string.passkey_use)).build())
         }
         callback.onResult(response.build())
     }

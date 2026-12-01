@@ -157,6 +157,27 @@ describe("the background script", () => {
 });
 
 describe("the manifests", () => {
+	test("have their name and description in every language", async () => {
+		const locales = ["en", "fr"];
+		for (const browser of ["chromium", "firefox"] as const) {
+			const built = manifest(browser, "10.0.0");
+			const keys = JSON.stringify(built)
+				.match(/__MSG_(\w+)__/g)!
+				.map((placeholder) => placeholder.slice(6, -2));
+			expect(built.default_locale).toBe("en");
+			expect(keys.sort()).toEqual(["description", "name"]);
+			for (const locale of locales) {
+				const messages = (await Bun.file(new URL(`../src/extension/_locales/${locale}/messages.json`, import.meta.url)).json()) as Record<
+					string,
+					{ message: string }
+				>;
+				expect(Object.keys(messages).sort()).toEqual(keys);
+				expect(messages.name!.message.length).toBeLessThanOrEqual(75);
+				expect(messages.description!.message.length).toBeLessThanOrEqual(132);
+			}
+		}
+	});
+
 	test("ask only for what the extension uses", () => {
 		for (const browser of ["chromium", "firefox"] as const) {
 			const built = manifest(browser, "10.0.0");

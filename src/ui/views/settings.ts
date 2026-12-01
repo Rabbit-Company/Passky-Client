@@ -19,7 +19,7 @@ import { toast } from "../components/toast.ts";
 import { qrCode, strengthMeter, strengthOf } from "../components/visuals.ts";
 import type { Context } from "../context.ts";
 import { cx, h, replace, type Child } from "../dom.ts";
-import { describeError, passwordCount, t } from "../i18n.ts";
+import { currentLanguage, describeError, languages, passwordCount, plural, t, type Language } from "../i18n.ts";
 import { icon, type IconName } from "../icons.ts";
 import { pageHeader } from "./shell.ts";
 
@@ -455,7 +455,7 @@ function formatDate(date: string): string {
 	const parsed = new Date(`${date}T00:00:00`);
 	return Number.isNaN(parsed.getTime())
 		? date
-		: parsed.toLocaleDateString(undefined, {
+		: parsed.toLocaleDateString(currentLanguage(), {
 				year: "numeric",
 				month: "short",
 				day: "numeric",
@@ -932,6 +932,17 @@ function preferencesSection(context: Context): HTMLElement {
 			action: themeSwitch(context, (theme) => update({ theme })),
 		}),
 		row({
+			icon: "globe-alt",
+			title: t("language"),
+			action: compactSelect(
+				t("language"),
+				"language",
+				context.settings.language,
+				[{ value: "system" as const, label: t("languageSystem") }, ...Object.entries(languages).map(([value, label]) => ({ value: value as Language, label }))],
+				(language) => void context.updateSettings({ language }),
+			),
+		}),
+		row({
 			icon: "clock",
 			title: t("autoLock"),
 			action: compactSelect(
@@ -940,7 +951,7 @@ function preferencesSection(context: Context): HTMLElement {
 				context.settings.autoLockMinutes,
 				autoLockOptions.map((minutes) => ({
 					value: minutes,
-					label: minutes === 1 ? t("minute") : t("minutes", { count: minutes }),
+					label: plural(minutes, "minute", "minutes"),
 				})),
 				(autoLockMinutes) => update({ autoLockMinutes }),
 			),
@@ -1075,7 +1086,7 @@ function agentDescription(context: Context, status: SshAgentStatus): string {
 	const unlocked = context.account !== null && !context.account.locked;
 	if (!status.running) return status.error === "in-use" ? t("agentInUse") : status.error === "windows-service" ? t("agentWindowsService") : t("agentFailed");
 	if (!unlocked) return t("agentLocked");
-	return status.keys === 1 ? t("agentRunningOne") : t("agentRunning", { count: status.keys });
+	return plural(status.keys, "agentRunningOne", "agentRunning");
 }
 
 function configRows(

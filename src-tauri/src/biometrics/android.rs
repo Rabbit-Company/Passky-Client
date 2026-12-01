@@ -70,12 +70,7 @@ async fn seal(app: &AppHandle, keys: &str) -> Result<String, String> {
 }
 
 async fn open(app: &AppHandle, sealed: &str) -> Result<String, String> {
-	let opened = native(
-		app,
-		"biometricOpen",
-		json!({ "sealed": sealed, "title": "Unlock Passky", "cancel": "Use master password" }),
-	)
-	.await?;
+	let opened = native(app, "biometricOpen", json!({ "sealed": sealed })).await?;
 	opened
 		.get("text")
 		.and_then(Value::as_str)

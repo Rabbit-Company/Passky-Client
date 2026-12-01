@@ -1,0 +1,8 @@
+<resources>
+    <string name="autofill_title">"Remplir avec Passky"</string>
+    <string name="autofill_unlock">"Déverrouillez pour choisir un identifiant"</string>
+    <string name="passkey_save">"Enregistrer la clé d'accès dans votre coffre Passky"</string>
+    <string name="passkey_use">"Utiliser une clé d'accès enregistrée dans Passky"</string>
+    <string name="biometric_title">"Déverrouiller Passky"</string>
+    <string name="biometric_cancel">"Utiliser le mot de passe principal"</string>
+</resources>

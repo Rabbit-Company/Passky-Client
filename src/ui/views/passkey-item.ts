@@ -4,7 +4,7 @@ import type { StoredPasskey } from "../../core/passkey.ts";
 import { button } from "../components/button.ts";
 import type { Context } from "../context.ts";
 import { cx, h } from "../dom.ts";
-import { t } from "../i18n.ts";
+import { currentLanguage, t } from "../i18n.ts";
 import { icon } from "../icons.ts";
 import { detailActions, detailBack, detailField, folderLink, type DetailActions } from "./vault.ts";
 
@@ -35,7 +35,7 @@ function formatDate(value: string): string {
 	const date = new Date(value);
 	return Number.isNaN(date.getTime())
 		? ""
-		: date.toLocaleDateString(undefined, {
+		: date.toLocaleDateString(currentLanguage(), {
 				year: "numeric",
 				month: "long",
 				day: "numeric",

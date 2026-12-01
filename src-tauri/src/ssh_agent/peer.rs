@@ -99,7 +99,7 @@ fn shorten(text: String) -> String {
 	if text.chars().count() <= 80 {
 		return text;
 	}
-	format!("{}…", text.chars().take(79).collect::<String>())
+	format!("{}...", text.chars().take(77).collect::<String>())
 }
 
 #[cfg(target_os = "linux")]

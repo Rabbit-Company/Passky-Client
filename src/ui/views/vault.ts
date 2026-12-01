@@ -22,7 +22,7 @@ import { generatorControls } from "../components/generator-controls.ts";
 import { avatar, strengthMeter } from "../components/visuals.ts";
 import type { Context } from "../context.ts";
 import { cx, h, replace } from "../dom.ts";
-import { describeError, passwordCount, t } from "../i18n.ts";
+import { currentLanguage, describeError, passwordCount, t } from "../i18n.ts";
 import { icon } from "../icons.ts";
 import { cardFillBlock, currentPage, fillButton, suggestionBlock, suggestions, type CurrentPage } from "./autofill.ts";
 import { editKeyItem, keyAvatar, keyDetail, keyLabel } from "./key-item.ts";
@@ -1025,7 +1025,7 @@ function appsField(entry: StoredEntry, actions: DetailActions): HTMLElement | nu
 }
 
 export function formatDay(time: string): string {
-	return new Date(time).toLocaleDateString(undefined, {
+	return new Date(time).toLocaleDateString(currentLanguage(), {
 		year: "numeric",
 		month: "short",
 		day: "numeric",
@@ -1355,7 +1355,11 @@ export function folderPicker(
 		label: t("folder"),
 		name: "folder-choice",
 		value,
-		choices: [{ value: "", label: t("unfiled") }, ...names.map((folder) => ({ value: folder, label: folder })), { value: custom, label: `${t("newFolder")}…` }],
+		choices: [
+			{ value: "", label: t("unfiled") },
+			...names.map((folder) => ({ value: folder, label: folder })),
+			{ value: custom, label: `${t("newFolder")}...` },
+		],
 		onChange: (choice) => {
 			selected = choice;
 			name.root.hidden = choice !== custom;

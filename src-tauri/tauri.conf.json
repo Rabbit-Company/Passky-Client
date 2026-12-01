@@ -6,7 +6,7 @@
 	"build": {
 		"frontendDist": "../dist/app",
 		"beforeBuildCommand": "bun run build",
-		"beforeDevCommand": "bun run build --dev"
+		"beforeDevCommand": { "script": "bun run build --dev", "wait": true }
 	},
 	"app": {
 		"withGlobalTauri": false,

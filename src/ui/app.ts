@@ -17,7 +17,7 @@ import { narrowQuery, neededHeight, readForm, restoreForm } from "./compact.ts";
 import { toast } from "./components/toast.ts";
 import type { Context, Screen, Section } from "./context.ts";
 import { replace } from "./dom.ts";
-import { t } from "./i18n.ts";
+import { resolveLanguage, setLanguage, t } from "./i18n.ts";
 import { lockedView, registerView, signInView } from "./views/auth.ts";
 import { forgetCopiedPasswords, generatorView } from "./views/generator.ts";
 import { settingsView, upgradeSecurity } from "./views/settings.ts";
@@ -50,6 +50,7 @@ export interface AppOptions {
 
 export async function startApp(root: HTMLElement, platform: Platform, version: string, options: AppOptions = {}): Promise<Context> {
 	const settings = await loadSettings(platform.store);
+	setLanguage(resolveLanguage(settings.language));
 	const darkScheme = window.matchMedia("(prefers-color-scheme: dark)");
 	let idle: IdleTimer | null = null;
 
@@ -165,9 +166,14 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 		compact: platform.compactOnly,
 
 		async updateSettings(changes) {
+			const languageChanged = changes.language !== undefined && changes.language !== context.settings.language;
 			Object.assign(context.settings, changes);
 			await saveSettings(platform.store, context.settings);
 			applyTheme();
+			if (languageChanged) {
+				setLanguage(resolveLanguage(context.settings.language));
+				context.show(current);
+			}
 			idle?.setMinutes(context.settings.autoLockMinutes);
 		},
 

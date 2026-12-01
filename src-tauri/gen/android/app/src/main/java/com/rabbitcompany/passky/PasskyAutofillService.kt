@@ -63,7 +63,7 @@ class PasskyAutofillService : AutofillService() {
             .putExtra(EXTRA_PASSWORD_ID, fields.password)
         val sender = PendingIntent.getActivity(this, request.id, intent, PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE).intentSender
         val presentation = RemoteViews(packageName, R.layout.autofill_suggestion).apply {
-            setTextViewText(R.id.autofill_subtitle, fields.webDomain ?: "Unlock to choose a login")
+            setTextViewText(R.id.autofill_subtitle, fields.webDomain ?: getString(R.string.autofill_unlock))
         }
 
         val dataset = android.service.autofill.Dataset.Builder(presentation).apply {

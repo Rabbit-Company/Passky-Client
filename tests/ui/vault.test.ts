@@ -173,7 +173,7 @@ describe.skipIf(serverMissing)("the password form", () => {
 		const dialog = openDialog();
 		const options = [...dialog.querySelectorAll<HTMLOptionElement>("select[name=folder-choice] option")].map((option) => option.textContent);
 
-		expect(options).toEqual(["No folder", "Work", "New folder…"]);
+		expect(options).toEqual(["No folder", "Work", "New folder..."]);
 
 		dialog.querySelector<HTMLInputElement>("input[name=website]")!.value = "nlb.si";
 		dialog.querySelector<HTMLInputElement>("input[name=entry-username]")!.value = "ziga";

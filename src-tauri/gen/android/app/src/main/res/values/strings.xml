@@ -1,4 +1,10 @@
 <resources>
     <string name="app_name">"Passky"</string>
     <string name="main_activity_title">"Passky"</string>
+    <string name="autofill_title">"Fill with Passky"</string>
+    <string name="autofill_unlock">"Unlock to choose a login"</string>
+    <string name="passkey_save">"Save the passkey in your Passky vault"</string>
+    <string name="passkey_use">"Use a passkey saved in Passky"</string>
+    <string name="biometric_title">"Unlock Passky"</string>
+    <string name="biometric_cancel">"Use master password"</string>
 </resources>

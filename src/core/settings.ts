@@ -1,13 +1,16 @@
 import type { KeyValueStore } from "../platform/storage.ts";
 import { defaultGeneratorOptions, generatorLimits, type GeneratorOptions } from "./generator.ts";
+import { languages, type Language } from "./languages.ts";
 
 export const themes = ["system", "light", "dark"] as const;
+export const languageOptions = ["system", ...(Object.keys(languages) as Language[])] as const;
 export const autoLockOptions = [1, 5, 15, 30, 60] as const;
 export const clipboardClearOptions = [15, 30, 60, 120] as const;
 export const passwordAgeOptions = [0, 6, 12, 24] as const;
 
 export interface Settings {
 	theme: (typeof themes)[number];
+	language: (typeof languageOptions)[number];
 	autoLockMinutes: (typeof autoLockOptions)[number];
 	clipboardClearSeconds: (typeof clipboardClearOptions)[number];
 	websiteIcons: boolean;
@@ -19,6 +22,7 @@ export interface Settings {
 
 export const defaultSettings: Settings = {
 	theme: "system",
+	language: "system",
 	autoLockMinutes: 5,
 	clipboardClearSeconds: 30,
 	websiteIcons: false,
@@ -60,6 +64,7 @@ export function readSettings(raw: string | null): Settings {
 
 	return {
 		theme: pick(stored.theme, themes, defaultSettings.theme),
+		language: pick(stored.language, languageOptions, defaultSettings.language),
 		autoLockMinutes: pick(stored.autoLockMinutes, autoLockOptions, defaultSettings.autoLockMinutes),
 		clipboardClearSeconds: pick(stored.clipboardClearSeconds, clipboardClearOptions, defaultSettings.clipboardClearSeconds),
 		websiteIcons: typeof stored.websiteIcons === "boolean" ? stored.websiteIcons : defaultSettings.websiteIcons,
