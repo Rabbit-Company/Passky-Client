@@ -105,9 +105,13 @@ test.skipIf(serverMissing)("sets up sharing, verifies a contact, shares a folder
 
 	buttonNamed(ana.root, "Add contact")!.click();
 	const refused = await submit((dialog) => {
-		type(dialog, "input[name=contact]", bob.username);
-		type(dialog, "input[name=code]", "00000 00000 00000 00000 00000 00000");
+		type(dialog, "input[name=contact]", "nobody.here");
+		type(dialog, "input[name=code]", bob.sharing.contactCode);
 	});
+	await until(() => refused.textContent!.includes("nobody.here has not set up sharing on this server."));
+	type(refused, "input[name=contact]", bob.username);
+	type(refused, "input[name=code]", "00000 00000 00000 00000 00000 00000");
+	refused.querySelector("form")!.requestSubmit();
 	await until(() => refused.textContent!.includes("The code does not match"));
 	type(refused, "input[name=code]", bob.sharing.contactCode);
 	refused.querySelector("form")!.requestSubmit();

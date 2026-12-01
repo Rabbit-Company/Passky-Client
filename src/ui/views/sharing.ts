@@ -20,8 +20,11 @@ const roleKeys = { owner: "roleOwner", editor: "roleEditor", viewer: "roleViewer
 
 const roleLabel = (role: Role) => t(roleKeys[role]);
 
-function failing<T>(work: Promise<T>): Promise<T> {
-	return work.catch((caught) => Promise.reject(new Error(describeError(caught))));
+function failing<T>(work: Promise<T>, messages: Record<string, string> = {}): Promise<T> {
+	return work.catch((caught) => {
+		const code = caught && typeof caught === "object" && "code" in caught ? String(caught.code) : "";
+		return Promise.reject(new Error(messages[code] ?? describeError(caught)));
+	});
 }
 
 function muted(text: string): HTMLElement {
@@ -109,7 +112,7 @@ function addContactDialog(client: SharingClient, onAdded: () => void, username =
 		fields: [name.root, code.root],
 		onSubmit: async (error) => {
 			const person = name.value().trim().toLowerCase();
-			if (!(await failing(client.verifyContact(person, code.value())))) {
+			if (!(await failing(client.verifyContact(person, code.value()), { NOT_FOUND: t("contactNotFound", { username: person }) }))) {
 				error.show(t("contactMismatch", { username: person }));
 				return false;
 			}

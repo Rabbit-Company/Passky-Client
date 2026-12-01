@@ -524,6 +524,7 @@ export const en = {
 	qrOtherContact: "This QR code belongs to {username}.",
 	contactAdded: "{username} is verified.",
 	contactMismatch: "The code does not match. Ask {username} to read it again. If it still does not match, do not share with them.",
+	contactNotFound: "{username} has not set up sharing on this server. Ask them to set up sharing, and check that you both use the same server.",
 	removeContact: "Remove contact",
 	removeContactText: "You will have to verify {username} again before sharing with them.",
 	sharedFolders: "Shared folders",
@@ -718,6 +719,7 @@ export const apiErrors: Record<string, string> = {
 	KEY_DERIVATION_FAILED: "Keys could not be derived. The device may not have enough memory.",
 	UNSAFE_KDF: "The server asked for unsafe security settings.",
 	INTERNAL_ERROR: "The server had a problem. Please try again later.",
+	NOT_FOUND: "This no longer exists.",
 };
 
 function isAbort(error: unknown): boolean {

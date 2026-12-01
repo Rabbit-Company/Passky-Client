@@ -509,6 +509,7 @@
 		"qrOtherContact": "Ce code QR appartient à {username}.",
 		"contactAdded": "{username} est vérifié.",
 		"contactMismatch": "Le code ne correspond pas. Demandez à {username} de le relire. S'il ne correspond toujours pas, ne partagez rien avec cette personne.",
+		"contactNotFound": "{username} n'a pas configuré le partage sur ce serveur. Demandez-lui de configurer le partage et vérifiez que vous utilisez tous les deux le même serveur.",
 		"removeContact": "Retirer le contact",
 		"removeContactText": "Vous devrez vérifier {username} à nouveau avant de partager avec cette personne.",
 		"sharedFolders": "Dossiers partagés",
@@ -634,6 +635,7 @@
 		"DECRYPTION_FAILED": "Certaines données n'ont pas pu être déchiffrées. Elles ont peut-être été modifiées.",
 		"KEY_DERIVATION_FAILED": "Les clés n'ont pas pu être dérivées. L'appareil manque peut-être de mémoire.",
 		"UNSAFE_KDF": "Le serveur a demandé des paramètres de sécurité dangereux.",
-		"INTERNAL_ERROR": "Le serveur a rencontré un problème. Veuillez réessayer plus tard."
+		"INTERNAL_ERROR": "Le serveur a rencontré un problème. Veuillez réessayer plus tard.",
+		"NOT_FOUND": "Cet élément n'existe plus."
 	}
 }

@@ -119,3 +119,12 @@ describe("Slovenian", () => {
 		]);
 	});
 });
+
+describe("missing things", () => {
+	test("never fall back to the generic error", () => {
+		for (const language of Object.keys(languages) as (keyof typeof languages)[]) {
+			setLanguage(language);
+			expect([language, describeError(new PasskyApiError("NOT_FOUND", "Not found.", 404))]).not.toEqual([language, t("errorGeneric")]);
+		}
+	});
+});

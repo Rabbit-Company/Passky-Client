@@ -509,6 +509,7 @@
 		"qrOtherContact": "Dieser QR-Code gehört zu {username}.",
 		"contactAdded": "{username} ist bestätigt.",
 		"contactMismatch": "Der Code stimmt nicht überein. Bitten Sie {username}, ihn noch einmal vorzulesen. Wenn er immer noch nicht übereinstimmt, teilen Sie nichts mit dieser Person.",
+		"contactNotFound": "{username} hat auf diesem Server keine Freigabe eingerichtet. Bitten Sie die Person, die Freigabe einzurichten, und prüfen Sie, ob Sie beide denselben Server verwenden.",
 		"removeContact": "Kontakt entfernen",
 		"removeContactText": "Sie müssen {username} erneut bestätigen, bevor Sie etwas mit dieser Person teilen.",
 		"sharedFolders": "Freigegebene Ordner",
@@ -634,6 +635,7 @@
 		"DECRYPTION_FAILED": "Einige Daten konnten nicht entschlüsselt werden. Sie wurden möglicherweise verändert.",
 		"KEY_DERIVATION_FAILED": "Die Schlüssel konnten nicht abgeleitet werden. Das Gerät hat möglicherweise nicht genug Speicher.",
 		"UNSAFE_KDF": "Der Server hat unsichere Sicherheitseinstellungen verlangt.",
-		"INTERNAL_ERROR": "Der Server hatte ein Problem. Bitte versuchen Sie es später erneut."
+		"INTERNAL_ERROR": "Der Server hatte ein Problem. Bitte versuchen Sie es später erneut.",
+		"NOT_FOUND": "Das gibt es nicht mehr."
 	}
 }

@@ -529,6 +529,7 @@
 		"qrOtherContact": "Ta koda QR pripada uporabniku {username}.",
 		"contactAdded": "Uporabnik {username} je preverjen.",
 		"contactMismatch": "Koda se ne ujema. Prosite uporabnika {username}, naj jo prebere znova. Če se še vedno ne ujema, z njim ne delite.",
+		"contactNotFound": "Uporabnik {username} na tem strežniku nima nastavljenega deljenja. Prosite ga, naj nastavi deljenje, in preverite, ali oba uporabljata isti strežnik.",
 		"removeContact": "Odstrani stik",
 		"removeContactText": "Preden boste delili z uporabnikom {username}, ga boste morali znova preveriti.",
 		"sharedFolders": "Deljene mape",
@@ -654,6 +655,7 @@
 		"DECRYPTION_FAILED": "Nekaterih podatkov ni bilo mogoče dešifrirati. Morda so bili spremenjeni.",
 		"KEY_DERIVATION_FAILED": "Ključev ni bilo mogoče izpeljati. Naprava morda nima dovolj pomnilnika.",
 		"UNSAFE_KDF": "Strežnik je zahteval nevarne varnostne nastavitve.",
-		"INTERNAL_ERROR": "Strežnik je imel težavo. Poskusite znova pozneje."
+		"INTERNAL_ERROR": "Strežnik je imel težavo. Poskusite znova pozneje.",
+		"NOT_FOUND": "To ne obstaja več."
 	}
 }
