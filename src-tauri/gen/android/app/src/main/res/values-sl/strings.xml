@@ -1,0 +1,8 @@
+<resources>
+    <string name="autofill_title">"Izpolni s Passky"</string>
+    <string name="autofill_unlock">"Odklenite za izbiro prijave"</string>
+    <string name="passkey_save">"Shrani ključ za dostop v trezor Passky"</string>
+    <string name="passkey_use">"Uporabi ključ za dostop, shranjen v Passky"</string>
+    <string name="biometric_title">"Odkleni Passky"</string>
+    <string name="biometric_cancel">"Uporabi glavno geslo"</string>
+</resources>

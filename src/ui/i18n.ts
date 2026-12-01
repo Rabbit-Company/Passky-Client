@@ -3,6 +3,7 @@ import { ErrorCode, errorMessage } from "@rabbit-company/passky-api";
 import { isLanguage, languages, type Language } from "../core/languages.ts";
 import german from "../locales/de.json";
 import french from "../locales/fr.json";
+import slovenian from "../locales/sl.json";
 
 export const en = {
 	appName: "Passky",
@@ -596,15 +597,17 @@ export const errors: Partial<Record<ErrorCode, string>> = {
 
 export type MessageKey = keyof typeof en;
 
+export type PluralForms = Partial<Record<Intl.LDMLPluralRule, string>> & { other: string };
+
 export interface Catalog {
-	messages: Partial<Record<string, string>>;
+	messages: Partial<Record<string, string | PluralForms>>;
 	errors: Partial<Record<string, string>>;
 	apiErrors: Partial<Record<string, string>>;
 }
 
 export { isLanguage, languages, type Language };
 
-export const catalogs: Record<Exclude<Language, "en">, Catalog> = { de: german, fr: french };
+export const catalogs: Record<Exclude<Language, "en">, Catalog> = { de: german, fr: french, sl: slovenian };
 
 let current: Language = "en";
 
@@ -629,8 +632,14 @@ export function currentLanguage(): Language {
 	return current;
 }
 
-function translated(section: keyof Catalog, key: string): string | undefined {
+function translated(section: keyof Catalog, key: string): string | PluralForms | undefined {
 	return current === "en" ? undefined : catalogs[current][section][key];
+}
+
+function text(key: MessageKey, category: Intl.LDMLPluralRule = "other"): string {
+	const value = translated("messages", key);
+	if (value === undefined) return en[key];
+	return typeof value === "string" ? value : (value[category] ?? value.other);
 }
 
 function fill(text: string, values: Record<string, string | number>): string {
@@ -638,11 +647,14 @@ function fill(text: string, values: Record<string, string | number>): string {
 }
 
 export function t(key: MessageKey, values: Record<string, string | number> = {}): string {
-	return fill(translated("messages", key) ?? en[key], values);
+	return fill(text(key), values);
 }
 
 export function plural(count: number, one: MessageKey, other: MessageKey, values: Record<string, string | number> = {}): string {
-	return new Intl.PluralRules(current).select(count) === "one" ? t(one, { count, ...values }) : t(other, { count, ...values });
+	const category = new Intl.PluralRules(current).select(count);
+	const forms = translated("messages", other);
+	const chosen = forms !== undefined && typeof forms !== "string" ? text(other, category) : text(category === "one" ? one : other);
+	return fill(chosen, { count, ...values });
 }
 
 export function passwordCount(count: number): string {
@@ -720,14 +732,14 @@ export function describeError(error: unknown): string {
 		if (error.code === "VALIDATION_FAILED")
 			return "status" in error && error.status === 0 && "message" in error ? String(error.message) : t("errorInvalidField");
 
-		return translated("apiErrors", error.code) ?? apiErrors[error.code] ?? t("errorGeneric");
+		return (translated("apiErrors", error.code) as string | undefined) ?? apiErrors[error.code] ?? t("errorGeneric");
 	}
 
 	if (error && typeof error === "object" && "code" in error && typeof error.code === "number") {
 		if (error.code === ErrorCode.KDF_DOWNGRADE) return t("errorKdfDowngrade");
 
 		const name = ErrorCode[error.code as ErrorCode];
-		return (name ? translated("errors", name) : undefined) ?? errors[error.code as ErrorCode] ?? errorMessage(error.code);
+		return ((name ? translated("errors", name) : undefined) as string | undefined) ?? errors[error.code as ErrorCode] ?? errorMessage(error.code);
 	}
 
 	return t("errorGeneric");

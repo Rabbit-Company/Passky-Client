@@ -1,14 +1,29 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { ErrorCode, PasskyApiError } from "@rabbit-company/passky-api";
 
-import { apiErrors, catalogs, describeError, en, errors, languages, passwordCount, resolveLanguage, setLanguage, systemLanguage, t } from "../src/ui/i18n.ts";
+import {
+	apiErrors,
+	catalogs,
+	describeError,
+	en,
+	errors,
+	languages,
+	passwordCount,
+	resolveLanguage,
+	setLanguage,
+	systemLanguage,
+	t,
+	type PluralForms,
+} from "../src/ui/i18n.ts";
 
 const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort();
+const variants = (value: string | PluralForms) => (typeof value === "string" ? [value] : Object.values(value));
+const countedKeys = ["entries", "minutes", "agentRunning", "pgpYears"];
 const errorNames = Object.keys(errors).map((code) => ErrorCode[Number(code) as ErrorCode]);
 
 afterEach(() => setLanguage("en"));
 
-describe.each(Object.entries(catalogs))("the %s translation", (_language, catalog) => {
+describe.each(Object.entries(catalogs))("the %s translation", (language, catalog) => {
 	test("has every message and nothing else", () => {
 		expect(Object.keys(catalog.messages).sort()).toEqual(Object.keys(en).sort());
 	});
@@ -19,12 +34,22 @@ describe.each(Object.entries(catalogs))("the %s translation", (_language, catalo
 	});
 
 	test("keeps every placeholder", () => {
-		for (const [key, text] of Object.entries(catalog.messages)) expect([key, placeholders(text!)]).toEqual([key, placeholders(en[key as keyof typeof en])]);
+		for (const [key, value] of Object.entries(catalog.messages))
+			for (const text of variants(value!)) expect([key, placeholders(text)]).toEqual([key, placeholders(en[key as keyof typeof en])]);
+	});
+
+	test("gives every plural form its language needs, and only to counted texts", () => {
+		const needed = new Intl.PluralRules(language).resolvedOptions().pluralCategories;
+		for (const [key, value] of Object.entries(catalog.messages)) {
+			if (typeof value === "string") continue;
+			expect([key, countedKeys.includes(key)]).toEqual([key, true]);
+			expect([key, Object.keys(value!).sort()]).toEqual([key, [...needed].sort()]);
+		}
 	});
 
 	test("has no empty texts", () => {
 		for (const section of [catalog.messages, catalog.errors, catalog.apiErrors])
-			for (const [key, text] of Object.entries(section)) expect([key, text!.trim().length > 0]).toEqual([key, true]);
+			for (const [key, value] of Object.entries(section)) for (const text of variants(value!)) expect([key, text.trim().length > 0]).toEqual([key, true]);
 	});
 });
 
@@ -75,5 +100,22 @@ describe("French", () => {
 		);
 		expect(describeError({ code: ErrorCode.USERNAME_TAKEN })).toBe("Ce nom d'utilisateur est déjà pris.");
 		expect(describeError({ code: "SOMETHING_NEW" })).toBe("Un problème est survenu. Veuillez réessayer.");
+	});
+});
+
+describe("Slovenian", () => {
+	test("uses the singular, dual, few and plural forms", () => {
+		setLanguage("sl");
+		expect([0, 1, 2, 3, 4, 5, 101, 102, 103].map(passwordCount)).toEqual([
+			"0 elementov",
+			"1 element",
+			"2 elementa",
+			"3 elementi",
+			"4 elementi",
+			"5 elementov",
+			"101 element",
+			"102 elementa",
+			"103 elementi",
+		]);
 	});
 });
