@@ -54,7 +54,7 @@ export interface SshAgent {
 	setup(enable: boolean): Promise<SshAgentStatus>;
 }
 
-export type BiometricMethod = "fingerprint" | "windows-hello" | "android";
+export type BiometricMethod = "fingerprint" | "windows-hello" | "touch-id" | "android";
 
 export interface BiometricStatus {
 	available: boolean;

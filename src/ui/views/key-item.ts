@@ -219,14 +219,14 @@ export function keyDetail(context: Context, entry: StoredEntry, actions: DetailA
 		detailBack(actions),
 		h(
 			"header",
-			{ class: "flex flex-col gap-4 sm:flex-row sm:items-center" },
+			{ class: "flex flex-wrap items-center gap-4" },
 			h(
 				"div",
-				{ class: "flex min-w-0 flex-1 items-center gap-4" },
+				{ class: "flex min-w-0 grow basis-[max-content] items-center gap-4" },
 				keyAvatar(kind, "size-14"),
 				h(
 					"div",
-					{ class: "min-w-0 flex-1" },
+					{ class: "min-w-0 flex-1 [&>:not(h2)]:w-0 [&>:not(h2)]:min-w-full" },
 					h("h2", { class: "truncate text-xl font-bold tracking-tight" }, entry.website),
 					meta,
 					folderLink(

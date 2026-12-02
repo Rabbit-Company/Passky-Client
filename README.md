@@ -46,7 +46,7 @@ Test builds are not signed yet, so your system asks for confirmation the first t
 - **Autofill:** fill logins, two factor codes and payment cards with the browser extension, and logins in Android apps and browsers.
 - **Built-in authenticator:** keep the two factor codes of your logins next to their passwords.
 - **SSH agent:** use your SSH keys from Passky with ssh and Git on Windows, macOS and Linux, and with PuTTY, WinSCP and MobaXterm on Windows, with an approval for every use.
-- **Unlock with biometrics:** fingerprint on Android and Linux, Windows Hello on Windows.
+- **Unlock with biometrics:** fingerprint on Android and Linux, Windows Hello on Windows, Touch ID on macOS.
 - **Strong account protection:** sign in with a second factor from an authenticator app, a YubiKey or a security key, with backup codes for emergencies.
 - **Verified sharing:** share folders with people you verified by a contact code or QR code, with post-quantum encryption and roles for who can edit.
 - **Password health:** find weak, reused and old passwords.

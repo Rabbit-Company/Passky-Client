@@ -7,6 +7,7 @@ import { androidPasskeyChannel, type AndroidPasskeyRequest } from "./android-pas
 import { lockedSnapshot, snapshotKeys } from "../core/snapshot-lock.ts";
 import type { AccountSnapshot } from "../core/snapshot.ts";
 import { promptedSecurityKeys } from "../ui/components/security-key-prompt.ts";
+import { t } from "../ui/i18n.ts";
 import { nativeSecurityKeys } from "./native-keys.ts";
 import {
 	BiometricError,
@@ -78,12 +79,14 @@ function biometrics(method: BiometricMethod): Biometrics {
 				locked: JSON.stringify(lockedSnapshot(snapshot as AccountSnapshot)),
 				keys,
 				progress: progressChannel(onProgress),
+				reason: t("touchIdReason"),
 			});
 		},
 		unlock: async (onProgress) =>
 			JSON.parse(
 				await biometric<string>("biometric_unlock", {
 					progress: progressChannel(onProgress),
+					reason: t("touchIdReason"),
 				}),
 			),
 		async renew(snapshot) {

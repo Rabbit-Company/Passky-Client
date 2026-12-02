@@ -302,6 +302,45 @@ describe.skipIf(serverMissing)("the lock screen", () => {
 		expect(root.querySelector("[role=switch][aria-label='Unlock with Windows Hello']")).not.toBeNull();
 	});
 
+	test("speaks of Touch ID on macOS and waits for the button", async () => {
+		await start(fakeBiometrics({ method: "touch-id" }));
+		const account = await signedIn();
+		await enable(account);
+		account.lock();
+		context.show({ name: "locked" });
+
+		await until(() => visible(buttonNamed(root, "Unlock with Touch ID")));
+		await Bun.sleep(50);
+		expect(fake.scanning).toBe(false);
+
+		buttonNamed(root, "Unlock with Touch ID")!.click();
+		await until(() => root.textContent?.includes("Place your finger on Touch ID.") === true);
+		window.dispatchEvent(new Event("blur"));
+		expect(fake.calls).not.toContain("cancel");
+		await fake.touch();
+		await until(() => !account.locked);
+
+		context.show({ name: "main", section: "settings" });
+		await until(() => root.textContent?.includes("Use Touch ID instead of the master password.") === true);
+		expect(root.querySelector("[role=switch][aria-label='Unlock with Touch ID']")).not.toBeNull();
+	});
+
+	test("explains that new Touch ID fingerprints need the master password", async () => {
+		await start(fakeBiometrics({ method: "touch-id" }));
+		const account = await signedIn();
+		await enable(account);
+		account.lock();
+		context.show({ name: "locked" });
+		await until(() => visible(buttonNamed(root, "Unlock with Touch ID")));
+		buttonNamed(root, "Unlock with Touch ID")!.click();
+		await until(() => fake.scanning);
+		await fake.touch("invalidated");
+
+		await until(() => root.textContent?.includes("The Touch ID fingerprints on this Mac changed.") === true);
+		expect(visible(buttonNamed(root, "Unlock with Touch ID"))).toBe(false);
+		expect(account.locked).toBe(true);
+	});
+
 	test("stays as before when fingerprint unlock is off", async () => {
 		await start();
 		const account = await signedIn();

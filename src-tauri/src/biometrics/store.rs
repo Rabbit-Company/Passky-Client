@@ -148,7 +148,10 @@ impl<S: Secrets> Vault<S> {
 		stored.keys.ok_or(VaultError::Expired)
 	}
 
-	#[cfg_attr(not(any(windows, target_os = "android")), allow(dead_code))]
+	#[cfg_attr(
+		not(any(windows, target_os = "android", target_os = "macos")),
+		allow(dead_code)
+	)]
 	pub async fn forget_keys(&self) -> Result<(), VaultError> {
 		let _busy = self.busy.lock().await;
 		let Some(stored) = self.current().await? else {

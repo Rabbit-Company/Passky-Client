@@ -60,14 +60,14 @@ export function cardSummary(card: CardData): string {
 function header(entry: StoredEntry, avatar: HTMLElement, meta: HTMLElement, context: Context, actions: DetailActions): HTMLElement {
 	return h(
 		"header",
-		{ class: "flex flex-col gap-4 sm:flex-row sm:items-center" },
+		{ class: "flex flex-wrap items-center gap-4" },
 		h(
 			"div",
-			{ class: "flex min-w-0 flex-1 items-center gap-4" },
+			{ class: "flex min-w-0 grow basis-[max-content] items-center gap-4" },
 			avatar,
 			h(
 				"div",
-				{ class: "min-w-0 flex-1" },
+				{ class: "min-w-0 flex-1 [&>:not(h2)]:w-0 [&>:not(h2)]:min-w-full" },
 				h("h2", { class: "truncate text-xl font-bold tracking-tight" }, entry.website),
 				meta,
 				folderLink(entry, actions, "mt-0.5 inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"),

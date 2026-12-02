@@ -57,7 +57,7 @@ pub fn run() {
 		])
 		.setup(|app| {
 			use tauri::Manager;
-			#[cfg(target_os = "android")]
+			#[cfg(any(target_os = "android", target_os = "macos"))]
 			biometrics::set_folder(app.path().app_data_dir()?);
 			app.manage(ssh_agent::SshAgent::start(app.handle()));
 

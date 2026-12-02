@@ -21,8 +21,28 @@ const helloTexts: Partial<Record<MessageKey, MessageKey>> = {
 	fingerprintDisabled: "helloDisabled",
 };
 
+const touchIdTexts: Partial<Record<MessageKey, MessageKey>> = {
+	fingerprintUnlock: "touchIdUnlock",
+	fingerprintUnlockText: "touchIdUnlockText",
+	fingerprintEnableText: "touchIdEnableText",
+	fingerprintTouch: "touchIdTouch",
+	fingerprintWaiting: "touchIdWaiting",
+	fingerprintNoMatch: "touchIdNoMatch",
+	fingerprintBusy: "touchIdBusy",
+	fingerprintNoneEnrolled: "touchIdNoneEnrolled",
+	fingerprintFailed: "touchIdFailed",
+	fingerprintChanged: "touchIdChanged",
+	fingerprintEnabled: "touchIdEnabled",
+	fingerprintDisabled: "touchIdDisabled",
+};
+
+const methodTexts: Partial<Record<BiometricMethod, Partial<Record<MessageKey, MessageKey>>>> = {
+	"windows-hello": helloTexts,
+	"touch-id": touchIdTexts,
+};
+
 export function say(method: BiometricMethod, key: MessageKey): string {
-	return t(method === "windows-hello" ? (helloTexts[key] ?? key) : key);
+	return t(methodTexts[method]?.[key] ?? key);
 }
 
 export function reasonOf(error: unknown): string {
