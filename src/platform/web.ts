@@ -39,6 +39,7 @@ export function webPlatform(): Platform {
 		windowControls: null,
 		passkeyProvider: null,
 		waitingPasskey: null,
+		updater: null,
 		backgroundClipboard: null,
 		securityKeys: isSupported()
 			? {

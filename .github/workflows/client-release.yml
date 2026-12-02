@@ -8,7 +8,27 @@ permissions:
   contents: write
 
 jobs:
+  # Stops the release before anything is built when the tag does not match
+  # the version in the code. Bump it with: bun run bump <version>
+  version:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Check the tag matches the app version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(jq -r .version package.json)
+          if [[ "${TAG#v}" != "$version" ]]; then
+            echo "::error::The release tag $TAG does not match version $version in package.json. Run: bun run bump ${TAG#v}"
+            exit 1
+          fi
+
   test:
+    needs: version
     uses: ./.github/workflows/client-tests.yml
 
   desktop:
@@ -53,15 +73,37 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      # With the signing key set, these builds can update themselves and the
+      # release gets signed update bundles and latest.json. The Flatpak never
+      # gets the updater: Flathub updates it.
+      - name: Choose the build options
+        id: options
+        shell: bash
+        env:
+          UPDATER: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+          ARGS: ${{ matrix.args }}
+        run: |
+          args="$ARGS"
+          if [[ "$UPDATER" == "true" ]]; then
+            if grep -q REPLACE_WITH_TAURI_UPDATER_PUBLIC_KEY src-tauri/tauri.updater.conf.json; then
+              echo "::error::Put the updater public key in src-tauri/tauri.updater.conf.json"
+              exit 1
+            fi
+            args="$args --features updater --config src-tauri/tauri.updater.conf.json"
+          fi
+          echo "args=$args" >> "$GITHUB_OUTPUT"
+
       - name: Build and upload
         uses: tauri-apps/tauri-action@action-v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APPIMAGE_EXTRACT_AND_RUN: 1
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           releaseId: ${{ github.event.release.id }}
           tauriScript: bunx tauri
-          args: ${{ matrix.args }}
+          args: ${{ steps.options.outputs.args }}
 
   android:
     needs: test

@@ -1,0 +1,12 @@
+{
+	"$schema": "https://schema.tauri.app/config/2",
+	"bundle": {
+		"createUpdaterArtifacts": true
+	},
+	"plugins": {
+		"updater": {
+			"pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEJGNzY5NjE3MjE0RTRBMzkKUldRNVNrNGhGNVoydjBZRHRBMDBJNlNWZCtLL0w4aGRRcFNHcFhXZEhXSTlYZnF4aGg3STNwelUK",
+			"endpoints": ["https://github.com/Rabbit-Company/Passky-Client/releases/latest/download/latest.json"]
+		}
+	}
+}

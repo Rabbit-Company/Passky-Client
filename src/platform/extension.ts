@@ -107,6 +107,7 @@ export function extensionPlatform(api: ExtensionApi = extensionApi(), view: Exte
 		compactOnly: view !== "tab",
 		passkeyProvider: passkeyProvider(api),
 		waitingPasskey: view === "popup" ? () => waitingPasskey(api) : null,
+		updater: null,
 		setWindowTheme: null,
 		backButton: null,
 		autofill: null,

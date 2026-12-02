@@ -16,6 +16,7 @@ import { button, setBusy } from "../components/button.ts";
 import { confirmDialog, openDialog } from "../components/dialog.ts";
 import { formError, passwordField, switchControl, textField } from "../components/fields.ts";
 import { toast } from "../components/toast.ts";
+import { showUpdate } from "../components/update-prompt.ts";
 import { qrCode, strengthMeter, strengthOf } from "../components/visuals.ts";
 import type { Context } from "../context.ts";
 import { cx, h, replace, type Child } from "../dom.ts";
@@ -1182,6 +1183,48 @@ function agentSection(context: Context): HTMLElement | null {
 	return root;
 }
 
+function updatesSection(context: Context): HTMLElement | null {
+	const updater = context.platform.updater;
+	if (!updater) return null;
+
+	const checkNow = small(
+		t("updateCheckNow"),
+		async () => {
+			setBusy(checkNow, true);
+			try {
+				const update = await updater.check();
+				if (update) showUpdate(context.platform, update);
+				else toast(t("updateUpToDate"));
+			} catch {
+				toast(t("updateCheckFailed"), "error");
+			}
+			setBusy(checkNow, false);
+		},
+		{ icon: "arrow-path" },
+	);
+
+	return group(
+		t("updates"),
+		"normal",
+		row({
+			icon: "arrow-down-tray",
+			title: t("updateCheckAutomatically"),
+			description: t("updateCheckAutomaticallyText"),
+			action: switchControl({
+				label: t("updateCheckAutomatically"),
+				checked: context.settings.checkForUpdates,
+				onChange: (checkForUpdates) => void context.updateSettings({ checkForUpdates }),
+			}),
+		}),
+		row({
+			icon: "arrow-path",
+			title: t("updateCheckNowTitle"),
+			description: t("version", { version: context.version }),
+			action: checkNow,
+		}),
+	);
+}
+
 function dangerSection(context: Context): HTMLElement {
 	const account = context.account!;
 
@@ -1264,6 +1307,7 @@ export function settingsView(context: Context): HTMLElement {
 			agentSection(context),
 			preferencesSection(context),
 			accountSection(context, render),
+			updatesSection(context),
 			dangerSection(context),
 			metaLine([t("appName"), t("version", { version: context.version })], "justify-center text-xs text-gray-400 dark:text-gray-500"),
 		);

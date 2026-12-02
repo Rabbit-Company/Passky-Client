@@ -5,6 +5,7 @@ mod profile;
 mod save_file;
 mod security_key;
 mod ssh_agent;
+mod updater;
 
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 
@@ -15,7 +16,14 @@ pub fn is_app_url(url: &url::Url) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-	tauri::Builder::default()
+	let builder = tauri::Builder::default();
+
+	#[cfg(all(feature = "updater", desktop))]
+	let builder = builder
+		.plugin(tauri_plugin_updater::Builder::new().build())
+		.manage(updater::Pending::default());
+
+	builder
 		.plugin(tauri_plugin_clipboard_manager::init())
 		.plugin(tauri_plugin_opener::init())
 		.plugin(mobile::plugin())
@@ -53,7 +61,10 @@ pub fn run() {
 			biometrics::biometric_save,
 			biometrics::biometric_renew,
 			biometrics::biometric_load,
-			biometrics::biometric_disable
+			biometrics::biometric_disable,
+			updater::update_supported,
+			updater::update_check,
+			updater::update_install
 		])
 		.setup(|app| {
 			use tauri::Manager;

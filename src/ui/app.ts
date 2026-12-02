@@ -15,6 +15,7 @@ import { titleBar } from "./components/title-bar.ts";
 import { blockContextMenu } from "./context-menu.ts";
 import { narrowQuery, neededHeight, readForm, restoreForm } from "./compact.ts";
 import { toast } from "./components/toast.ts";
+import { watchForUpdates } from "./components/update-prompt.ts";
 import type { Context, Screen, Section } from "./context.ts";
 import { replace } from "./dom.ts";
 import { resolveLanguage, setLanguage, t } from "./i18n.ts";
@@ -325,6 +326,8 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 		document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && persist());
 		setInterval(persist, 15_000);
 	}
+
+	watchForUpdates(platform, context.settings);
 
 	platform.backButton?.(() => {
 		if (closeTopLayer()) return true;

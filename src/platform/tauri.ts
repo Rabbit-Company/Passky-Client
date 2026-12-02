@@ -10,6 +10,7 @@ import { promptedSecurityKeys } from "../ui/components/security-key-prompt.ts";
 import { t } from "../ui/i18n.ts";
 import { nativeSecurityKeys } from "./native-keys.ts";
 import {
+	type AppUpdate,
 	BiometricError,
 	type BiometricMethod,
 	type BiometricProgress,
@@ -20,6 +21,8 @@ import {
 	type SshAgent,
 	type SshAgentPrompt,
 	type SshAgentStatus,
+	type UpdateProgress,
+	type Updater,
 	type WindowControls,
 } from "./platform.ts";
 import { loopbackOnly } from "./loopback.ts";
@@ -40,6 +43,17 @@ function sshAgent(): SshAgent {
 		},
 		answer: async (id, allow, remember) => void (await invoke("ssh_agent_answer", { id, allow, remember })),
 		setup: (enable) => invoke<SshAgentStatus>("ssh_agent_setup", { enable }),
+	};
+}
+
+function updater(): Updater {
+	return {
+		check: () => invoke<AppUpdate | null>("update_check"),
+		async install(onProgress) {
+			const progress = new Channel<UpdateProgress>();
+			progress.onmessage = onProgress;
+			await invoke("update_install", { progress });
+		},
 	};
 }
 
@@ -146,6 +160,7 @@ export async function tauriPlatform(): Promise<Platform> {
 	const biometricStatus = await invoke<BiometricStatus>("biometric_status").catch(() => null);
 	const biometricsAvailable = biometricStatus?.available === true;
 	const android = isAndroid();
+	const updatesAvailable = !android && (await invoke<boolean>("update_supported").catch(() => false));
 	const agentAvailable = await invoke<SshAgentStatus>("ssh_agent_status").then(
 		(status) => status.available,
 		() => false,
@@ -209,6 +224,7 @@ export async function tauriPlatform(): Promise<Platform> {
 		passkeyProvider: null,
 		waitingPasskey: null,
 		backgroundClipboard: null,
+		updater: updatesAvailable ? updater() : null,
 		sshAgent: agentAvailable ? sshAgent() : null,
 		currentTab: async () => null,
 		securityKeys: keysAvailable ? promptedSecurityKeys(nativeSecurityKeys(invoke, () => new Channel())) : null,

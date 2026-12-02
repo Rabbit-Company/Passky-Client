@@ -13,6 +13,8 @@
 	},
 	"scripts": {
 		"build": "bun run scripts/build.ts",
+		"bump": "bun run scripts/version.ts",
+		"format": "bun fmt && cargo fmt --manifest-path src-tauri/Cargo.toml",
 		"dev": "bun run scripts/build.ts --watch",
 		"tauri": "tauri",
 		"test": "bun test",

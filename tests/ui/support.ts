@@ -31,6 +31,7 @@ export function testPlatform(overrides: Partial<Platform> = {}): Platform & {
 		windowControls: null,
 		passkeyProvider: null,
 		waitingPasskey: null,
+		updater: null,
 		backgroundClipboard: null,
 		copied,
 		saved,

@@ -74,3 +74,6 @@ jobs:
 
       - name: Test
         run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Check the self-updating build
+        run: cargo check --manifest-path src-tauri/Cargo.toml --features updater

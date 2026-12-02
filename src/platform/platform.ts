@@ -126,6 +126,23 @@ export interface AppAutofill {
 	setup(): Promise<void>;
 }
 
+export interface AppUpdate {
+	version: string;
+	current: string;
+	notes: string | null;
+	installable: boolean;
+}
+
+export interface UpdateProgress {
+	downloaded: number;
+	total: number | null;
+}
+
+export interface Updater {
+	check(): Promise<AppUpdate | null>;
+	install(onProgress: (progress: UpdateProgress) => void): Promise<void>;
+}
+
 export interface Platform {
 	name: "app" | "web" | "extension";
 	store: KeyValueStore;
@@ -148,4 +165,5 @@ export interface Platform {
 	windowControls: WindowControls | null;
 	passkeyProvider: PasskeyProvider | null;
 	waitingPasskey: (() => Promise<WaitingPasskey | null>) | null;
+	updater: Updater | null;
 }

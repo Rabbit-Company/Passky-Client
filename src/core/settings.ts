@@ -14,6 +14,7 @@ export interface Settings {
 	autoLockMinutes: (typeof autoLockOptions)[number];
 	clipboardClearSeconds: (typeof clipboardClearOptions)[number];
 	websiteIcons: boolean;
+	checkForUpdates: boolean;
 	passwordAgeMonths: (typeof passwordAgeOptions)[number];
 	server: string;
 	username: string;
@@ -26,6 +27,7 @@ export const defaultSettings: Settings = {
 	autoLockMinutes: 5,
 	clipboardClearSeconds: 30,
 	websiteIcons: false,
+	checkForUpdates: true,
 	passwordAgeMonths: 12,
 	server: "https://eu.passky.org",
 	username: "",
@@ -68,6 +70,7 @@ export function readSettings(raw: string | null): Settings {
 		autoLockMinutes: pick(stored.autoLockMinutes, autoLockOptions, defaultSettings.autoLockMinutes),
 		clipboardClearSeconds: pick(stored.clipboardClearSeconds, clipboardClearOptions, defaultSettings.clipboardClearSeconds),
 		websiteIcons: typeof stored.websiteIcons === "boolean" ? stored.websiteIcons : defaultSettings.websiteIcons,
+		checkForUpdates: typeof stored.checkForUpdates === "boolean" ? stored.checkForUpdates : defaultSettings.checkForUpdates,
 		passwordAgeMonths: pick(stored.passwordAgeMonths, passwordAgeOptions, defaultSettings.passwordAgeMonths),
 		server: typeof stored.server === "string" && stored.server.length <= 2048 ? stored.server : defaultSettings.server,
 		username: typeof stored.username === "string" && stored.username.length <= 30 ? stored.username : defaultSettings.username,
