@@ -4,6 +4,7 @@ import { AccountError, type Account, type SignInChallenge } from "../../core/acc
 import { register, remindUsername, signIn } from "../../core/connect.ts";
 import { button, setBusy } from "../components/button.ts";
 import { confirmDialog } from "../components/dialog.ts";
+import { onRepeatedClicks, openDiagnostics } from "../components/diagnostics.ts";
 import { fingerprintUnlock } from "../components/fingerprint.ts";
 import { checkbox, formError, passwordField, textField } from "../components/fields.ts";
 import { toast } from "../components/toast.ts";
@@ -31,7 +32,31 @@ function busyBar(): HTMLElement {
 	);
 }
 
-function layout(compact: boolean, title: string, subtitle: string, ...content: Child[]): { root: HTMLElement; subtitle(text: string): void } {
+function logo(context: Context, className: string): HTMLImageElement {
+	const image = h("img", { src: "assets/logo.svg", alt: "", class: className });
+	onRepeatedClicks(image, 5, () => openDiagnostics(context));
+	return image;
+}
+
+function versionLabel(context: Context): HTMLElement {
+	return h(
+		"p",
+		{
+			class: "pointer-events-none absolute bottom-2 left-3 text-xs text-gray-400 select-text dark:text-gray-500",
+			attrs: { "data-version": "" },
+		},
+		t("version", { version: context.version }),
+	);
+}
+
+function layout(
+	context: Context,
+	options: { title: string; subtitle: string; version?: boolean },
+	...content: Child[]
+): { root: HTMLElement; subtitle(text: string): void } {
+	const { compact } = context;
+	const { title, subtitle } = options;
+	const version = options.version ? versionLabel(context) : null;
 	const caption = h(
 		"p",
 		{
@@ -44,7 +69,7 @@ function layout(compact: boolean, title: string, subtitle: string, ...content: C
 		const root = h(
 			"main",
 			{
-				class: "relative flex min-h-full flex-col justify-center bg-white px-5 py-4 dark:bg-gray-950",
+				class: cx("relative flex min-h-full flex-col justify-center bg-white px-5 pt-4 dark:bg-gray-950", version ? "pb-8" : "pb-4"),
 				attrs: { "data-auth-card": "" },
 			},
 			busyBar(),
@@ -54,11 +79,12 @@ function layout(compact: boolean, title: string, subtitle: string, ...content: C
 				h(
 					"header",
 					{ class: "mb-4 flex items-center gap-3" },
-					h("img", { src: "assets/logo.svg", alt: "", class: "size-8" }),
+					logo(context, "size-8"),
 					h("div", { class: "min-w-0" }, h("h1", { class: "text-base font-bold tracking-tight" }, title), caption),
 				),
 				...content,
 			),
+			version,
 		);
 		return { root, subtitle: (text) => void (caption.textContent = text) };
 	}
@@ -66,18 +92,15 @@ function layout(compact: boolean, title: string, subtitle: string, ...content: C
 	const root = h(
 		"main",
 		{
-			class: "flex min-h-full items-center justify-center bg-linear-to-b from-indigo-50 to-gray-50 px-4 py-6 dark:from-indigo-950/40 dark:to-gray-950",
+			class: cx(
+				"relative flex min-h-full items-center justify-center bg-linear-to-b from-indigo-50 to-gray-50 px-4 pt-6 dark:from-indigo-950/40 dark:to-gray-950",
+				version ? "pb-9" : "pb-6",
+			),
 		},
 		h(
 			"div",
 			{ class: "w-full max-w-md", attrs: { "data-auth-content": "" } },
-			h(
-				"div",
-				{ class: "mb-6 text-center" },
-				h("img", { src: "assets/logo.svg", alt: "", class: "mx-auto size-12" }),
-				h("h1", { class: "mt-3 text-2xl font-bold tracking-tight" }, title),
-				caption,
-			),
+			h("div", { class: "mb-6 text-center" }, logo(context, "mx-auto size-12"), h("h1", { class: "mt-3 text-2xl font-bold tracking-tight" }, title), caption),
 			h(
 				"div",
 				{
@@ -88,6 +111,7 @@ function layout(compact: boolean, title: string, subtitle: string, ...content: C
 				...content,
 			),
 		),
+		version,
 	);
 
 	return { root, subtitle: (text) => void (caption.textContent = text) };
@@ -427,9 +451,8 @@ export function signInView(context: Context): HTMLElement {
 	queueMicrotask(() => (context.settings.username ? password.input : username.input).focus());
 
 	const card = layout(
-		compact,
-		t("signInTitle"),
-		t("tagline"),
+		context,
+		{ title: t("signInTitle"), subtitle: t("tagline"), version: true },
 		form,
 		switchLink(t("noAccount"), t("createAccount"), () => context.show({ name: "register" }), compact),
 	);
@@ -571,9 +594,8 @@ export function registerView(context: Context): HTMLElement {
 	);
 
 	return layout(
-		compact,
-		t("createAccountTitle"),
-		t("tagline"),
+		context,
+		{ title: t("createAccountTitle"), subtitle: t("tagline"), version: true },
 		form,
 		switchLink(t("haveAccount"), t("signIn"), () => context.show({ name: "sign-in" }), compact),
 	).root;
@@ -655,12 +677,14 @@ export function lockedView(context: Context): HTMLElement {
 	queueMicrotask(() => password.input.focus());
 
 	return layout(
-		compact,
-		t("lockedTitle"),
-		t("lockedSubtitle", {
-			username: account.username,
-			server: new URL(account.server).host,
-		}),
+		context,
+		{
+			title: t("lockedTitle"),
+			subtitle: t("lockedSubtitle", {
+				username: account.username,
+				server: new URL(account.server).host,
+			}),
+		},
 		form,
 	).root;
 }
