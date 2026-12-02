@@ -35,6 +35,11 @@
 	</developer>
 
 	<releases>
+		<release version="10.0.2" date="2026-12-02">
+			<description>
+				<p>Describe what changed in 10.0.2.</p>
+			</description>
+		</release>
 		<release version="10.0.1" date="2026-12-02">
 			<description>
 				<p>Implemented error logs</p>
