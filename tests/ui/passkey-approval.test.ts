@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { emptyEntry } from "@rabbit-company/passky-api";
+import { emptyEntry, PasskyApiError } from "@rabbit-company/passky-api";
 import { WebAuthn } from "@rabbit-company/webauthn";
 
 import type { Account } from "../../src/core/account.ts";
@@ -95,6 +95,31 @@ describe.skipIf(serverMissing)("the passkey approval window", () => {
 			username: "alice@example.com",
 		});
 		expect(JSON.parse(account.entries[0]!.data).credentialId).toBe(credential.id);
+	});
+
+	test("says why a passkey could not be saved and logs it, behind the logo", async () => {
+		const { options } = site.registrationOptions({
+			user: { id: "YWxpY2U", name: "alice@example.com" },
+		});
+		account.add = async () => {
+			throw new PasskyApiError("PASSWORD_LIMIT_REACHED", "This account can store at most 100 passwords.", 403);
+		};
+		await approve({ kind: "create", options });
+
+		await until(() => buttonNamed("Save passkey") !== undefined);
+		buttonNamed("Save passkey")!.click();
+		await until(() => root.textContent?.includes("You have reached the maximum number of passwords for your plan.") === true);
+		expect(answers).toEqual([]);
+
+		const logo = root.querySelector<HTMLImageElement>("img[src='assets/logo.svg']")!;
+		for (let click = 0; click < 5; click++) logo.click();
+		const log = document.querySelector<HTMLDialogElement>("dialog[open]")!;
+		expect(log.querySelector("h2")?.textContent).toBe("Recent errors");
+		await until(() => log.querySelector("[data-error]") !== null);
+		const newest = log.querySelector("[data-error]")!.textContent;
+		expect(newest).toContain("Saving a passkey");
+		expect(newest).toContain("PasskyApiError: This account can store at most 100 passwords. | code PASSWORD_LIMIT_REACHED | HTTP 403");
+		log.close();
 	});
 
 	test("refuses a second passkey for an account the site already knows", async () => {

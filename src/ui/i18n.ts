@@ -1,5 +1,6 @@
 import { ErrorCode, errorMessage } from "@rabbit-company/passky-api";
 
+import { recordError } from "../core/error-log.ts";
 import { isLanguage, languages, type Language } from "../core/languages.ts";
 import german from "../locales/de.json";
 import french from "../locales/fr.json";
@@ -520,6 +521,12 @@ export const en = {
 	copyReport: "Copy report",
 	reportCopied: "Report copied.",
 	runAgain: "Run again",
+	errorLog: "Recent errors",
+	errorLogText: "Errors since Passky was opened, newest first. They are kept in memory only and are never saved to disk.",
+	errorLogEmpty: "No errors since Passky was opened.",
+	copyErrors: "Copy errors",
+	errorsCopied: "Errors copied.",
+	clearErrors: "Clear",
 	updateCheckAutomatically: "Check for updates automatically",
 	updateCheckAutomaticallyText: "Passky looks for a new version when it starts and asks before installing it.",
 	updateCheckNowTitle: "Look for a new version",
@@ -768,7 +775,14 @@ function isAbort(error: unknown): boolean {
 	return error instanceof DOMException && (error.name === "NotAllowedError" || error.name === "AbortError");
 }
 
+/** Turns an error into a message for the user, and keeps it in the error log. */
 export function describeError(error: unknown): string {
+	if (!isAbort(error)) recordError(error);
+	return errorText(error) ?? t("errorGeneric");
+}
+
+/** The message for an error from Passky or the server, or `null` when the error does not say what went wrong. Does not log it. */
+export function errorText(error: unknown): string | null {
 	if (isAbort(error)) return t("securityKeyCancelled");
 
 	if (error && typeof error === "object" && "code" in error && typeof error.code === "string") {
@@ -786,5 +800,5 @@ export function describeError(error: unknown): string {
 		return ((name ? translated("errors", name) : undefined) as string | undefined) ?? errors[error.code as ErrorCode] ?? errorMessage(error.code);
 	}
 
-	return t("errorGeneric");
+	return null;
 }

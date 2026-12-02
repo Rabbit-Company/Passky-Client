@@ -225,6 +225,7 @@ export async function tauriPlatform(): Promise<Platform> {
 		waitingPasskey: null,
 		backgroundClipboard: null,
 		updater: updatesAvailable ? updater() : null,
+		errorStore: null,
 		sshAgent: agentAvailable ? sshAgent() : null,
 		currentTab: async () => null,
 		securityKeys: keysAvailable ? promptedSecurityKeys(nativeSecurityKeys(invoke, () => new Channel())) : null,

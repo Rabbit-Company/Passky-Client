@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { manifest } from "../scripts/build.ts";
 import { clearScheduledClipboard, clipboardHash } from "../src/extension/clipboard-clear.ts";
-import { CLIPBOARD_ALARM, CLIPBOARD_KEY, LOCK_ALARM, SESSION_KEY, type ExtensionApi } from "../src/platform/extension-api.ts";
+import { CLIPBOARD_ALARM, CLIPBOARD_KEY, ERRORS_KEY, LOCK_ALARM, SESSION_KEY, type ExtensionApi } from "../src/platform/extension-api.ts";
 import { extensionPlatform } from "../src/platform/extension.ts";
 import { fakeExtension } from "./support/extension.ts";
 import { fillCredentials } from "../src/platform/fill.ts";
@@ -341,5 +341,16 @@ describe("clearing the clipboard after the popup closed", () => {
 		const fake = fakeApi();
 		fake.denyPermissions();
 		expect(await extensionPlatform(fake.api).backgroundClipboard!.enable()).toBe(false);
+	});
+});
+
+describe("the extension error log", () => {
+	test("lives in session storage, shared by the popup and the passkey window", async () => {
+		const fake = fakeExtension();
+		const entries = [{ time: "2026-12-02T10:00:00.000Z", where: "Saving a passkey", message: "failed" }];
+		await extensionPlatform(fake.api, "passkey").errorStore!.write(entries);
+
+		expect(fake.session.get(ERRORS_KEY)).toEqual(entries);
+		expect(await extensionPlatform(fake.api, "popup").errorStore!.read()).toEqual(entries);
 	});
 });

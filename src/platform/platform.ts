@@ -1,3 +1,4 @@
+import type { ErrorStore } from "../core/error-log.ts";
 import type { PasskeyChannel } from "../ui/views/passkey-approval.ts";
 import type { SecurityKeys } from "../core/account.ts";
 import type { ExportFile } from "../core/exporters.ts";
@@ -166,4 +167,6 @@ export interface Platform {
 	passkeyProvider: PasskeyProvider | null;
 	waitingPasskey: (() => Promise<WaitingPasskey | null>) | null;
 	updater: Updater | null;
+	/** Memory shared by every window, so the error log shows errors from all of them. */
+	errorStore: ErrorStore | null;
 }

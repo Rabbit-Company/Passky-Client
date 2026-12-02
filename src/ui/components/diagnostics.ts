@@ -79,7 +79,7 @@ export function openDiagnostics(context: Context, checks: Check[] = diagnosticCh
 		label: t("copyReport"),
 		icon: "clipboard-document",
 		onClick: async () => {
-			await context.platform.copy(report(info, results, recentErrors()));
+			await context.platform.copy(report(info, results, await recentErrors()));
 			toast(t("reportCopied"));
 		},
 	});

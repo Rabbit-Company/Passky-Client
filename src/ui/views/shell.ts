@@ -1,3 +1,4 @@
+import { errorLogLogo } from "../components/error-log.ts";
 import type { Context, Section } from "../context.ts";
 import { cx, h } from "../dom.ts";
 import { t, type MessageKey } from "../i18n.ts";
@@ -77,7 +78,7 @@ export function shell(context: Context, active: Section, content: HTMLElement): 
 		h(
 			"div",
 			{ class: "flex items-center gap-3 px-2" },
-			h("img", { src: "assets/logo.svg", alt: "", class: "size-8" }),
+			errorLogLogo(context, "size-8"),
 			h("span", { class: "text-lg font-bold tracking-tight" }, t("appName")),
 		),
 		h(
@@ -116,12 +117,7 @@ export function shell(context: Context, active: Section, content: HTMLElement): 
 		{
 			class: "flex items-center justify-between border-b border-gray-200 bg-white px-4 py-3 lg:hidden dark:border-white/10 dark:bg-gray-900",
 		},
-		h(
-			"div",
-			{ class: "flex items-center gap-2" },
-			h("img", { src: "assets/logo.svg", alt: "", class: "size-7" }),
-			h("span", { class: "font-bold" }, t("appName")),
-		),
+		h("div", { class: "flex items-center gap-2" }, errorLogLogo(context, "size-7"), h("span", { class: "font-bold" }, t("appName"))),
 		h(
 			"div",
 			{ class: "flex items-center gap-1" },

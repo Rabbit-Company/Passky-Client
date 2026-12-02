@@ -40,6 +40,7 @@ export function webPlatform(): Platform {
 		passkeyProvider: null,
 		waitingPasskey: null,
 		updater: null,
+		errorStore: null,
 		backgroundClipboard: null,
 		securityKeys: isSupported()
 			? {

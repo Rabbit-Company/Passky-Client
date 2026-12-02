@@ -1,7 +1,7 @@
 import { SecretClipboard } from "../core/clipboard.ts";
 import { sessionEnded, type Account } from "../core/account.ts";
 import { restore } from "../core/connect.ts";
-import { watchErrors } from "../core/error-log.ts";
+import { shareErrors, watchErrors } from "../core/error-log.ts";
 import { readKeyData } from "../core/items.ts";
 import type { AccountSnapshot } from "../core/snapshot.ts";
 import { IdleTimer } from "../core/idle.ts";
@@ -52,6 +52,7 @@ export interface AppOptions {
 
 export async function startApp(root: HTMLElement, platform: Platform, version: string, options: AppOptions = {}): Promise<Context> {
 	watchErrors();
+	shareErrors(platform.errorStore);
 	const settings = await loadSettings(platform.store);
 	setLanguage(resolveLanguage(settings.language));
 	const darkScheme = window.matchMedia("(prefers-color-scheme: dark)");

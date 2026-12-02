@@ -1,7 +1,9 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 
 import { diagnosticChecks, report, runCheck, SkipCheck, summarize, type Check, type DiagnosticsInfo } from "../src/core/diagnostics.ts";
-import { recentErrors, recordError } from "../src/core/error-log.ts";
+import { ErrorCode, PasskyApiError, PasskyError } from "@rabbit-company/passky-api";
+
+import { clearErrors, loggedErrors, recentErrors, recordError, shareErrors, type StoredError } from "../src/core/error-log.ts";
 
 setDefaultTimeout(30_000);
 
@@ -87,13 +89,54 @@ describe("the report", () => {
 });
 
 describe("the error log", () => {
-	test("keeps the last twenty errors, shortened", () => {
-		for (let index = 0; index < 25; index++) recordError(new RangeError(`error ${index}`), new Date(Date.UTC(2026, 11, 2, 10, 0, index)));
-		recordError("x".repeat(500), new Date("2026-12-02T11:00:00Z"));
+	test("keeps the last fifty errors, shortened", async () => {
+		await clearErrors();
+		for (let index = 0; index < 55; index++) recordError(new RangeError(`error ${index}`), { now: new Date(Date.UTC(2026, 11, 2, 10, 0, index)) });
+		recordError("x".repeat(800), { now: new Date("2026-12-02T11:00:00Z") });
 
-		const errors = recentErrors();
-		expect(errors).toHaveLength(20);
+		const errors = await recentErrors();
+		expect(errors).toHaveLength(50);
 		expect(errors[0]).toBe("2026-12-02T10:00:06.000Z RangeError: error 6");
-		expect(errors.at(-1)).toBe(`2026-12-02T11:00:00.000Z ${"x".repeat(300)}`);
+		expect(errors.at(-1)).toBe(`2026-12-02T11:00:00.000Z ${"x".repeat(500)}`);
+	});
+
+	test("says where an error happened and keeps its code, status and field", async () => {
+		await clearErrors();
+		const now = new Date("2026-12-02T12:00:00Z");
+		recordError(new PasskyError(ErrorCode.INVALID_ENTRY_USERNAME), { where: "Saving a passkey", now });
+		recordError(new PasskyApiError("VALIDATION_FAILED", "Invalid field", 400, { field: "data" }), { now });
+
+		expect(await recentErrors()).toEqual([
+			expect.stringMatching(/^2026-12-02T12:00:00\.000Z Saving a passkey: PasskyError: .+ \| code INVALID_ENTRY_USERNAME$/),
+			"2026-12-02T12:00:00.000Z PasskyApiError: Invalid field | code VALIDATION_FAILED | HTTP 400 | field data",
+		]);
+		expect((await loggedErrors())[0]!.where).toBe("Saving a passkey");
+
+		await clearErrors();
+		expect(await recentErrors()).toEqual([]);
+	});
+
+	test("shares errors with the other windows through the store", async () => {
+		await clearErrors();
+		recordError(new Error("before sharing"), { now: new Date("2026-12-02T09:00:00Z") });
+		let memory: unknown = [{ time: "2026-12-02T10:00:00.000Z", where: "Saving a passkey", message: "from the passkey window" }, { nonsense: true }];
+		shareErrors({ read: async () => structuredClone(memory), write: async (entries: StoredError[]) => void (memory = structuredClone(entries)) });
+		try {
+			recordError(new Error("from this window"), { now: new Date("2026-12-02T11:00:00Z") });
+			recordError(new Error("right after"), { now: new Date("2026-12-02T11:00:01Z") });
+
+			expect(await recentErrors()).toEqual([
+				"2026-12-02T09:00:00.000Z before sharing",
+				"2026-12-02T10:00:00.000Z Saving a passkey: from the passkey window",
+				"2026-12-02T11:00:00.000Z from this window",
+				"2026-12-02T11:00:01.000Z right after",
+			]);
+			expect(memory).toHaveLength(4);
+
+			await clearErrors();
+			expect(memory).toEqual([]);
+		} finally {
+			shareErrors(null);
+		}
 	});
 });

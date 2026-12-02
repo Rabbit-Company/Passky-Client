@@ -32,6 +32,7 @@ export function testPlatform(overrides: Partial<Platform> = {}): Platform & {
 		passkeyProvider: null,
 		waitingPasskey: null,
 		updater: null,
+		errorStore: null,
 		backgroundClipboard: null,
 		copied,
 		saved,

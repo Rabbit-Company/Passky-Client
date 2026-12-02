@@ -1,6 +1,6 @@
 import { fillCardFields } from "./fill-card.ts";
 import { fillCredentials, type FillOutcome } from "./fill.ts";
-import { extensionApi, LOCK_ALARM, SESSION_KEY, type ExtensionApi } from "./extension-api.ts";
+import { ERRORS_KEY, extensionApi, LOCK_ALARM, SESSION_KEY, type ExtensionApi } from "./extension-api.ts";
 import { backgroundClipboard } from "../extension/clipboard-clear.ts";
 import { PASSKEY_ORIGINS, PASSKEY_SCRIPTS, PASSKEY_SITES_KEY, POPUP_PORT, type PasskeyRequest } from "../extension/passkey-messages.ts";
 import type { PasskeyProvider, Platform, WaitingPasskey } from "./platform.ts";
@@ -108,6 +108,10 @@ export function extensionPlatform(api: ExtensionApi = extensionApi(), view: Exte
 		passkeyProvider: passkeyProvider(api),
 		waitingPasskey: view === "popup" ? () => waitingPasskey(api) : null,
 		updater: null,
+		errorStore: {
+			read: async () => (await api.storage.session.get(ERRORS_KEY))[ERRORS_KEY],
+			write: (entries) => api.storage.session.set({ [ERRORS_KEY]: entries }),
+		},
 		setWindowTheme: null,
 		backButton: null,
 		autofill: null,

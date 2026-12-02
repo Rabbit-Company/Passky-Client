@@ -3,10 +3,12 @@ import { emptyEntry } from "@rabbit-company/passky-api";
 import { PasskeyError, callerRpId, createPasskey, matchingPasskeys, rpIdFor, signPasskey, type PasskeyCaller, type StoredPasskey } from "../../core/passkey.ts";
 import type { PasskeyAnswer, PasskeyRequest } from "../../extension/passkey-messages.ts";
 import type { WaitingPasskey } from "../../platform/platform.ts";
+import { recordError } from "../../core/error-log.ts";
 import { button, setBusy } from "../components/button.ts";
+import { errorLogLogo } from "../components/error-log.ts";
 import type { Context } from "../context.ts";
 import { h, replace } from "../dom.ts";
-import { t } from "../i18n.ts";
+import { errorText, t } from "../i18n.ts";
 import { icon } from "../icons.ts";
 import { passkeyAvatar, readPasskey } from "./passkey-item.ts";
 
@@ -60,7 +62,8 @@ export function passkeyChoice(passkey: StoredPasskey, use: () => Promise<void>, 
 					pick.disabled = true;
 					try {
 						await use();
-					} catch {
+					} catch (caught) {
+						recordError(caught, { where: "Using a passkey" });
 						failed();
 						pick.disabled = false;
 					}
@@ -182,7 +185,8 @@ export function passkeyApproval(context: Context, channel: PasskeyChannel): HTML
 							name: "InvalidStateError",
 							message: t("passkeyExists"),
 						});
-					fail(t("passkeyFailed"));
+					recordError(caught, { where: "Saving a passkey" });
+					fail(errorText(caught) ?? t("passkeyFailed"));
 					setBusy(save, false);
 				}
 			},
@@ -249,7 +253,7 @@ export function passkeyApproval(context: Context, channel: PasskeyChannel): HTML
 		h(
 			"header",
 			{ class: "flex items-center gap-2" },
-			h("img", { src: "assets/logo.svg", alt: "", class: "size-5" }),
+			errorLogLogo(context, "size-5"),
 			h("span", { class: "text-sm font-semibold text-gray-700 dark:text-gray-300" }, t("appName")),
 		),
 		h("div", { class: "flex flex-1 items-center py-6" }, h("div", { class: "mx-auto w-full max-w-sm" }, body)),

@@ -89,6 +89,7 @@ export function extensionApi(): ExtensionApi {
 }
 
 export const SESSION_KEY = "passky-session";
+export const ERRORS_KEY = "passky-errors";
 export const LOCK_ALARM = "passky-lock";
 export const CLIPBOARD_KEY = "passky-clipboard";
 export const CLIPBOARD_ALARM = "passky-clipboard";
