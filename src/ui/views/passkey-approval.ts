@@ -35,7 +35,7 @@ function siteCard(site: string, origin: string): HTMLElement {
 			"div",
 			{
 				class:
-					"flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-gray-500 ring-1 ring-gray-900/5 dark:bg-gray-900 dark:text-gray-400 dark:ring-white/10",
+					"flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-gray-500 ring-1 ring-gray-900/10 dark:bg-gray-900 dark:text-gray-400 dark:ring-white/10",
 			},
 			icon("globe-alt", "size-5"),
 		),

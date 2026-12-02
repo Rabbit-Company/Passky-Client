@@ -125,7 +125,8 @@ export function cardDetail(context: Context, entry: StoredEntry, actions: Detail
 			h(
 				"div",
 				{
-					class: "flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gray-50 p-4 dark:bg-white/5",
+					class:
+						"flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-4 shadow-xs ring-1 ring-gray-900/10 ring-inset dark:bg-white/5 dark:shadow-none dark:ring-0",
 				},
 				h("p", { class: "text-sm text-gray-600 dark:text-gray-300" }, t("cardHidden")),
 				reveal,

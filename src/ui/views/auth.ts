@@ -81,7 +81,7 @@ function layout(compact: boolean, title: string, subtitle: string, ...content: C
 			h(
 				"div",
 				{
-					class: "relative overflow-hidden rounded-2xl bg-white p-6 shadow-sm ring-1 ring-gray-900/5 dark:bg-gray-900 dark:ring-white/10",
+					class: "relative overflow-hidden rounded-2xl bg-white p-6 shadow-sm ring-1 ring-gray-900/10 dark:bg-gray-900 dark:ring-white/10",
 					attrs: { "data-auth-card": "" },
 				},
 				busyBar(),

@@ -90,7 +90,7 @@ export function suggestionBlock(context: Context, current: CurrentPage, matches:
 				h(
 					"li",
 					{
-						class: "flex items-center gap-3 rounded-lg bg-white px-3 py-2 ring-1 ring-gray-900/5 dark:bg-white/5 dark:ring-white/10",
+						class: "flex items-center gap-3 rounded-lg bg-white px-3 py-2 ring-1 ring-gray-900/10 dark:bg-white/5 dark:ring-white/10",
 					},
 					h(
 						"button",
@@ -171,7 +171,7 @@ export function cardFillBlock(context: Context, current: CurrentPage, cards: Sto
 				return h(
 					"li",
 					{
-						class: "flex items-center gap-3 rounded-lg bg-white px-3 py-2 ring-1 ring-gray-900/5 dark:bg-white/5 dark:ring-white/10",
+						class: "flex items-center gap-3 rounded-lg bg-white px-3 py-2 ring-1 ring-gray-900/10 dark:bg-white/5 dark:ring-white/10",
 					},
 					cardAvatar("size-8"),
 					h(

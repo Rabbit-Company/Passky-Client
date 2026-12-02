@@ -91,7 +91,8 @@ export function passkeyDetail(context: Context, entry: StoredEntry, actions: Det
 			h(
 				"div",
 				{
-					class: "flex gap-3 rounded-xl bg-gray-50 p-3 text-sm text-gray-600 dark:bg-white/5 dark:text-gray-400",
+					class:
+						"flex gap-3 rounded-xl bg-white p-3 text-sm text-gray-600 shadow-xs ring-1 ring-gray-900/10 ring-inset dark:bg-white/5 dark:text-gray-400 dark:shadow-none dark:ring-0",
 				},
 				icon("shield-check", "size-5 shrink-0"),
 				t("passkeyExplained"),

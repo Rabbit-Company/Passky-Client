@@ -329,7 +329,7 @@ export function sharingView(context: Context): HTMLElement {
 				: h(
 						"ul",
 						{
-							class: "mt-4 divide-y divide-gray-100 dark:divide-white/5",
+							class: "mt-4 divide-y divide-gray-200 dark:divide-white/5",
 							attrs: { role: "list" },
 						},
 						...sharing.contacts.map((username) =>
@@ -467,7 +467,7 @@ export function sharingView(context: Context): HTMLElement {
 				: h(
 						"ul",
 						{
-							class: "mt-3 divide-y divide-gray-100 dark:divide-white/5",
+							class: "mt-3 divide-y divide-gray-200 dark:divide-white/5",
 							attrs: { role: "list" },
 						},
 						...folders.map((folder) => folderRow(sharing, folder)),
@@ -709,13 +709,13 @@ export function sharingView(context: Context): HTMLElement {
 				folder.damaged.length > 0 ? warning(t("damagedItems", { count: folder.damaged.length })) : null,
 				h(
 					"div",
-					{ class: "mt-5 border-t border-gray-100 pt-2 dark:border-white/5" },
+					{ class: "mt-5 border-t border-gray-200 pt-2 dark:border-white/5" },
 					folder.entries.length === 0
 						? h("p", { class: "pt-3 text-sm text-gray-500" }, t("sharedItemsEmpty"))
 						: h(
 								"ul",
 								{
-									class: "divide-y divide-gray-100 dark:divide-white/5",
+									class: "divide-y divide-gray-200 dark:divide-white/5",
 									attrs: { role: "list" },
 								},
 								...folder.entries.map(itemRow),

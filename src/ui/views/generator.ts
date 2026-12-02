@@ -80,7 +80,7 @@ export function generatorView(context: Context): HTMLElement {
 						h(
 							"ul",
 							{
-								class: "mt-3 divide-y divide-gray-100 dark:divide-white/5",
+								class: "mt-3 divide-y divide-gray-200 dark:divide-white/5",
 								attrs: { "aria-label": t("recentlyCopied") },
 							},
 							recentlyCopied.map((value) =>
@@ -112,7 +112,7 @@ export function generatorView(context: Context): HTMLElement {
 			h(
 				"div",
 				{
-					class: "relative flex h-32 items-center gap-2 overflow-y-auto rounded-xl bg-gray-50 p-4 ring-1 ring-gray-900/5 dark:bg-white/5 dark:ring-white/10",
+					class: "relative flex h-32 items-center gap-2 overflow-y-auto rounded-xl bg-gray-50 p-4 ring-1 ring-gray-900/10 dark:bg-white/5 dark:ring-white/10",
 				},
 				output,
 				h(

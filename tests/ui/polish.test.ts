@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { emptyEntry } from "@rabbit-company/passky-api";
 
 import type { Account } from "../../src/core/account.ts";
 import { register } from "../../src/core/connect.ts";
@@ -142,5 +143,53 @@ describe.skipIf(serverMissing)("desktop shortcuts", () => {
 		const account = await start();
 		press("l");
 		expect(account.locked).toBe(false);
+	});
+});
+
+describe.skipIf(serverMissing)("arrow keys in the vault", () => {
+	const arrow = (key: "ArrowDown" | "ArrowUp", target: EventTarget = document) =>
+		target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+	const selected = () => root.querySelector("[aria-current=true]")?.textContent ?? null;
+	const rows = () => [...root.querySelectorAll("ul[role=list] li")].map((row) => row.textContent ?? "");
+
+	async function withItems(): Promise<string[]> {
+		const account = await start();
+		for (const website of ["alpha.example.com", "bravo.example.com", "charlie.example.com"])
+			await account.add(emptyEntry({ website, username: "ana.novak", password: "Secret-1" }));
+		context.show({ name: "main", section: "vault" });
+		await until(() => rows().length === 3);
+		return rows();
+	}
+
+	test("move the selection up and down and stop at the ends", async () => {
+		const order = await withItems();
+
+		arrow("ArrowDown");
+		expect(selected()).toContain(order[0]!.slice(0, 5));
+		arrow("ArrowDown");
+		arrow("ArrowDown");
+		arrow("ArrowDown");
+		expect(selected()).toContain(order[2]!.slice(0, 5));
+		arrow("ArrowUp");
+		expect(selected()).toContain(order[1]!.slice(0, 5));
+	});
+
+	test("work from the search field and leave other fields and dialogs alone", async () => {
+		const order = await withItems();
+		const search = root.querySelector<HTMLInputElement>("input[type=search]")!;
+
+		arrow("ArrowDown", search);
+		expect(selected()).toContain(order[0]!.slice(0, 5));
+
+		const other = document.createElement("input");
+		root.append(other);
+		arrow("ArrowDown", other);
+		expect(selected()).toContain(order[0]!.slice(0, 5));
+
+		const dialog = document.createElement("dialog");
+		dialog.setAttribute("open", "");
+		document.body.append(dialog);
+		arrow("ArrowDown");
+		expect(selected()).toContain(order[0]!.slice(0, 5));
 	});
 });

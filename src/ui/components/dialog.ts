@@ -18,7 +18,7 @@ export function openDialog(options: { title: string; content: Child; wide?: bool
 	const element = h(
 		"dialog",
 		{
-			class: `m-auto w-[calc(100%-2rem)] animate-dialog rounded-2xl bg-white p-0 text-gray-900 shadow-2xl ring-1 ring-gray-900/5 dark:bg-gray-900 dark:text-gray-100 dark:ring-white/10 ${options.wide ? "max-w-2xl" : "max-w-lg"}`,
+			class: `m-auto w-[calc(100%-2rem)] animate-dialog rounded-2xl bg-white p-0 text-gray-900 shadow-2xl ring-1 ring-gray-900/10 dark:bg-gray-900 dark:text-gray-100 dark:ring-white/10 ${options.wide ? "max-w-2xl" : "max-w-lg"}`,
 			attrs: { "aria-labelledby": "dialog-title" },
 			on: {
 				close: () => {

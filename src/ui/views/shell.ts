@@ -57,7 +57,7 @@ export function shell(context: Context, active: Section, content: HTMLElement): 
 					item.section === active
 						? compact
 							? "text-indigo-600 dark:text-indigo-400"
-							: "bg-gray-100 text-gray-900 dark:bg-white/5 dark:text-white"
+							: "bg-indigo-50 text-indigo-700 dark:bg-white/5 dark:text-white"
 						: "text-gray-600 hover:bg-gray-50 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white",
 				),
 				attrs: { "aria-current": item.section === active ? "page" : undefined },
@@ -171,7 +171,10 @@ export function shell(context: Context, active: Section, content: HTMLElement): 
 			h(
 				"main",
 				{
-					class: "relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]",
+					class: cx(
+						"relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]",
+						active === "vault" && "bg-white lg:bg-transparent dark:bg-transparent",
+					),
 				},
 				content,
 			),
@@ -198,7 +201,7 @@ export function card(...children: (HTMLElement | null)[]): HTMLElement {
 	return h(
 		"section",
 		{
-			class: "rounded-2xl bg-white p-4 shadow-xs ring-1 ring-gray-900/5 sm:p-6 dark:bg-gray-900 dark:ring-white/10",
+			class: "rounded-2xl bg-white p-4 shadow-xs ring-1 ring-gray-900/10 sm:p-6 dark:bg-gray-900 dark:ring-white/10",
 		},
 		...children,
 	);

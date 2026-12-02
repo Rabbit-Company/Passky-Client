@@ -23,7 +23,7 @@ export function avatar(website: string, withIcon: boolean, size = "size-10"): HT
 	if (!withIcon || !host) return fallback;
 
 	const image = h("img", {
-		class: `${size} shrink-0 rounded-xl bg-white object-contain p-1.5 ring-1 ring-gray-900/5 dark:ring-white/10`,
+		class: `${size} shrink-0 rounded-xl bg-white object-contain p-1.5 ring-1 ring-gray-900/10 dark:ring-white/10`,
 		alt: "",
 		loading: "lazy",
 		referrerPolicy: "no-referrer",

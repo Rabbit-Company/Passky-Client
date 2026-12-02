@@ -72,6 +72,10 @@ export function vaultView(context: Context): HTMLElement {
 				renderList();
 			},
 			keydown: (event) => {
+				if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+					event.preventDefault();
+					step(event.key === "ArrowDown" ? 1 : -1);
+				}
 				if (event.key === "Enter") {
 					const first = visible()[0];
 					if (first) select(first.id);
@@ -86,7 +90,7 @@ export function vaultView(context: Context): HTMLElement {
 	});
 
 	const list = h("ul", {
-		class: "divide-y divide-gray-100 dark:divide-white/5",
+		class: "divide-y divide-gray-200 dark:divide-white/5",
 		attrs: { role: "list" },
 	});
 	const suggested = h("div");
@@ -109,6 +113,7 @@ export function vaultView(context: Context): HTMLElement {
 		label: t("addPassword"),
 		icon: "plus",
 		iconOnly: true,
+		size: "lg",
 		onClick: () => {
 			if (!account.capabilities.itemTypes) return editEntry(context, null, refresh, undefined, folderForNew());
 			openMenu(addButton, t("newItem"), newItemChoices(context, refresh, folderForNew()));
@@ -148,7 +153,7 @@ export function vaultView(context: Context): HTMLElement {
 		h("div", { class: "relative min-h-0 flex-1 overflow-y-auto" }, offer, cardOffer, suggested, list),
 	);
 	const detailPane = h("div", {
-		class: "relative min-h-0 flex-1 overflow-y-auto bg-white dark:bg-transparent",
+		class: "relative min-h-0 flex-1 overflow-y-auto",
 	});
 	const root = h("div", { class: "flex h-full" }, listPane, detailPane);
 
@@ -445,9 +450,29 @@ export function vaultView(context: Context): HTMLElement {
 		);
 	}
 
+	const step = (direction: 1 | -1) => {
+		const entries = visible();
+		if (entries.length === 0) return;
+		const index = entries.findIndex((entry) => entry.id === selectedId);
+		const next = index === -1 ? (direction === 1 ? 0 : entries.length - 1) : Math.min(Math.max(index + direction, 0), entries.length - 1);
+		if (next === index) return;
+		select(entries[next]!.id);
+		list.querySelector("[aria-current=true]")?.scrollIntoView?.({ block: "nearest" });
+	};
+
 	const shortcut = (event: KeyboardEvent) => {
 		if (!root.isConnected) return document.removeEventListener("keydown", shortcut);
-		const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
+		const typing =
+			event.target instanceof HTMLInputElement ||
+			event.target instanceof HTMLTextAreaElement ||
+			event.target instanceof HTMLSelectElement ||
+			(event.target instanceof HTMLElement && event.target.isContentEditable);
+		const arrow = event.key === "ArrowDown" || event.key === "ArrowUp";
+		if (arrow && !typing && !event.defaultPrevented && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+			if (document.querySelector("dialog[open], [data-menu]")) return;
+			event.preventDefault();
+			return step(event.key === "ArrowDown" ? 1 : -1);
+		}
 		if ((event.key === "k" && (event.ctrlKey || event.metaKey)) || (event.key === "/" && !typing)) {
 			event.preventDefault();
 			search.focus();
@@ -544,13 +569,13 @@ function securityOverview(entries: readonly StoredEntry[], ageMonths: number, op
 		h(
 			"section",
 			{
-				class: "w-full max-w-sm overflow-hidden rounded-2xl bg-white shadow-xs ring-1 ring-gray-900/5 dark:bg-gray-900 dark:ring-white/10",
+				class: "w-full max-w-sm overflow-hidden rounded-2xl bg-white shadow-xs ring-1 ring-gray-900/10 dark:bg-gray-900 dark:ring-white/10",
 				attrs: { "aria-label": t("securityCheck") },
 			},
 			h(
 				"div",
 				{
-					class: "flex items-center gap-3 border-b border-gray-100 px-4 py-3 dark:border-white/5",
+					class: "flex items-center gap-3 border-b border-gray-200 px-4 py-3 dark:border-white/5",
 				},
 				h(
 					"div",
@@ -573,7 +598,7 @@ function securityOverview(entries: readonly StoredEntry[], ageMonths: number, op
 			),
 			h(
 				"div",
-				{ class: "divide-y divide-gray-100 dark:divide-white/5" },
+				{ class: "divide-y divide-gray-200 dark:divide-white/5" },
 				line("weak", t("weakPasswords"), health.weak.size),
 				line("reused", t("reusedPasswords"), health.reused.size),
 				ageMonths > 0 ? line("old", t("oldPasswords"), health.old.size) : null,
@@ -760,7 +785,7 @@ export function detailField(context: Context, label: string, value: string, opti
 
 	return h(
 		"div",
-		{ class: "rounded-xl bg-gray-50 px-4 py-3 dark:bg-white/5" },
+		{ class: "rounded-xl bg-white px-4 py-3 shadow-xs ring-1 ring-gray-900/10 ring-inset dark:bg-white/5 dark:shadow-none dark:ring-0" },
 		h("p", { class: "text-xs font-medium text-gray-500 dark:text-gray-400" }, label),
 		h("div", { class: "mt-1 flex items-center gap-1" }, text, reveal, options.multiline ? null : copyButton(context, label, () => value)),
 	);
@@ -783,7 +808,7 @@ function otpPanel(context: Context, secret: string): HTMLElement | null {
 
 	const root = h(
 		"div",
-		{ class: "rounded-xl bg-gray-50 px-4 py-3 dark:bg-white/5" },
+		{ class: "rounded-xl bg-white px-4 py-3 shadow-xs ring-1 ring-gray-900/10 ring-inset dark:bg-white/5 dark:shadow-none dark:ring-0" },
 		h("p", { class: "text-xs font-medium text-gray-500 dark:text-gray-400" }, t("oneTimeCode")),
 		h(
 			"div",
@@ -998,7 +1023,7 @@ function appsField(entry: StoredEntry, actions: DetailActions): HTMLElement | nu
 
 	return h(
 		"div",
-		{ class: "rounded-xl bg-gray-50 px-4 py-3 dark:bg-white/5" },
+		{ class: "rounded-xl bg-white px-4 py-3 shadow-xs ring-1 ring-gray-900/10 ring-inset dark:bg-white/5 dark:shadow-none dark:ring-0" },
 		h("p", { class: "text-xs font-medium text-gray-500 dark:text-gray-400" }, t("androidApps")),
 		h(
 			"ul",
@@ -1218,7 +1243,7 @@ export function editEntry(
 	const generatorPanel = h(
 		"div",
 		{
-			class: "rounded-lg bg-gray-50 p-3 ring-1 ring-gray-900/5 dark:bg-white/5 dark:ring-white/10",
+			class: "rounded-lg bg-gray-50 p-3 ring-1 ring-gray-900/10 dark:bg-white/5 dark:ring-white/10",
 			hidden: true,
 			attrs: { role: "group", "aria-label": t("generatorOptions") },
 		},

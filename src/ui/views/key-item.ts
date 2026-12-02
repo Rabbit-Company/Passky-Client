@@ -88,7 +88,7 @@ export async function confirmMasterPassword(context: Context): Promise<boolean> 
 function keyBlock(label: string, value: string, actions: HTMLElement[]): HTMLElement {
 	return h(
 		"div",
-		{ class: "rounded-xl bg-gray-50 px-4 py-3 dark:bg-white/5" },
+		{ class: "rounded-xl bg-white px-4 py-3 shadow-xs ring-1 ring-gray-900/10 ring-inset dark:bg-white/5 dark:shadow-none dark:ring-0" },
 		h(
 			"div",
 			{ class: "flex items-center justify-between gap-2" },
@@ -157,7 +157,8 @@ function privateKeyBlock(context: Context, entry: StoredEntry, privateKey: strin
 				: h(
 						"div",
 						{
-							class: "flex items-center gap-3 rounded-xl bg-gray-50 px-4 py-3 dark:bg-white/5",
+							class:
+								"flex items-center gap-3 rounded-xl bg-white px-4 py-3 shadow-xs ring-1 ring-gray-900/10 ring-inset dark:bg-white/5 dark:shadow-none dark:ring-0",
 						},
 						h(
 							"div",
@@ -282,7 +283,7 @@ function keyFacts(context: Context, summary: KeySummary): HTMLElement[] {
 			facts.push(
 				h(
 					"div",
-					{ class: "rounded-xl bg-gray-50 px-4 py-3 dark:bg-white/5" },
+					{ class: "rounded-xl bg-white px-4 py-3 shadow-xs ring-1 ring-gray-900/10 ring-inset dark:bg-white/5 dark:shadow-none dark:ring-0" },
 					h("p", { class: "text-xs font-medium text-gray-500 dark:text-gray-400" }, t("userIds")),
 					h(
 						"ul",
@@ -412,7 +413,7 @@ function pgpGenerator(onGenerated: (key: GeneratedPgpKey, passphrase: string) =>
 	const root = h(
 		"div",
 		{
-			class: "space-y-4 rounded-xl bg-gray-50 p-4 ring-1 ring-gray-900/5 dark:bg-white/5 dark:ring-white/10",
+			class: "space-y-4 rounded-xl bg-gray-50 p-4 ring-1 ring-gray-900/10 dark:bg-white/5 dark:ring-white/10",
 		},
 		fullName.root,
 		email.root,

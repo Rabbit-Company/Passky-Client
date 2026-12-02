@@ -46,7 +46,7 @@ function group(title: string, tone: Tone, ...rows: Child[]): HTMLElement {
 					"divide-y overflow-hidden rounded-2xl bg-white shadow-xs ring-1 dark:bg-gray-900",
 					tone === "danger"
 						? "divide-red-100 ring-red-200 dark:divide-red-500/10 dark:ring-red-500/30"
-						: "divide-gray-100 ring-gray-900/5 dark:divide-white/5 dark:ring-white/10",
+						: "divide-gray-200 ring-gray-900/10 dark:divide-white/5 dark:ring-white/10",
 				),
 			},
 			...rows,
@@ -582,7 +582,7 @@ function accountCard(context: Context): HTMLElement {
 	return h(
 		"section",
 		{
-			class: "flex items-center gap-4 rounded-2xl bg-white p-4 shadow-xs ring-1 ring-gray-900/5 dark:bg-gray-900 dark:ring-white/10",
+			class: "flex items-center gap-4 rounded-2xl bg-white p-4 shadow-xs ring-1 ring-gray-900/10 dark:bg-gray-900 dark:ring-white/10",
 			attrs: { "aria-label": t("account") },
 		},
 		h(

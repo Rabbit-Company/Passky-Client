@@ -20,7 +20,7 @@ export function toast(message: string, kind: "success" | "error" = "success", du
 		"div",
 		{
 			class:
-				"pointer-events-auto flex w-full max-w-sm animate-toast items-start gap-3 rounded-xl bg-white p-4 text-sm shadow-lg ring-1 ring-gray-900/5 dark:bg-gray-800 dark:ring-white/10",
+				"pointer-events-auto flex w-full max-w-sm animate-toast items-start gap-3 rounded-xl bg-white p-4 text-sm shadow-lg ring-1 ring-gray-900/10 dark:bg-gray-800 dark:ring-white/10",
 		},
 		icon(kind === "success" ? "check-circle" : "exclamation-triangle", `size-5 shrink-0 ${kind === "success" ? "text-emerald-500" : "text-red-500"}`),
 		h("p", { class: "text-gray-900 dark:text-gray-100" }, message),
