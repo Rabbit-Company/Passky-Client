@@ -20,7 +20,7 @@ function errorRow(entry: LoggedError): HTMLElement {
 }
 
 export function openErrorLog(context: Context): DialogHandle {
-	if (open?.element.open) return open;
+	if (open?.element.open && open.element.isConnected) return open;
 
 	const list = h("ul", { class: "relative max-h-[45vh] divide-y divide-gray-100 overflow-y-auto pr-4 dark:divide-white/5" });
 	const empty = h("p", { class: "text-sm text-gray-500 dark:text-gray-400" }, t("errorLogEmpty"));

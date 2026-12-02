@@ -62,7 +62,7 @@ function checkRow(check: Check): { root: HTMLElement; show(state: CheckResult | 
 }
 
 export function openDiagnostics(context: Context, checks: Check[] = diagnosticChecks()): DialogHandle {
-	if (open?.element.open) return open;
+	if (open?.element.open && open.element.isConnected) return open;
 
 	const info = diagnosticsInfo(context);
 	let results: CheckResult[] = [];
