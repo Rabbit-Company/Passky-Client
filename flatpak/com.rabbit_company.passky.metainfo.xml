@@ -35,6 +35,11 @@
 	</developer>
 
 	<releases>
+		<release version="10.0.1" date="2026-12-02">
+			<description>
+				<p>Implemented error logs</p>
+			</description>
+		</release>
 		<release version="10.0.0" date="2026-12-01">
 			<description>
 				<p>Passky 10 is rebuilt from the ground up.</p>
