@@ -239,9 +239,23 @@ jobs:
     runs-on: ubuntu-24.04
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
-      options: --privileged
+      # The build runs on the runner's disk, which is mostly taken by tools this
+      # job never uses. They are mounted here so the first step can delete them.
+      options: >-
+        --privileged
+        -v /usr/share/dotnet:/host/dotnet
+        -v /usr/local/lib/android:/host/android
+        -v /opt/ghc:/host/ghc
+        -v /usr/local/.ghcup:/host/ghcup
+        -v /opt/hostedtoolcache:/host/toolcache
 
     steps:
+      - name: Free disk space
+        run: |
+          df -h /__w
+          rm -rf /host/dotnet/* /host/android/* /host/ghc/* /host/ghcup/* /host/toolcache/*
+          df -h /__w
+
       - name: Checkout
         uses: actions/checkout@v7
 
