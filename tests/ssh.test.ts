@@ -33,7 +33,7 @@ function created(name: string, ...args: string[]): { privateKey: string; publicK
 }
 
 describe.skipIf(!keygen)("SSH keys", () => {
-	test("generated here are accepted by ssh-keygen with the same public key and fingerprint", async () => {
+	test.if(opensshKnows(sshAlgorithms[0]))("generated here are accepted by ssh-keygen with the same public key and fingerprint", async () => {
 		const generated = await generateSshKey("alice@laptop");
 		const path = join(folder, "generated");
 		writeFileSync(path, generated.privateKey);
