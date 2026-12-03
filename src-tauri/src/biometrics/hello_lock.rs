@@ -4,6 +4,11 @@ use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use hkdf::Hkdf;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
+use x_wing::{
+	CIPHERTEXT_SIZE, Ciphertext, DecapsulationKeyRejectNonContrib, Decapsulator,
+	ENCAPSULATION_KEY_SIZE, ENCAPSULATION_RANDOMNESS_SIZE, EncapsulationKey, KeyExport,
+	TryDecapsulate,
+};
 use x25519_dalek::{PublicKey, StaticSecret};
 use zeroize::Zeroizing;
 
@@ -11,6 +16,7 @@ const KEY_LENGTH: usize = 32;
 const NONCE_LENGTH: usize = 24;
 const WRAP_CONTEXT: &[u8] = b"passky windows hello private key";
 const SEAL_CONTEXT: &[u8] = b"passky windows hello vault keys";
+const X_WING_SEAL_CONTEXT: &[u8] = b"passky windows hello vault keys x-wing";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LockError {
@@ -26,6 +32,14 @@ impl LockError {
 			Self::Damaged | Self::Random => "failed",
 		}
 	}
+}
+
+/// The public half of the lock. Locks made before Passky 10.1 used X25519 alone;
+/// new locks use X-Wing (X25519 + ML-KEM-768), so breaking X25519 is not enough
+/// to open them. Old locks are still opened and replaced on the next unlock.
+enum Recipient {
+	Legacy(PublicKey),
+	XWing(Box<EncapsulationKey>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,14 +116,16 @@ impl HelloLock {
 	}
 
 	pub fn create(challenge: [u8; KEY_LENGTH], signature: &[u8]) -> Result<Self, LockError> {
-		let secret = StaticSecret::from(random::<KEY_LENGTH>()?);
-		let public = PublicKey::from(&secret);
+		let seed = Zeroizing::new(random::<KEY_LENGTH>()?);
+		let public = DecapsulationKeyRejectNonContrib::from(*seed)
+			.encapsulation_key()
+			.to_bytes();
 		let wrap = derive(signature, &challenge, WRAP_CONTEXT);
-		let private = encrypt(&wrap, secret.as_bytes(), public.as_bytes())?;
+		let private = encrypt(&wrap, seed.as_slice(), &public)?;
 
 		Ok(Self {
 			challenge: STANDARD.encode(challenge),
-			public_key: STANDARD.encode(public.as_bytes()),
+			public_key: STANDARD.encode(public),
 			private_key: STANDARD.encode(private),
 		})
 	}
@@ -118,54 +134,131 @@ impl HelloLock {
 		decode(&self.challenge)
 	}
 
-	pub fn seal(&self, plaintext: &str) -> Result<String, LockError> {
-		let recipient = PublicKey::from(decode::<KEY_LENGTH>(&self.public_key)?);
-		let ephemeral = StaticSecret::from(random::<KEY_LENGTH>()?);
-		let sender = PublicKey::from(&ephemeral);
-		let shared = ephemeral.diffie_hellman(&recipient);
-		if !shared.was_contributory() {
-			return Err(LockError::Damaged);
-		}
+	/// Whether this lock still uses X25519 alone and should be replaced.
+	pub fn is_legacy(&self) -> bool {
+		matches!(self.recipient(), Ok(Recipient::Legacy(_)))
+	}
 
-		let key = derive(
-			shared.as_bytes(),
-			&[sender.as_bytes().as_slice(), recipient.as_bytes()].concat(),
-			SEAL_CONTEXT,
-		);
-		let ciphertext = encrypt(&key, plaintext.as_bytes(), sender.as_bytes())?;
-		Ok(STANDARD.encode([sender.as_bytes().as_slice(), &ciphertext].concat()))
+	fn recipient(&self) -> Result<Recipient, LockError> {
+		let public = decode_vec(&self.public_key)?;
+		match public.len() {
+			KEY_LENGTH => Ok(Recipient::Legacy(PublicKey::from(
+				<[u8; KEY_LENGTH]>::try_from(public.as_slice()).map_err(|_| LockError::Damaged)?,
+			))),
+			ENCAPSULATION_KEY_SIZE => EncapsulationKey::try_from(public.as_slice())
+				.map(|key| Recipient::XWing(Box::new(key)))
+				.map_err(|_| LockError::Damaged),
+			_ => Err(LockError::Damaged),
+		}
+	}
+
+	pub fn seal(&self, plaintext: &str) -> Result<String, LockError> {
+		match self.recipient()? {
+			Recipient::Legacy(recipient) => seal_legacy(&recipient, plaintext),
+			Recipient::XWing(recipient) => seal_x_wing(&recipient, plaintext),
+		}
 	}
 
 	pub fn open(&self, signature: &[u8], sealed: &str) -> Result<String, LockError> {
 		let challenge = self.challenge()?;
-		let recipient = decode::<KEY_LENGTH>(&self.public_key)?;
+		let public = decode_vec(&self.public_key)?;
+		let recipient = self.recipient()?;
 		let wrap = derive(signature, &challenge, WRAP_CONTEXT);
 		let private =
-			decrypt(&wrap, &decode_vec(&self.private_key)?, &recipient).ok_or(LockError::Invalidated)?;
-		let secret = StaticSecret::from(
+			decrypt(&wrap, &decode_vec(&self.private_key)?, &public).ok_or(LockError::Invalidated)?;
+		let secret = Zeroizing::new(
 			<[u8; KEY_LENGTH]>::try_from(private.as_slice()).map_err(|_| LockError::Damaged)?,
 		);
 
 		let sealed = decode_vec(sealed)?;
-		if sealed.len() < KEY_LENGTH {
-			return Err(LockError::Damaged);
-		}
-		let (sender, ciphertext) = sealed.split_at(KEY_LENGTH);
-		let shared = secret.diffie_hellman(&PublicKey::from(
-			<[u8; KEY_LENGTH]>::try_from(sender).map_err(|_| LockError::Damaged)?,
-		));
-		if !shared.was_contributory() {
-			return Err(LockError::Damaged);
-		}
-
-		let key = derive(
-			shared.as_bytes(),
-			&[sender, recipient.as_slice()].concat(),
-			SEAL_CONTEXT,
-		);
-		let plaintext = decrypt(&key, ciphertext, sender).ok_or(LockError::Damaged)?;
+		let plaintext = match recipient {
+			Recipient::Legacy(recipient) => open_legacy(&secret, &recipient, &sealed)?,
+			Recipient::XWing(recipient) => open_x_wing(&secret, &recipient, &sealed)?,
+		};
 		String::from_utf8(plaintext.to_vec()).map_err(|_| LockError::Damaged)
 	}
+}
+
+fn seal_x_wing(recipient: &EncapsulationKey, plaintext: &str) -> Result<String, LockError> {
+	let randomness = Zeroizing::new(random::<ENCAPSULATION_RANDOMNESS_SIZE>()?);
+	let (ciphertext, shared) = recipient.encapsulate_deterministic(&(*randomness).into());
+	let shared = Zeroizing::new(<[u8; KEY_LENGTH]>::from(shared));
+
+	let key = derive(
+		shared.as_slice(),
+		&[ciphertext.as_slice(), &recipient.to_bytes()].concat(),
+		X_WING_SEAL_CONTEXT,
+	);
+	let sealed = encrypt(&key, plaintext.as_bytes(), &ciphertext)?;
+	Ok(STANDARD.encode([ciphertext.as_slice(), &sealed].concat()))
+}
+
+fn open_x_wing(
+	seed: &[u8; KEY_LENGTH],
+	recipient: &EncapsulationKey,
+	sealed: &[u8],
+) -> Result<Zeroizing<Vec<u8>>, LockError> {
+	let secret = DecapsulationKeyRejectNonContrib::from(*seed);
+	if secret.encapsulation_key() != recipient {
+		return Err(LockError::Damaged);
+	}
+	if sealed.len() < CIPHERTEXT_SIZE {
+		return Err(LockError::Damaged);
+	}
+	let (ciphertext, rest) = sealed.split_at(CIPHERTEXT_SIZE);
+	let encapsulated = Ciphertext::try_from(ciphertext).map_err(|_| LockError::Damaged)?;
+	let shared = secret
+		.try_decapsulate(&encapsulated)
+		.map_err(|_| LockError::Damaged)?;
+	let shared = Zeroizing::new(<[u8; KEY_LENGTH]>::from(shared));
+
+	let key = derive(
+		shared.as_slice(),
+		&[ciphertext, &recipient.to_bytes()].concat(),
+		X_WING_SEAL_CONTEXT,
+	);
+	decrypt(&key, rest, ciphertext).ok_or(LockError::Damaged)
+}
+
+fn seal_legacy(recipient: &PublicKey, plaintext: &str) -> Result<String, LockError> {
+	let ephemeral = StaticSecret::from(random::<KEY_LENGTH>()?);
+	let sender = PublicKey::from(&ephemeral);
+	let shared = ephemeral.diffie_hellman(recipient);
+	if !shared.was_contributory() {
+		return Err(LockError::Damaged);
+	}
+
+	let key = derive(
+		shared.as_bytes(),
+		&[sender.as_bytes().as_slice(), recipient.as_bytes()].concat(),
+		SEAL_CONTEXT,
+	);
+	let ciphertext = encrypt(&key, plaintext.as_bytes(), sender.as_bytes())?;
+	Ok(STANDARD.encode([sender.as_bytes().as_slice(), &ciphertext].concat()))
+}
+
+fn open_legacy(
+	secret: &[u8; KEY_LENGTH],
+	recipient: &PublicKey,
+	sealed: &[u8],
+) -> Result<Zeroizing<Vec<u8>>, LockError> {
+	if sealed.len() < KEY_LENGTH {
+		return Err(LockError::Damaged);
+	}
+	let (sender, ciphertext) = sealed.split_at(KEY_LENGTH);
+	let shared = StaticSecret::from(*secret).diffie_hellman(&PublicKey::from(
+		<[u8; KEY_LENGTH]>::try_from(sender).map_err(|_| LockError::Damaged)?,
+	));
+	if !shared.was_contributory() {
+		return Err(LockError::Damaged);
+	}
+
+	let key = derive(
+		shared.as_bytes(),
+		&[sender, recipient.as_bytes().as_slice()].concat(),
+		SEAL_CONTEXT,
+	);
+	decrypt(&key, ciphertext, sender).ok_or(LockError::Damaged)
 }
 
 #[cfg(test)]
@@ -176,6 +269,57 @@ mod tests {
 
 	fn lock() -> HelloLock {
 		HelloLock::create(HelloLock::new_challenge().unwrap(), SIGNATURE).unwrap()
+	}
+
+	/// A lock as Passky made it before X-Wing: an X25519 key wrapped the same way.
+	fn legacy_lock(challenge: [u8; KEY_LENGTH]) -> HelloLock {
+		let secret = StaticSecret::from([3; KEY_LENGTH]);
+		let public = PublicKey::from(&secret);
+		let wrap = derive(SIGNATURE, &challenge, WRAP_CONTEXT);
+		HelloLock {
+			challenge: STANDARD.encode(challenge),
+			public_key: STANDARD.encode(public.as_bytes()),
+			private_key: STANDARD.encode(encrypt(&wrap, secret.as_bytes(), public.as_bytes()).unwrap()),
+		}
+	}
+
+	#[test]
+	fn new_locks_use_x_wing() {
+		let lock = lock();
+		let sealed = STANDARD.decode(lock.seal("4d7f2a9c1e8b").unwrap()).unwrap();
+
+		assert!(!lock.is_legacy());
+		assert_eq!(
+			decode_vec(&lock.public_key).unwrap().len(),
+			ENCAPSULATION_KEY_SIZE
+		);
+		assert_eq!(sealed.len(), CIPHERTEXT_SIZE + NONCE_LENGTH + 12 + 16);
+	}
+
+	#[test]
+	fn legacy_locks_still_open_and_can_be_replaced_with_the_same_signature() {
+		let challenge = [9; KEY_LENGTH];
+		let legacy = legacy_lock(challenge);
+		let sealed = legacy.seal("4d7f2a9c1e8b").unwrap();
+
+		assert!(legacy.is_legacy());
+		assert_eq!(
+			STANDARD.decode(&sealed).unwrap().len(),
+			KEY_LENGTH + NONCE_LENGTH + 12 + 16
+		);
+		assert_eq!(legacy.open(SIGNATURE, &sealed).unwrap(), "4d7f2a9c1e8b");
+		assert_eq!(
+			legacy.open(b"another signature", &sealed),
+			Err(LockError::Invalidated)
+		);
+
+		let upgraded = HelloLock::create(legacy.challenge().unwrap(), SIGNATURE).unwrap();
+		let resealed = upgraded.seal("4d7f2a9c1e8b").unwrap();
+		assert!(!upgraded.is_legacy());
+		assert_eq!(upgraded.challenge().unwrap(), challenge);
+		assert_eq!(upgraded.open(SIGNATURE, &resealed).unwrap(), "4d7f2a9c1e8b");
+		assert!(upgraded.open(SIGNATURE, &sealed).is_err());
+		assert!(legacy.open(SIGNATURE, &resealed).is_err());
 	}
 
 	#[test]

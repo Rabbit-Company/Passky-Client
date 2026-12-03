@@ -1,9 +1,13 @@
 #[cfg(desktop)]
 mod agent;
+#[cfg(desktop)]
+mod composite;
 #[cfg(all(desktop, unix))]
 mod config;
 #[cfg(desktop)]
 mod keys;
+#[cfg(desktop)]
+mod openssh;
 #[cfg(all(desktop, windows))]
 mod pageant;
 #[cfg(any(all(desktop, windows), test))]

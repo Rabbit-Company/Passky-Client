@@ -36,7 +36,14 @@ const touchIdTexts: Partial<Record<MessageKey, MessageKey>> = {
 	fingerprintDisabled: "touchIdDisabled",
 };
 
+/** On Linux the unlock keys live only in memory, so Passky asks for the master password once after every start. */
+const linuxTexts: Partial<Record<MessageKey, MessageKey>> = {
+	fingerprintUnlockText: "linuxUnlockText",
+	fingerprintExpired: "linuxExpired",
+};
+
 const methodTexts: Partial<Record<BiometricMethod, Partial<Record<MessageKey, MessageKey>>>> = {
+	fingerprint: linuxTexts,
 	"windows-hello": helloTexts,
 	"touch-id": touchIdTexts,
 };

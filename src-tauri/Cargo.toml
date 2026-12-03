@@ -1,6 +1,6 @@
 [package]
 name = "passky"
-version = "10.0.2"
+version = "10.0.0"
 description = "Passky password manager"
 authors = ["Rabbit Company <info@rabbit-company.com>"]
 license = "EUPL-1.2"
@@ -32,6 +32,7 @@ serde_json = "1.0"
 sha2 = "0.10"
 base64 = "0.22"
 tokio = { version = "1.54.1", features = ["time", "sync", "macros"] }
+zeroize = "1"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
@@ -42,12 +43,17 @@ ssh-key = { version = "0.6", default-features = false, features = [
   "p256",
   "p384",
   "p521",
-  "rsa",
   "encryption",
   "getrandom",
 ] }
 ssh-encoding = { version = "0.2", features = ["alloc"] }
-rsa = { version = "0.9", features = ["sha2"] }
+rsa = { version = "0.10", features = ["pkcs1v15"] }
+signature = "2"
+ssh-cipher = "0.2"
+ml-dsa = { version = "0.1.2", default-features = false, features = ["zeroize"] }
+ed25519-dalek = { version = "2", features = ["zeroize"] }
+getrandom = "0.3"
+zeroize = "1"
 tauri-plugin-updater = { version = "2", optional = true }
 
 [target.'cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))'.dependencies]
@@ -96,6 +102,7 @@ chacha20poly1305 = "0.10"
 getrandom = "0.3"
 hkdf = "0.12"
 x25519-dalek = { version = "2", features = ["static_secrets", "zeroize"] }
+x-wing = { version = "0.1.1", features = ["hazmat", "zeroize"] }
 zeroize = "1"
 
 [profile.dev.package."*"]
@@ -114,4 +121,5 @@ chacha20poly1305 = "0.10"
 getrandom = "0.3"
 hkdf = "0.12"
 x25519-dalek = { version = "2", features = ["static_secrets", "zeroize"] }
+x-wing = { version = "0.1.1", features = ["hazmat", "zeroize"] }
 zeroize = "1"

@@ -13,8 +13,17 @@ import {
 	type KeySummary,
 } from "../../core/items.ts";
 import { formatFingerprint } from "../../core/pgp.ts";
-import { PgpGenerateError, generatePgpKey, type GeneratedPgpKey, type PgpVersion } from "../../core/pgp-generate.ts";
-import { canGenerateSshKey, generateSshKey } from "../../core/ssh.ts";
+import { KeyCheckError } from "../../core/key-material.ts";
+import {
+	PgpGenerateError,
+	generatePgpKey,
+	pgpAlgorithms,
+	pgpVersions,
+	type GeneratedPgpKey,
+	type PgpAlgorithm,
+	type PgpVersion,
+} from "../../core/pgp-generate.ts";
+import { canGenerateSshKey, generateSshKey, sshAlgorithms, type SshAlgorithm } from "../../core/ssh.ts";
 import { button, setBusy } from "../components/button.ts";
 import { confirmDialog, openDialog } from "../components/dialog.ts";
 import { metaLine } from "../components/meta.ts";
@@ -329,6 +338,82 @@ const problemMessages: Record<KeyProblem, () => string> = {
 	"too-large": () => t("keyTooLarge"),
 };
 
+const keyTypeNames: Record<SshAlgorithm | PgpAlgorithm, string> = {
+	"mldsa87-ed448": "ML-DSA-87 + Ed448",
+	"mldsa65-ed25519": "ML-DSA-65 + Ed25519",
+	"mldsa44-ed25519": "ML-DSA-44 + Ed25519",
+	ed448: "Ed448",
+	"ecdsa-p521": "ECDSA P-521",
+	"ecdsa-p384": "ECDSA P-384",
+	"rsa-4096": "RSA 4096",
+	"rsa-3072": "RSA 3072",
+};
+
+function keyTypeLabel(algorithm: SshAlgorithm | PgpAlgorithm): string {
+	const name = keyTypeNames[algorithm];
+	return algorithm.startsWith("mldsa") ? t("keyTypePostQuantum", { name }) : name;
+}
+
+function sshHint(algorithm: SshAlgorithm): string {
+	if (algorithm === "mldsa44-ed25519") return t("sshHintPostQuantum");
+	return algorithm.startsWith("ecdsa") ? t("sshHintEcdsa") : t("sshHintRsa");
+}
+
+function pgpHint(algorithm: PgpAlgorithm): string {
+	if (algorithm.startsWith("mldsa")) return t("pgpHintPostQuantum");
+	return algorithm === "ed448" ? t("pgpHintEd448") : t("pgpHintClassic");
+}
+
+const hintClass = "text-sm text-gray-500 dark:text-gray-400";
+const panelClass = "space-y-4 rounded-xl bg-gray-50 p-4 ring-1 ring-gray-900/10 dark:bg-white/5 dark:ring-white/10";
+
+/** Key type picker with a line about compatibility under it. Key types are listed from the most secure to the least. */
+function keyTypeField<T extends SshAlgorithm | PgpAlgorithm>(
+	name: string,
+	algorithms: readonly T[],
+	hint: (algorithm: T) => string,
+	onChange: (algorithm: T) => void,
+): HTMLElement {
+	const description = h("p", { class: hintClass }, hint(algorithms[0]!));
+	const field = selectField<T>({
+		label: t("keyType"),
+		name,
+		value: algorithms[0]!,
+		choices: algorithms.map((algorithm) => ({ value: algorithm, label: keyTypeLabel(algorithm) })),
+		onChange: (chosen) => {
+			description.textContent = hint(chosen);
+			onChange(chosen);
+		},
+	});
+	return h("div", { class: "space-y-2" }, field, description);
+}
+
+function sshGenerator(comment: () => string, onGenerated: (key: { privateKey: string; publicKey: string }) => void): HTMLElement {
+	let algorithm: SshAlgorithm = sshAlgorithms[0];
+	const generate = button({
+		label: t("generate"),
+		icon: "sparkles",
+		onClick: async () => {
+			setBusy(generate, true);
+			try {
+				onGenerated(await generateSshKey(comment(), algorithm));
+			} catch (caught) {
+				toast(caught instanceof KeyCheckError ? t("keyCheckFailed") : t("sshKeyGenerateFailed"), "error");
+			}
+			setBusy(generate, false);
+		},
+	});
+
+	const root = h(
+		"div",
+		{ class: panelClass },
+		keyTypeField("ssh-key-type", sshAlgorithms, sshHint, (chosen) => (algorithm = chosen)),
+		h("div", { class: "flex justify-end" }, generate),
+	);
+	root.hidden = true;
+	return root;
+}
+
 function pgpGenerator(onGenerated: (key: GeneratedPgpKey, passphrase: string) => void): HTMLElement {
 	const fullName = textField({
 		label: t("pgpName"),
@@ -357,19 +442,28 @@ function pgpGenerator(onGenerated: (key: GeneratedPgpKey, passphrase: string) =>
 		showOptional: true,
 		maxLength: 100,
 	});
-	let version: PgpVersion = 4;
+	let algorithm: PgpAlgorithm = pgpAlgorithms[0];
+	let chosenVersion: PgpVersion = 4;
 	let years = 0;
+	const version = () => (pgpVersions(algorithm).includes(chosenVersion) ? chosenVersion : pgpVersions(algorithm)[0]!);
 
 	const format = selectField<PgpVersion>({
 		label: t("pgpFormat"),
 		name: "pgp-format",
-		value: version,
+		value: chosenVersion,
 		choices: [
 			{ value: 4, label: t("pgpFormatV4") },
 			{ value: 6, label: t("pgpFormatV6") },
 		],
-		onChange: (chosen) => (version = chosen),
+		onChange: (chosen) => (chosenVersion = chosen),
 	});
+	const formatGroup = h("div", { class: "space-y-2" }, format, h("p", { class: hintClass }, t("pgpFormatHint")));
+	const showFormat = () => (formatGroup.hidden = pgpVersions(algorithm).length < 2);
+	const keyType = keyTypeField("pgp-key-type", pgpAlgorithms, pgpHint, (chosen) => {
+		algorithm = chosen;
+		showFormat();
+	});
+	showFormat();
 	const expiry = selectField<number>({
 		label: t("pgpExpires"),
 		name: "pgp-expires",
@@ -393,7 +487,8 @@ function pgpGenerator(onGenerated: (key: GeneratedPgpKey, passphrase: string) =>
 					await generatePgpKey({
 						name: fullName.value(),
 						email: email.value(),
-						version,
+						algorithm,
+						version: version(),
 						expiresInYears: years,
 						passphrase: secret.value(),
 					}),
@@ -404,6 +499,7 @@ function pgpGenerator(onGenerated: (key: GeneratedPgpKey, passphrase: string) =>
 				if (reason === "missing-user-id") fullName.setError(t("pgpNeedsUserId"));
 				else if (reason === "invalid-email") email.setError(t("pgpInvalidEmail"));
 				else if (reason === "invalid-user-id") fullName.setError(t("pgpInvalidName"));
+				else if (reason === "key-check-failed") toast(t("keyCheckFailed"), "error");
 				else toast(t("pgpGenerateFailed"), "error");
 			}
 			setBusy(generate, false);
@@ -412,12 +508,11 @@ function pgpGenerator(onGenerated: (key: GeneratedPgpKey, passphrase: string) =>
 
 	const root = h(
 		"div",
-		{
-			class: "space-y-4 rounded-xl bg-gray-50 p-4 ring-1 ring-gray-900/10 dark:bg-white/5 dark:ring-white/10",
-		},
+		{ class: panelClass },
 		fullName.root,
 		email.root,
-		h("div", { class: "space-y-2" }, format, h("p", { class: "text-sm text-gray-500 dark:text-gray-400" }, t("pgpFormatHint"))),
+		keyType,
+		formatGroup,
 		expiry,
 		secret.root,
 		h("div", { class: "flex justify-end" }, generate),
@@ -503,25 +598,30 @@ export function editKeyItem(
 		field.root.append(input!);
 	}
 
-	const generator =
+	const sshPanel =
 		kind === "ssh-key" && !entry && canGenerateSshKey()
-			? button({
-					label: t("generateSshKey"),
-					icon: "sparkles",
-					variant: "secondary",
-					full: true,
-					onClick: async () => {
-						try {
-							const generated = await generateSshKey(name.value().trim());
-							publicKey.input.value = generated.publicKey;
-							privateKey.input.value = generated.privateKey;
-							toast(t("sshKeyGenerated"));
-						} catch {
-							toast(t("sshKeyGenerateFailed"), "error");
-						}
+			? sshGenerator(
+					() => name.value().trim(),
+					(generated) => {
+						publicKey.input.value = generated.publicKey;
+						privateKey.input.value = generated.privateKey;
+						sshPanel!.hidden = true;
+						toast(t("sshKeyGenerated"));
 					},
-				})
+				)
 			: null;
+	const generator = sshPanel
+		? button({
+				label: t("generateSshKey"),
+				icon: "sparkles",
+				variant: "secondary",
+				full: true,
+				onClick: () => {
+					sshPanel.hidden = !sshPanel.hidden;
+					if (!sshPanel.hidden) sshPanel.querySelector<HTMLSelectElement>("select[name=ssh-key-type]")?.focus();
+				},
+			})
+		: null;
 
 	const pgpPanel =
 		kind === "pgp-key" && !entry && canGenerateSshKey()
@@ -603,7 +703,7 @@ export function editKeyItem(
 		},
 		name.root,
 		generator ?? pgpToggle,
-		pgpPanel,
+		sshPanel ?? pgpPanel,
 		privateKey.root,
 		publicKey.root,
 		passphrase.root,

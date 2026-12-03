@@ -76,6 +76,89 @@ pub(crate) trait Secrets {
 	async fn remove(&self) -> Result<(), String>;
 }
 
+/**
+ * Keeps the vault keys in this process only and stores everything else in `inner`. Used where the operating system can
+ * not tie a secret to a fingerprint (Linux), so the keys never rest where other programs of the same user can read
+ * them. After Passky starts, the master password is needed once before the fingerprint works again.
+ */
+#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
+#[derive(Default)]
+pub struct KeysInMemory<S> {
+	inner: S,
+	keys: std::sync::Mutex<Option<zeroize::Zeroizing<String>>>,
+}
+
+#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
+impl<S: Secrets> KeysInMemory<S> {
+	fn set_keys(&self, keys: Option<String>) {
+		*self
+			.keys
+			.lock()
+			.unwrap_or_else(|poisoned| poisoned.into_inner()) = keys.map(zeroize::Zeroizing::new);
+	}
+
+	fn keys(&self) -> Option<String> {
+		self
+			.keys
+			.lock()
+			.unwrap_or_else(|poisoned| poisoned.into_inner())
+			.as_ref()
+			.map(|keys| keys.to_string())
+	}
+
+	async fn write_inner(&self, stored: &Stored) -> Result<(), String> {
+		let data = serde_json::to_vec(stored).map_err(|error| error.to_string())?;
+		self.inner.write(data).await
+	}
+}
+
+impl<S: Secrets> Secrets for KeysInMemory<S> {
+	async fn read(&self) -> Result<Option<Vec<u8>>, String> {
+		let Some(bytes) = self.inner.read().await? else {
+			self.set_keys(None);
+			return Ok(None);
+		};
+		let Ok(mut stored) = serde_json::from_slice::<Stored>(&bytes) else {
+			return Ok(Some(bytes));
+		};
+
+		// Earlier versions kept the keys in the keyring. Take them out of it.
+		if let Some(keys) = stored.keys.take() {
+			self.write_inner(&stored).await?;
+			if self.keys().is_none() {
+				self.set_keys(Some(keys));
+			}
+		}
+
+		stored.keys = self.keys();
+		serde_json::to_vec(&stored)
+			.map(Some)
+			.map_err(|error| error.to_string())
+	}
+
+	async fn write(&self, data: Vec<u8>) -> Result<(), String> {
+		let mut stored = serde_json::from_slice::<Stored>(&data).map_err(|error| error.to_string())?;
+		let keys = stored.keys.take();
+
+		let unchanged = match self.inner.read().await? {
+			Some(bytes) => {
+				serde_json::from_slice::<Stored>(&bytes).is_ok_and(|current| current == stored)
+			}
+			None => false,
+		};
+		if !unchanged {
+			self.write_inner(&stored).await?;
+		}
+		self.set_keys(keys);
+		Ok(())
+	}
+
+	async fn remove(&self) -> Result<(), String> {
+		self.set_keys(None);
+		self.inner.remove().await
+	}
+}
+
 pub struct Vault<S> {
 	secrets: S,
 	busy: Mutex<()>,
@@ -304,6 +387,64 @@ pub mod tests {
 			.unwrap();
 
 		assert_eq!(*vault.secrets.writes.lock().unwrap(), 1);
+	}
+
+	fn keyring_without_keys(vault: &Vault<KeysInMemory<MemorySecrets>>) -> Stored {
+		let bytes = vault.secrets.inner.data.lock().unwrap().clone().unwrap();
+		serde_json::from_slice(&bytes).unwrap()
+	}
+
+	#[tokio::test]
+	async fn keys_in_memory_never_reach_the_keyring() {
+		let vault = Vault::new(KeysInMemory::<MemorySecrets>::default());
+		vault
+			.enable("locked".into(), "keys".into(), 0)
+			.await
+			.unwrap();
+		assert_eq!(vault.keys(1).await, Ok("keys".into()));
+		assert_eq!(keyring_without_keys(&vault).keys, None);
+
+		vault
+			.update("newer".into(), Some("changed".into()), 2)
+			.await
+			.unwrap();
+		assert_eq!(vault.keys(3).await, Ok("changed".into()));
+		assert_eq!(keyring_without_keys(&vault).locked, "newer");
+		assert_eq!(keyring_without_keys(&vault).keys, None);
+	}
+
+	#[tokio::test]
+	async fn keys_in_memory_are_gone_after_a_restart_until_the_master_password() {
+		let vault = Vault::new(KeysInMemory::<MemorySecrets>::default());
+		vault
+			.enable("locked".into(), "keys".into(), 0)
+			.await
+			.unwrap();
+		let keyring = vault.secrets.inner.data.lock().unwrap().clone();
+
+		let restarted = Vault::new(KeysInMemory::<MemorySecrets>::default());
+		*restarted.secrets.inner.data.lock().unwrap() = keyring;
+		let stored = restarted.stored().await.unwrap().unwrap();
+		assert_eq!(stored.locked, "locked");
+		assert!(!stored.unlockable(1));
+		assert_eq!(restarted.keys(1).await, Err(VaultError::Expired));
+
+		restarted.renew("keys".into(), 2).await.unwrap();
+		assert_eq!(restarted.keys(3).await, Ok("keys".into()));
+		assert_eq!(keyring_without_keys(&restarted).keys, None);
+	}
+
+	#[tokio::test]
+	async fn keys_left_in_the_keyring_by_older_versions_are_moved_out() {
+		let vault = Vault::new(KeysInMemory::<MemorySecrets>::default());
+		*vault.secrets.inner.data.lock().unwrap() =
+			Some(serde_json::to_vec(&Stored::new("locked".into(), "old keys".into(), 0)).unwrap());
+
+		assert_eq!(vault.keys(1).await, Ok("old keys".into()));
+		assert_eq!(keyring_without_keys(&vault).keys, None);
+
+		vault.disable().await.unwrap();
+		assert_eq!(vault.keys(2).await, Err(VaultError::NotEnabled));
 	}
 
 	#[tokio::test]

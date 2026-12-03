@@ -1,6 +1,7 @@
 import type { Account } from "../core/account.ts";
 import type { SecretClipboard } from "../core/clipboard.ts";
 import type { KdfPins } from "../core/kdf-pins.ts";
+import type { VaultAnchors } from "../core/vault-anchors.ts";
 import type { Settings } from "../core/settings.ts";
 import type { Platform } from "../platform/platform.ts";
 
@@ -11,6 +12,7 @@ export type Screen = { name: "sign-in" } | { name: "register" } | { name: "locke
 export interface Context {
 	platform: Platform;
 	pins: KdfPins;
+	anchors: VaultAnchors;
 	clipboard: SecretClipboard;
 	settings: Settings;
 	account: Account | null;

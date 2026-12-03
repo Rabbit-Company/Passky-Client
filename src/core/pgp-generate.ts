@@ -1,8 +1,35 @@
+import {
+	fromBigInt,
+	generateEcdh,
+	generateEcdsa,
+	generateEd25519,
+	generateEd448,
+	generateMlDsa,
+	generateMlKem,
+	generateRsa,
+	generateX25519,
+	generateX448,
+	KeyCheckError,
+	modInverse,
+	type NistCurve,
+	type RsaBits,
+} from "./key-material.ts";
+
 export type PgpVersion = 4 | 6;
+
+/** The key types Passky can generate, from the most secure to the least. */
+export const pgpAlgorithms = ["mldsa87-ed448", "mldsa65-ed25519", "ed448", "ecdsa-p521", "ecdsa-p384", "rsa-4096", "rsa-3072"] as const;
+export type PgpAlgorithm = (typeof pgpAlgorithms)[number];
+
+/** The post-quantum composites of RFC 9980 exist only as v6 keys. */
+export function pgpVersions(algorithm: PgpAlgorithm): readonly PgpVersion[] {
+	return algorithm.startsWith("mldsa") ? [6] : [4, 6];
+}
 
 export interface PgpKeyOptions {
 	name: string;
 	email: string;
+	algorithm?: PgpAlgorithm;
 	version: PgpVersion;
 	expiresInYears: number;
 	passphrase: string;
@@ -20,15 +47,21 @@ export class PgpGenerateError extends Error {}
 
 const encoder = new TextEncoder();
 
-const ED25519_LEGACY_OID = Uint8Array.of(0x2b, 0x06, 0x01, 0x04, 0x01, 0xda, 0x47, 0x0f, 0x01);
-const CURVE25519_LEGACY_OID = Uint8Array.of(0x2b, 0x06, 0x01, 0x04, 0x01, 0x97, 0x55, 0x01, 0x05, 0x01);
-
 const algorithm = {
+	rsa: 1,
 	ecdh: 18,
-	eddsaLegacy: 22,
-	x25519: 25,
-	ed25519: 27,
+	ecdsa: 19,
+	x448: 26,
+	ed448: 28,
+	mldsa65Ed25519: 30,
+	mldsa87Ed448: 31,
+	mlkem768X25519: 35,
+	mlkem1024X448: 36,
 } as const;
+const curveOid: Record<NistCurve, Uint8Array> = {
+	"P-384": Uint8Array.of(0x2b, 0x81, 0x04, 0x00, 0x22),
+	"P-521": Uint8Array.of(0x2b, 0x81, 0x04, 0x00, 0x23),
+};
 const tag = {
 	signature: 2,
 	secretKey: 5,
@@ -57,10 +90,15 @@ const subpacketType = {
 } as const;
 
 const SHA256 = 8;
+const SHA384 = 9;
+const SHA512 = 10;
 const AES256 = 9;
 const S2K_ITERATED = 3;
 const S2K_COUNT = 0xf0;
 const CFB_WITH_SHA1 = 254;
+/** Every signature uses SHA-512, with the 32 byte salt RFC 9580 sets for it in v6 signatures. */
+const SIGNATURE_HASH = SHA512;
+const V6_SALT_LENGTH = 32;
 
 function concat(...parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
 	const result = new Uint8Array(parts.reduce((total, part) => total + part.length, 0));
@@ -86,7 +124,7 @@ function random(length: number): Uint8Array<ArrayBuffer> {
 	return crypto.getRandomValues(new Uint8Array(length));
 }
 
-async function sha(algorithm: "SHA-1" | "SHA-256", ...parts: Uint8Array[]): Promise<Uint8Array<ArrayBuffer>> {
+async function sha(algorithm: "SHA-1" | "SHA-256" | "SHA-512", ...parts: Uint8Array[]): Promise<Uint8Array<ArrayBuffer>> {
 	return new Uint8Array(await crypto.subtle.digest(algorithm, concat(...parts)));
 }
 
@@ -112,71 +150,141 @@ function subpacket(type: number, data: Uint8Array): Uint8Array {
 	return concat(encodedLength(data.length + 1), Uint8Array.of(type), data);
 }
 
-async function rawKeys(name: "Ed25519" | "X25519"): Promise<{ publicKey: Uint8Array; secret: Uint8Array; pair: CryptoKeyPair }> {
-	let pair: CryptoKeyPair;
-	try {
-		pair = (await crypto.subtle.generateKey({ name }, true, name === "Ed25519" ? ["sign", "verify"] : ["deriveBits"])) as CryptoKeyPair;
-	} catch {
-		throw new PgpGenerateError("unsupported");
-	}
-	const publicKey = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
-	const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
-	const secret = pkcs8.slice(pkcs8.length - 32);
-	pkcs8.fill(0);
-	return { publicKey, secret, pair };
+/** One generated key: its algorithm, public key material, secret key material and, for a signing key, its signer. */
+interface Material {
+	algorithm: number;
+	publicMaterial: Uint8Array;
+	secretMaterial: Uint8Array;
+	/** Signs the data a signature covers; `digest` is its SHA-512 hash. Returns the signature material. */
+	sign?(hashed: Uint8Array, digest: Uint8Array): Promise<Uint8Array>;
+	wipe(): void;
 }
 
-function clamped(secret: Uint8Array): Uint8Array {
-	const scalar = secret.slice();
-	scalar[0]! &= 248;
-	scalar[31]! &= 127;
-	scalar[31]! |= 64;
-	return scalar;
+function wiping(...secrets: Uint8Array[]): () => void {
+	return () => secrets.forEach((secret) => secret.fill(0));
+}
+
+async function rsaMaterial(bits: RsaBits, signing: boolean): Promise<Material> {
+	const key = await generateRsa(bits);
+	const { n, e, d } = key.parts;
+	const [p, q] = key.parts.p < key.parts.q ? [key.parts.p, key.parts.q] : [key.parts.q, key.parts.p];
+	return {
+		algorithm: algorithm.rsa,
+		publicMaterial: concat(mpi(fromBigInt(n)), mpi(fromBigInt(e))),
+		secretMaterial: concat(mpi(fromBigInt(d)), mpi(fromBigInt(p)), mpi(fromBigInt(q)), mpi(fromBigInt(modInverse(p, q)))),
+		sign: signing ? async (hashed) => mpi(await key.sign(hashed)) : undefined,
+		wipe: () => undefined,
+	};
+}
+
+async function ecdsaMaterial(curve: NistCurve): Promise<Material> {
+	const key = await generateEcdsa(curve);
+	const oid = curveOid[curve];
+	const half = key.secret.length;
+	return {
+		algorithm: algorithm.ecdsa,
+		publicMaterial: concat(Uint8Array.of(oid.length), oid, mpi(key.publicKey)),
+		secretMaterial: mpi(key.secret),
+		sign: async (hashed) => {
+			const signature = await key.sign(hashed);
+			return concat(mpi(signature.subarray(0, half)), mpi(signature.subarray(half)));
+		},
+		wipe: wiping(key.secret),
+	};
+}
+
+async function ecdhMaterial(curve: NistCurve): Promise<Material> {
+	const key = await generateEcdh(curve);
+	const oid = curveOid[curve];
+	const kdf = Uint8Array.of(3, 1, curve === "P-384" ? SHA384 : SHA512, AES256);
+	return {
+		algorithm: algorithm.ecdh,
+		publicMaterial: concat(Uint8Array.of(oid.length), oid, mpi(key.publicKey), kdf),
+		secretMaterial: mpi(key.secret),
+		wipe: wiping(key.secret),
+	};
+}
+
+async function ed448Material(): Promise<Material> {
+	const key = await generateEd448();
+	return {
+		algorithm: algorithm.ed448,
+		publicMaterial: key.publicKey,
+		secretMaterial: key.secret.slice(),
+		sign: (_, digest) => key.sign(digest),
+		wipe: wiping(key.secret),
+	};
+}
+
+async function x448Material(): Promise<Material> {
+	const key = await generateX448();
+	return { algorithm: algorithm.x448, publicMaterial: key.publicKey, secretMaterial: key.secret.slice(), wipe: wiping(key.secret) };
+}
+
+/** RFC 9980 composite signatures: the EdDSA part first, then ML-DSA, both over the same digest. */
+async function compositeSigning(level: 65 | 87): Promise<Material> {
+	const classic = level === 65 ? await generateEd25519() : await generateEd448();
+	const mldsa = await generateMlDsa(level);
+	return {
+		algorithm: level === 65 ? algorithm.mldsa65Ed25519 : algorithm.mldsa87Ed448,
+		publicMaterial: concat(classic.publicKey, mldsa.publicKey),
+		secretMaterial: concat(classic.secret, mldsa.secret),
+		sign: async (_, digest) => concat(await classic.sign(digest), await mldsa.sign(digest)),
+		wipe: wiping(classic.secret, mldsa.secret),
+	};
+}
+
+/** RFC 9980 composite encryption keys: the ECDH part first, then ML-KEM. */
+async function compositeEncryption(level: 768 | 1024): Promise<Material> {
+	const classic = level === 768 ? await generateX25519() : await generateX448();
+	const mlkem = await generateMlKem(level);
+	return {
+		algorithm: level === 768 ? algorithm.mlkem768X25519 : algorithm.mlkem1024X448,
+		publicMaterial: concat(classic.publicKey, mlkem.publicKey),
+		secretMaterial: concat(classic.secret, mlkem.secret),
+		wipe: wiping(classic.secret, mlkem.secret),
+	};
+}
+
+async function materials(choice: PgpAlgorithm): Promise<{ primary: Material; subkey: Material }> {
+	switch (choice) {
+		case "mldsa87-ed448":
+			return { primary: await compositeSigning(87), subkey: await compositeEncryption(1024) };
+		case "mldsa65-ed25519":
+			return { primary: await compositeSigning(65), subkey: await compositeEncryption(768) };
+		case "ed448":
+			return { primary: await ed448Material(), subkey: await x448Material() };
+		case "ecdsa-p521":
+			return { primary: await ecdsaMaterial("P-521"), subkey: await ecdhMaterial("P-521") };
+		case "ecdsa-p384":
+			return { primary: await ecdsaMaterial("P-384"), subkey: await ecdhMaterial("P-384") };
+		case "rsa-4096":
+			return { primary: await rsaMaterial(4096, true), subkey: await rsaMaterial(4096, false) };
+		case "rsa-3072":
+			return { primary: await rsaMaterial(3072, true), subkey: await rsaMaterial(3072, false) };
+	}
 }
 
 interface KeyPacket {
 	version: PgpVersion;
+	material: Material;
 	publicBody: Uint8Array;
-	secretMaterial: Uint8Array;
 	fingerprint: Uint8Array;
 }
 
-function publicBody(version: PgpVersion, created: number, kind: "sign" | "encrypt", publicKey: Uint8Array): Uint8Array {
-	if (version === 6)
-		return concat(Uint8Array.of(6), u32(created), Uint8Array.of(kind === "sign" ? algorithm.ed25519 : algorithm.x25519), u32(publicKey.length), publicKey);
-
-	const point = mpi(concat(Uint8Array.of(0x40), publicKey));
-	if (kind === "sign")
-		return concat(Uint8Array.of(4), u32(created), Uint8Array.of(algorithm.eddsaLegacy, ED25519_LEGACY_OID.length), ED25519_LEGACY_OID, point);
-	return concat(
-		Uint8Array.of(4),
-		u32(created),
-		Uint8Array.of(algorithm.ecdh, CURVE25519_LEGACY_OID.length),
-		CURVE25519_LEGACY_OID,
-		point,
-		Uint8Array.of(3, 1, SHA256, 7),
-	);
+function publicBody(version: PgpVersion, created: number, material: Material): Uint8Array {
+	const length = version === 6 ? u32(material.publicMaterial.length) : new Uint8Array();
+	return concat(Uint8Array.of(version), u32(created), Uint8Array.of(material.algorithm), length, material.publicMaterial);
 }
 
 function hashedKey(version: PgpVersion, body: Uint8Array): Uint8Array {
 	return version === 6 ? concat(Uint8Array.of(0x9b), u32(body.length), body) : concat(Uint8Array.of(0x99), u16(body.length), body);
 }
 
-async function keyPacket(
-	version: PgpVersion,
-	created: number,
-	kind: "sign" | "encrypt",
-	keys: { publicKey: Uint8Array; secret: Uint8Array },
-): Promise<KeyPacket> {
-	const body = publicBody(version, created, kind, keys.publicKey);
+async function keyPacket(version: PgpVersion, created: number, material: Material): Promise<KeyPacket> {
+	const body = publicBody(version, created, material);
 	const fingerprint = version === 6 ? await sha("SHA-256", hashedKey(6, body)) : await sha("SHA-1", hashedKey(4, body));
-
-	let secretMaterial: Uint8Array;
-	if (version === 6) secretMaterial = keys.secret.slice();
-	else if (kind === "sign") secretMaterial = mpi(keys.secret);
-	else secretMaterial = mpi(clamped(keys.secret).reverse());
-
-	return { version, publicBody: body, secretMaterial, fingerprint };
+	return { version, material, publicBody: body, fingerprint };
 }
 
 async function deriveS2kKey(passphrase: string, salt: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
@@ -214,47 +322,39 @@ function checksum(bytes: Uint8Array): Uint8Array {
 async function secretBody(key: KeyPacket, passphrase: string): Promise<Uint8Array> {
 	if (!passphrase) {
 		return key.version === 6
-			? concat(key.publicBody, Uint8Array.of(0), key.secretMaterial)
-			: concat(key.publicBody, Uint8Array.of(0), key.secretMaterial, checksum(key.secretMaterial));
+			? concat(key.publicBody, Uint8Array.of(0), key.material.secretMaterial)
+			: concat(key.publicBody, Uint8Array.of(0), key.material.secretMaterial, checksum(key.material.secretMaterial));
 	}
 
 	const salt = random(8);
 	const s2k = concat(Uint8Array.of(S2K_ITERATED, SHA256), salt, Uint8Array.of(S2K_COUNT));
 	const iv = random(16);
 	const derived = await deriveS2kKey(passphrase, salt);
-	const encrypted = await cfbEncrypt(derived, iv, concat(key.secretMaterial, await sha("SHA-1", key.secretMaterial)));
+	const encrypted = await cfbEncrypt(derived, iv, concat(key.material.secretMaterial, await sha("SHA-1", key.material.secretMaterial)));
 	derived.fill(0);
 
 	if (key.version === 6) return concat(key.publicBody, Uint8Array.of(CFB_WITH_SHA1, 2 + s2k.length + iv.length, AES256, s2k.length), s2k, iv, encrypted);
 	return concat(key.publicBody, Uint8Array.of(CFB_WITH_SHA1, AES256), s2k, iv, encrypted);
 }
 
-interface Signer {
-	key: KeyPacket;
-	sign(digest: Uint8Array<ArrayBuffer>): Promise<Uint8Array>;
-}
-
-async function signature(signer: Signer, type: number, hashed: Uint8Array[], data: Uint8Array): Promise<Uint8Array> {
-	const version = signer.key.version;
+async function signature(signer: KeyPacket, type: number, hashed: Uint8Array[], data: Uint8Array): Promise<Uint8Array> {
+	const { version, material } = signer;
 	const hashedArea = concat(...hashed);
-	const algorithmId = version === 6 ? algorithm.ed25519 : algorithm.eddsaLegacy;
-	const hashedPart = concat(Uint8Array.of(version, type, algorithmId, SHA256), version === 6 ? u32(hashedArea.length) : u16(hashedArea.length), hashedArea);
+	const hashedPart = concat(
+		Uint8Array.of(version, type, material.algorithm, SIGNATURE_HASH),
+		version === 6 ? u32(hashedArea.length) : u16(hashedArea.length),
+		hashedArea,
+	);
 	const trailer = concat(Uint8Array.of(version, 0xff), u32(hashedPart.length));
 
-	if (version === 6) {
-		const salt = random(16);
-		const digest = await sha("SHA-256", salt, data, hashedPart, trailer);
-		const signed = await signer.sign(digest);
-		return packet(tag.signature, concat(hashedPart, u32(0), digest.subarray(0, 2), Uint8Array.of(salt.length), salt, signed));
-	}
+	const salt = version === 6 ? random(V6_SALT_LENGTH) : new Uint8Array();
+	const input = concat(salt, data, hashedPart, trailer);
+	const digest = await sha("SHA-512", input);
+	const signed = await material.sign!(input, digest);
 
-	const digest = await sha("SHA-256", data, hashedPart, trailer);
-	const signed = await signer.sign(digest);
-	const unhashed = subpacket(subpacketType.issuer, signer.key.fingerprint.subarray(12));
-	return packet(
-		tag.signature,
-		concat(hashedPart, u16(unhashed.length), unhashed, digest.subarray(0, 2), mpi(signed.subarray(0, 32)), mpi(signed.subarray(32))),
-	);
+	if (version === 6) return packet(tag.signature, concat(hashedPart, u32(0), digest.subarray(0, 2), Uint8Array.of(salt.length), salt, signed));
+	const unhashed = subpacket(subpacketType.issuer, signer.fingerprint.subarray(12));
+	return packet(tag.signature, concat(hashedPart, u16(unhashed.length), unhashed, digest.subarray(0, 2), signed));
 }
 
 function userIdOf(name: string, email: string): string {
@@ -298,21 +398,27 @@ function armor(type: "PUBLIC" | "PRIVATE", bytes: Uint8Array, withChecksum: bool
 	return [`-----BEGIN PGP ${type} KEY BLOCK-----`, "", ...lines, ...footer, `-----END PGP ${type} KEY BLOCK-----`, ""].join("\n");
 }
 
+/**
+ * Creates a primary signing key with an encryption subkey, self-signed with SHA-512. The key material is checked before
+ * it is used (see key-material.ts).
+ */
 export async function generatePgpKey(options: PgpKeyOptions): Promise<GeneratedPgpKey> {
 	const { version } = options;
+	const choice = options.algorithm ?? pgpAlgorithms[0];
+	if (!pgpVersions(choice).includes(version)) throw new PgpGenerateError("unsupported-version");
 	const userId = userIdOf(options.name, options.email);
 	const createdAt = options.created ?? new Date();
 	const created = Math.floor(createdAt.getTime() / 1000);
 	const expires = expirySeconds(new Date(created * 1000), options.expiresInYears);
 
-	const signing = await rawKeys("Ed25519");
-	const encryption = await rawKeys("X25519");
-	const primary = await keyPacket(version, created, "sign", signing);
-	const subkey = await keyPacket(version, created, "encrypt", encryption);
-	const signer: Signer = {
-		key: primary,
-		sign: async (digest) => new Uint8Array(await crypto.subtle.sign("Ed25519", signing.pair.privateKey, digest)),
-	};
+	let generated: { primary: Material; subkey: Material };
+	try {
+		generated = await materials(choice);
+	} catch (caught) {
+		throw new PgpGenerateError(caught instanceof KeyCheckError ? "key-check-failed" : "unsupported");
+	}
+	const primary = await keyPacket(version, created, generated.primary);
+	const subkey = await keyPacket(version, created, generated.subkey);
 
 	const common = [
 		subpacket(subpacketType.creation, u32(created)),
@@ -330,25 +436,21 @@ export async function generatePgpKey(options: PgpKeyOptions): Promise<GeneratedP
 	const primaryFlags = subpacket(subpacketType.keyFlags, Uint8Array.of(0x03));
 	const userIdBytes = encoder.encode(userId);
 	const primaryData = hashedKey(version, primary.publicBody);
+	const userIdData = concat(primaryData, Uint8Array.of(0xb4), u32(userIdBytes.length), userIdBytes);
 
 	const certification =
 		version === 6
-			? await signature(
-					signer,
-					signatureType.positiveCertification,
-					[...common, subpacket(subpacketType.primaryUserId, Uint8Array.of(1))],
-					concat(primaryData, Uint8Array.of(0xb4), u32(userIdBytes.length), userIdBytes),
-				)
+			? await signature(primary, signatureType.positiveCertification, [...common, subpacket(subpacketType.primaryUserId, Uint8Array.of(1))], userIdData)
 			: await signature(
-					signer,
+					primary,
 					signatureType.positiveCertification,
 					[...common, primaryFlags, ...expiry, ...preferences, subpacket(subpacketType.primaryUserId, Uint8Array.of(1))],
-					concat(primaryData, Uint8Array.of(0xb4), u32(userIdBytes.length), userIdBytes),
+					userIdData,
 				);
 	const directKey =
-		version === 6 ? await signature(signer, signatureType.directKey, [...common, primaryFlags, ...expiry, ...preferences], primaryData) : new Uint8Array();
+		version === 6 ? await signature(primary, signatureType.directKey, [...common, primaryFlags, ...expiry, ...preferences], primaryData) : new Uint8Array();
 	const binding = await signature(
-		signer,
+		primary,
 		signatureType.subkeyBinding,
 		[...common, subpacket(subpacketType.keyFlags, Uint8Array.of(0x0c)), ...expiry],
 		concat(primaryData, hashedKey(version, subkey.publicBody)),
@@ -372,7 +474,10 @@ export async function generatePgpKey(options: PgpKeyOptions): Promise<GeneratedP
 		binding,
 	);
 
-	for (const secret of [signing.secret, encryption.secret, primary.secretMaterial, subkey.secretMaterial]) secret.fill(0);
+	for (const material of [generated.primary, generated.subkey]) {
+		material.wipe();
+		material.secretMaterial.fill(0);
+	}
 
 	return {
 		publicKey: armor("PUBLIC", publicBlock, version === 4),

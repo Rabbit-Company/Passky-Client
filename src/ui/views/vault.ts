@@ -1,6 +1,6 @@
 import { emptyEntry, validateEntry, type Entry, type StoredEntry } from "@rabbit-company/passky-api";
 
-import type { Account } from "../../core/account.ts";
+import type { Account, VaultProblem } from "../../core/account.ts";
 import { generatePassword } from "../../core/generator.ts";
 import { filterEntries, olderThan, passwordHealth, type HealthCheck, searchEntries, type VaultFilter } from "../../core/search.ts";
 import { imageFrom, readQrImage } from "../../core/qr-image.ts";
@@ -368,6 +368,7 @@ export function vaultView(context: Context): HTMLElement {
 
 		replace(
 			banner,
+			vaultProblemNotice(account, refresh),
 			account.damaged.length > 0
 				? h(
 						"div",
@@ -1529,4 +1530,84 @@ function removeEntry(context: Context, entry: StoredEntry, done: () => void): vo
 			done();
 		},
 	});
+}
+
+/** What the check of the vault found, in the words shown to the person. */
+function vaultProblemLines(problem: VaultProblem): string[] {
+	const lines: string[] = [];
+	if (problem.older) lines.push(t("vaultOlder"));
+	if (problem.damaged) lines.push(t("vaultIndexDamaged"));
+	if (problem.missing > 0) lines.push(t("vaultMissing", { count: problem.missing }));
+	if (problem.unexpected > 0) lines.push(t("vaultUnexpected", { count: problem.unexpected }));
+	return lines;
+}
+
+/**
+ * Shown while the vault on the server does not match the encrypted index this device trusts. The person decides
+ * whether to keep the server's version or to save the items this device still has.
+ */
+function vaultProblemNotice(account: Account, refresh: () => void): HTMLElement | null {
+	const problem = account.vaultProblem;
+	if (!problem) return null;
+
+	const decide = (title: string, text: string, confirm: string, work: () => Promise<void>, danger: boolean) =>
+		confirmDialog({
+			title,
+			text,
+			confirm,
+			danger,
+			icon: "exclamation-triangle",
+			onConfirm: async () => {
+				try {
+					await work();
+				} catch (caught) {
+					throw new Error(describeError(caught));
+				}
+				refresh();
+				toast(t("vaultResolved"));
+			},
+		});
+
+	const actions = h(
+		"div",
+		{ class: "mt-3 flex flex-wrap gap-2" },
+		problem.restorable > 0
+			? button({
+					label: t("vaultRestore", { count: problem.restorable }),
+					size: "sm",
+					onClick: () =>
+						decide(
+							t("vaultRestoreTitle"),
+							t("vaultRestoreText", { count: problem.restorable }),
+							t("vaultRestore", { count: problem.restorable }),
+							() => account.restoreFromDevice(),
+							false,
+						),
+				})
+			: null,
+		button({
+			label: t("vaultKeepServer"),
+			size: "sm",
+			variant: problem.restorable > 0 ? "secondary" : "primary",
+			onClick: () => decide(t("vaultKeepServerTitle"), t("vaultKeepServerText"), t("vaultKeepServer"), () => account.keepServerVault(), problem.restorable > 0),
+		}),
+	);
+	const notice = h(
+		"div",
+		{
+			class: "m-4 flex gap-3 rounded-lg bg-red-50 p-3 text-sm text-red-800 dark:bg-red-500/10 dark:text-red-300",
+			attrs: { role: "alert" },
+		},
+		icon("exclamation-triangle", "size-5 shrink-0"),
+		h(
+			"div",
+			{ class: "min-w-0 flex-1" },
+			h("p", { class: "font-semibold" }, t("vaultProblemTitle")),
+			...vaultProblemLines(problem).map((line) => h("p", { class: "mt-1" }, line)),
+			h("p", { class: "mt-1" }, t("vaultProblemWait")),
+			actions,
+		),
+	);
+	notice.dataset.vaultProblem = "";
+	return notice;
 }

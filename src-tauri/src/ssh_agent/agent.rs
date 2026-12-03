@@ -161,7 +161,6 @@ impl Agent {
 				};
 				keys::sign(signer, &data, flags)
 					.ok()
-					.and_then(|signature| keys::encode(&signature))
 					.map(|blob| protocol::signature(&blob))
 					.unwrap_or_else(protocol::failure)
 			}

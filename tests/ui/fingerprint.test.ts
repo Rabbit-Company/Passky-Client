@@ -242,7 +242,7 @@ describe.skipIf(serverMissing)("the lock screen", () => {
 		account.lock();
 		context.show({ name: "locked" });
 
-		await until(() => root.textContent?.includes("Passky asks for it every 14 days") === true);
+		await until(() => root.textContent?.includes("Passky asks for it once each time it starts, and every 14 days") === true);
 		expect(visible(fingerprintButton())).toBe(false);
 	});
 

@@ -56,7 +56,7 @@ describe("SSH key items", () => {
 			publicKey: key.publicKey,
 			privateKey: key.privateKey,
 		});
-		expect(keyAlgorithm(prepared.summary)).toBe("ED25519");
+		expect(keyAlgorithm(prepared.summary)).toBe("ML-DSA-44 + Ed25519");
 		expect(keyFingerprint(prepared.summary)).toStartWith("SHA256:");
 		expect(unprotectedPrivateKey(prepared.summary)).toBe(true);
 	});

@@ -35,28 +35,21 @@
 	</developer>
 
 	<releases>
-		<release version="10.0.2" date="2026-12-02">
+		<release version="10.0.0" date="2026-12-03">
 			<description>
-				<p>Test updater</p>
-			</description>
-		</release>
-		<release version="10.0.1" date="2026-12-02">
-			<description>
-				<p>Implemented error logs</p>
-			</description>
-		</release>
-		<release version="10.0.0" date="2026-12-01">
-			<description>
-				<p>Passky 10 is rebuilt from the ground up.</p>
+				<p>Passky 10 is rebuilt from the ground up. It needs Passky Server 10.1 or newer.</p>
 				<ul>
 					<li>Store passkeys, SSH keys, PGP keys, secure notes and payment cards next to your passwords</li>
-					<li>Share folders with people you verified, protected by post-quantum encryption</li>
+					<li>Share folders with people you verified, protected by post-quantum encryption and signatures</li>
+					<li>Your devices notice when the server hides items, brings back an older copy of an item or rolls the whole vault back</li>
+					<li>Generate post-quantum SSH keys (ML-DSA-44 with Ed25519) and PGP keys (ML-DSA-87 with Ed448)</li>
 					<li>Built-in authenticator for two factor codes</li>
 					<li>SSH agent for ssh and Git, with an approval for every use</li>
 					<li>Unlock with your fingerprint</li>
 					<li>Sign in with a security key, an authenticator app or a YubiKey, with backup codes</li>
 					<li>Find weak, reused and old passwords</li>
 					<li>Import from Bitwarden, 1Password, LastPass, Dashlane, NordPass, Keeper, KeePassXC, Chrome and Firefox</li>
+					<li>Available in English, Slovenian, German and French</li>
 				</ul>
 			</description>
 		</release>

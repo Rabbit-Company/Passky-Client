@@ -146,6 +146,7 @@ async function seed(owner: Account): Promise<void> {
 	const pgp = await generatePgpKey({
 		name: "Ana Tester",
 		email: "ana@example.com",
+		algorithm: "ecdsa-p384",
 		version: 4,
 		expiresInYears: 2,
 		passphrase: "",

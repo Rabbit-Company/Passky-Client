@@ -13,6 +13,7 @@ import {
 import type { AuthenticationResponseJSON, CreationOptionsJSON, RegistrationResponseJSON, RequestOptionsJSON } from "@rabbit-company/webauthn";
 
 import type { KdfPins } from "./kdf-pins.ts";
+import type { VaultAnchors } from "./vault-anchors.ts";
 import type { KeyValueStore } from "../platform/storage.ts";
 import type { AccountSnapshot } from "./snapshot.ts";
 
@@ -86,6 +87,25 @@ export type SignInResult = { account: Account; challenge: null } | { account: nu
 export interface SignInOptions {
 	pins: KdfPins;
 	securityKeys: SecurityKeys | null;
+	/** Remembers the newest vault index revision per account, so a rolled back vault is noticed. */
+	anchors?: VaultAnchors;
+}
+
+/**
+ * The vault on the server does not match the encrypted index this device trusts. Until the person decides, the device
+ * keeps showing its own copy and allows only deletions.
+ */
+export interface VaultProblem {
+	/** The server sent an older vault than this device saw before, for example after a backup was restored. */
+	older: boolean;
+	/** Items the index lists that the server did not send. */
+	missing: number;
+	/** Items the server sent that the index does not list, or changed ones. */
+	unexpected: number;
+	/** The index is missing or does not decrypt. */
+	damaged: boolean;
+	/** Items on this device that the server no longer has in the same form. */
+	restorable: number;
 }
 
 export type EntryChange = { id: number } & Partial<Entry>;
@@ -135,6 +155,17 @@ export abstract class Account {
 	}
 
 	async rememberSharing(_store: KeyValueStore): Promise<void> {}
+
+	/** Set when the vault on the server does not match its index. */
+	get vaultProblem(): VaultProblem | null {
+		return null;
+	}
+
+	/** Accepts the vault as the server has it now. Only after the person agreed. */
+	async keepServerVault(): Promise<void> {}
+
+	/** Accepts the vault on the server and saves the items this device has that the server lost or changed. */
+	async restoreFromDevice(): Promise<void> {}
 
 	get entries(): readonly StoredEntry[] {
 		return this.decrypted;

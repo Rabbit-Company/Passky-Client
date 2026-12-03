@@ -422,6 +422,7 @@ export function signInView(context: Context): HTMLElement {
 						const result = await signIn(server.value(), username.value(), password.value(), {
 							pins: context.pins,
 							securityKeys: context.platform.securityKeys,
+							anchors: context.anchors,
 						});
 						if (result.account) return await enter(context, result.account);
 
@@ -574,6 +575,7 @@ export function registerView(context: Context): HTMLElement {
 							await register(server.value(), username.value(), email.value(), password.value(), {
 								pins: context.pins,
 								securityKeys: context.platform.securityKeys,
+								anchors: context.anchors,
 							}),
 						);
 					} catch (caught) {

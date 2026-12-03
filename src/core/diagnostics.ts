@@ -1,6 +1,9 @@
 import Argon2id from "@rabbit-company/argon2id";
 import Blake2b from "@rabbit-company/blake2b";
+import { Ed448, X448 } from "@rabbit-company/curve448";
 import Ed25519 from "@rabbit-company/ed25519";
+import MlDsa from "@rabbit-company/ml-dsa";
+import MlKem from "@rabbit-company/ml-kem";
 import { decryptEntry, deriveKeys, encryptEntry, type Entry, type VaultKey } from "@rabbit-company/passky-api";
 import { generateTOTP } from "@rabbit-company/totp";
 import XWing from "@rabbit-company/x-wing";
@@ -9,6 +12,7 @@ import XChaCha20Poly1305 from "@rabbit-company/xchacha20/poly1305";
 
 import * as known from "./diagnostics-vectors.ts";
 import { generatePassword } from "./generator.ts";
+import { checkRsaParts, toBigInt } from "./key-material.ts";
 
 export type CheckStatus = "pass" | "fail" | "skip";
 
@@ -46,6 +50,15 @@ const toHex = (bytes: ArrayBuffer | Uint8Array) =>
 	Array.from(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
 const fromHex = (hex: string) => Uint8Array.from(hex.match(/../g) ?? [], (pair) => parseInt(pair, 16));
 const fromBase64 = (text: string) => Uint8Array.from(atob(text), (char) => char.charCodeAt(0));
+const concat = (...parts: Uint8Array[]) => {
+	const out = new Uint8Array(parts.reduce((total, part) => total + part.length, 0));
+	parts.reduce((offset, part) => (out.set(part, offset), offset + part.length), 0);
+	return out;
+};
+// PKCS#8 headers for a raw 32 byte Ed25519 or X25519 private key (RFC 8410).
+const ed25519Pkcs8 = fromHex("302e020100300506032b657004220420");
+const x25519Pkcs8 = fromHex("302e020100300506032b656e04220420");
+const rsaAlgorithm = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-512" } as const;
 const short = (text: string) => (text.length > 24 ? `${text.slice(0, 16)}...${text.slice(-6)}` : text);
 
 function same(label: string, actual: unknown, expected: unknown): void {
@@ -166,13 +179,63 @@ export function diagnosticChecks(): Check[] {
 		},
 		{
 			group: "WebCrypto",
+			name: "RSA (SSH and PGP keys)",
+			async run() {
+				const subtle = needSubtle();
+				const { message, pkcs8, signature } = known.rsa;
+				const privateKey = await subtle.importKey("pkcs8", fromBase64(pkcs8), rsaAlgorithm, true, ["sign"]);
+				same("signature", btoa(String.fromCharCode(...new Uint8Array(await subtle.sign(rsaAlgorithm, privateKey, encoder.encode(message))))), signature);
+
+				const jwk = await subtle.exportKey("jwk", privateKey);
+				const publicKey = await subtle.importKey("jwk", { kty: "RSA", n: jwk.n, e: jwk.e }, rsaAlgorithm, false, ["verify"]);
+				same("verified", await subtle.verify(rsaAlgorithm, publicKey, fromBase64(signature), encoder.encode(message)), true);
+				same("verified other data", await subtle.verify(rsaAlgorithm, publicKey, fromBase64(signature), encoder.encode("passkz")), false);
+
+				const value = (name: "n" | "e" | "d" | "p" | "q" | "dp" | "dq" | "qi") => toBigInt(fromBase64(jwk[name]!.replace(/-/g, "+").replace(/_/g, "/")));
+				checkRsaParts({ n: value("n"), e: value("e"), d: value("d"), p: value("p"), q: value("q"), dp: value("dp"), dq: value("dq"), qi: value("qi") }, 3072);
+			},
+		},
+		{
+			group: "WebCrypto",
+			name: "ECDSA P-384 and P-521 (SSH and PGP keys)",
+			async run() {
+				const subtle = needSubtle();
+				const message = encoder.encode("passky");
+				for (const [namedCurve, vector] of Object.entries(known.nistCurves)) {
+					const algorithm = { name: "ECDSA", namedCurve, hash: "SHA-512" };
+					const publicKey = await subtle.importKey("raw", fromHex(vector.publicKey), algorithm, false, ["verify"]);
+					same(`${namedCurve} verified`, await subtle.verify(algorithm, publicKey, fromHex(vector.signature), message), true);
+					same(`${namedCurve} verified other data`, await subtle.verify(algorithm, publicKey, fromHex(vector.signature), encoder.encode("passkz")), false);
+					const privateKey = await subtle.importKey("pkcs8", fromBase64(vector.pkcs8), algorithm, false, ["sign"]);
+					same(`${namedCurve} round trip`, await subtle.verify(algorithm, publicKey, await subtle.sign(algorithm, privateKey, message), message), true);
+				}
+			},
+		},
+		{
+			group: "WebCrypto",
+			name: "ECDH P-384 and P-521 (PGP keys)",
+			async run() {
+				const subtle = needSubtle();
+				for (const [namedCurve, vector] of Object.entries(known.nistCurves)) {
+					const algorithm = { name: "ECDH", namedCurve };
+					const privateKey = await subtle.importKey("pkcs8", fromBase64(vector.pkcs8), algorithm, false, ["deriveBits"]);
+					const peer = await subtle.importKey("raw", fromHex(vector.peerPublicKey), algorithm, false, []);
+					const bits = (vector.sharedSecret.length / 2) * 8;
+					same(`${namedCurve} shared secret`, toHex(await subtle.deriveBits({ name: "ECDH", public: peer }, privateKey, bits)), vector.sharedSecret);
+				}
+			},
+		},
+		{
+			group: "WebCrypto",
 			name: "Ed25519 (SSH and PGP keys)",
 			async run() {
 				const subtle = needSubtle();
-				const keys = (await subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
-				const signature = await subtle.sign("Ed25519", keys.privateKey, encoder.encode("passky"));
-				same("signature", await subtle.verify("Ed25519", keys.publicKey, signature, encoder.encode("passky")), true);
-				same("public key length", (await subtle.exportKey("raw", keys.publicKey)).byteLength, 32);
+				const { secretKey, publicKey, message, signature } = known.ed25519;
+				const privateKey = await subtle.importKey("pkcs8", concat(ed25519Pkcs8, fromHex(secretKey)), "Ed25519", false, ["sign"]);
+				same("signature", toHex(await subtle.sign("Ed25519", privateKey, fromHex(message))), signature);
+				const verifier = await subtle.importKey("raw", fromHex(publicKey), "Ed25519", false, ["verify"]);
+				same("verified", await subtle.verify("Ed25519", verifier, fromHex(signature), fromHex(message)), true);
+				same("verified other data", await subtle.verify("Ed25519", verifier, fromHex(signature), Uint8Array.of(0x73)), false);
 			},
 		},
 		{
@@ -180,11 +243,10 @@ export function diagnosticChecks(): Check[] {
 			name: "X25519 (PGP keys)",
 			async run() {
 				const subtle = needSubtle();
-				const generate = async () => (await subtle.generateKey({ name: "X25519" }, true, ["deriveBits"])) as CryptoKeyPair;
-				const [alice, bob] = [await generate(), await generate()];
-				const ours = await subtle.deriveBits({ name: "X25519", public: bob.publicKey }, alice.privateKey, 256);
-				const theirs = await subtle.deriveBits({ name: "X25519", public: alice.publicKey }, bob.privateKey, 256);
-				same("shared secret", toHex(ours), toHex(theirs));
+				const { alicePrivate, bobPublic, sharedSecret } = known.x25519;
+				const privateKey = await subtle.importKey("pkcs8", concat(x25519Pkcs8, fromHex(alicePrivate)), "X25519", false, ["deriveBits"]);
+				const peer = await subtle.importKey("raw", fromHex(bobPublic), "X25519", false, []);
+				same("shared secret", toHex(await subtle.deriveBits({ name: "X25519", public: peer }, privateKey, 256)), sharedSecret);
 			},
 		},
 		{
@@ -281,6 +343,65 @@ export function diagnosticChecks(): Check[] {
 		},
 		{
 			group: "Libraries",
+			name: "Ed448 (PGP keys)",
+			async run() {
+				const secretKey = fromHex(known.ed448.secretKey);
+				const message = fromHex(known.ed448.message);
+				const publicKey = await Ed448.publicKey(secretKey);
+				same("public key", toHex(publicKey), known.ed448.publicKey);
+				same("signature", toHex(await Ed448.sign(message, secretKey)), known.ed448.signature);
+				same("verified", await Ed448.verify(fromHex(known.ed448.signature), message, publicKey), true);
+				same("verified other data", await Ed448.verify(fromHex(known.ed448.signature), Uint8Array.of(0x04), publicKey), false);
+			},
+		},
+		{
+			group: "Libraries",
+			name: "X448 (PGP keys)",
+			async run() {
+				const secretKey = fromHex(known.x448.alicePrivate);
+				same("public key", toHex(await X448.publicKey(secretKey)), known.x448.alicePublic);
+				same("shared secret", toHex(await X448.sharedSecret(secretKey, fromHex(known.x448.bobPublic))), known.x448.sharedSecret);
+			},
+		},
+		{
+			group: "Libraries",
+			name: "ML-DSA-44 and ML-DSA-65 (SSH and PGP keys)",
+			async run() {
+				const { message, context } = known.mlDsa;
+				for (const [set, level] of [
+					[MlDsa.ML_DSA_44, 44],
+					[MlDsa.ML_DSA_65, 65],
+				] as const) {
+					const vector = known.mlDsa[level];
+					const secretKey = fromHex(vector.seed);
+					const publicKey = await set.publicKey(secretKey);
+					same(`ML-DSA-${level} public key`, toHex(await needSubtle().digest("SHA-256", new Uint8Array(publicKey))), vector.publicKeySha256);
+					const signature = fromBase64(vector.signature);
+					same(`ML-DSA-${level} verified`, await set.verify(signature, message, publicKey, { context }), true);
+					same(`ML-DSA-${level} verified other context`, await set.verify(signature, message, publicKey), false);
+					const fresh = await set.sign(message, secretKey, { context });
+					same(`ML-DSA-${level} round trip`, await set.verify(fresh, message, publicKey, { context }), true);
+				}
+			},
+		},
+		{
+			group: "Libraries",
+			name: "ML-DSA-87 (sharing and PGP keys)",
+			async run() {
+				const { seed, message, context } = known.mlDsa87;
+				const secretKey = fromHex(seed);
+				const publicKey = await MlDsa.ML_DSA_87.publicKey(secretKey);
+				same("public key", toHex(await needSubtle().digest("SHA-256", new Uint8Array(publicKey))), known.mlDsa87.publicKeySha256);
+				const signature = fromBase64(known.mlDsa87.signature);
+				same("verified", await MlDsa.ML_DSA_87.verify(signature, message, publicKey, { context }), true);
+				same("verified other data", await MlDsa.ML_DSA_87.verify(signature, "passkz", publicKey, { context }), false);
+				same("verified other context", await MlDsa.ML_DSA_87.verify(signature, message, publicKey), false);
+				const fresh = await MlDsa.ML_DSA_87.sign(message, secretKey, { context });
+				same("round trip", await MlDsa.ML_DSA_87.verify(fresh, message, publicKey, { context }), true);
+			},
+		},
+		{
+			group: "Libraries",
 			name: "X-Wing (sharing)",
 			async run() {
 				const secretKey = fromHex(known.xwing.secretKey);
@@ -289,6 +410,24 @@ export function diagnosticChecks(): Check[] {
 				same("shared secret", toHex(await XWing.decapsulate(fromBase64(known.xwing.ciphertext), secretKey)), known.xwing.sharedSecret);
 				const fresh = await XWing.encapsulate(publicKey);
 				same("round trip", toHex(await XWing.decapsulate(fresh.ciphertext, secretKey)), toHex(fresh.sharedSecret));
+			},
+		},
+		{
+			group: "Libraries",
+			name: "ML-KEM-768 and ML-KEM-1024 (PGP keys)",
+			async run() {
+				for (const [set, level] of [
+					[MlKem.ML_KEM_768, 768],
+					[MlKem.ML_KEM_1024, 1024],
+				] as const) {
+					const vector = known.mlKem[level];
+					const secretKey = fromHex(vector.seed);
+					const publicKey = await set.publicKey(secretKey);
+					same(`ML-KEM-${level} public key`, toHex(await needSubtle().digest("SHA-256", new Uint8Array(publicKey))), vector.publicKeySha256);
+					same(`ML-KEM-${level} shared secret`, toHex(await set.decapsulate(fromBase64(vector.ciphertext), secretKey)), vector.sharedSecret);
+					const fresh = await set.encapsulate(publicKey);
+					same(`ML-KEM-${level} round trip`, toHex(await set.decapsulate(fresh.ciphertext, secretKey)), toHex(fresh.sharedSecret));
+				}
 			},
 		},
 		{

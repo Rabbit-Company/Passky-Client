@@ -6,6 +6,7 @@ import { readKeyData } from "../core/items.ts";
 import type { AccountSnapshot } from "../core/snapshot.ts";
 import { IdleTimer } from "../core/idle.ts";
 import { KdfPins } from "../core/kdf-pins.ts";
+import { VaultAnchors } from "../core/vault-anchors.ts";
 import { loadSettings, saveSettings } from "../core/settings.ts";
 import type { Platform } from "../platform/platform.ts";
 import { clearBackLayers, closeTopLayer } from "./back.ts";
@@ -163,6 +164,7 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 	const context: Context = {
 		platform,
 		pins: new KdfPins(platform.store),
+		anchors: new VaultAnchors(platform.store),
 		clipboard: new SecretClipboard(platform),
 		settings,
 		account: null,
@@ -347,7 +349,7 @@ async function restoreSession(platform: Platform) {
 	if (!stored) return null;
 
 	try {
-		const account = await restore(stored.snapshot as AccountSnapshot, platform.securityKeys);
+		const account = await restore(stored.snapshot as AccountSnapshot, platform.securityKeys, new VaultAnchors(platform.store));
 		if (stored.lockAt <= Date.now()) account.lock();
 		return account;
 	} catch {

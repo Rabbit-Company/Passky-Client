@@ -64,9 +64,15 @@ use unsupported::SystemKeyring;
 
 use store::{Vault, VaultError};
 
+/** On Linux no fingerprint protects the keyring, so the vault keys stay in memory (see [`store::KeysInMemory`]). */
+#[cfg(target_os = "linux")]
+type Secrets = store::KeysInMemory<SystemKeyring>;
+#[cfg(not(target_os = "linux"))]
+type Secrets = SystemKeyring;
+
 #[derive(Default)]
 pub struct Biometrics {
-	pub(crate) vault: Vault<SystemKeyring>,
+	pub(crate) vault: Vault<Secrets>,
 	pub(crate) scan: Mutex<Option<Arc<Notify>>>,
 }
 

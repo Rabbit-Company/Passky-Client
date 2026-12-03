@@ -187,6 +187,26 @@ describe.skipIf(serverMissing)("the password form", () => {
 		expect(account.entries.find((entry) => entry.website === "nlb.si")?.folder).toBe("Work");
 	});
 
+	test("explains a password that is too long once encrypted and saves one that fits", async () => {
+		root.querySelector<HTMLButtonElement>("button[aria-label='Add password']")!.click();
+		chooseFromMenu("Login");
+		const dialog = openDialog();
+		const password = dialog.querySelector<HTMLInputElement>("input[name=entry-password]")!;
+		dialog.querySelector<HTMLInputElement>("input[name=website]")!.value = "yandex.ru";
+		dialog.querySelector<HTMLInputElement>("input[name=entry-username]")!.value = "ivan";
+		password.value = "ж".repeat(80);
+		dialog.querySelector("form")!.requestSubmit();
+
+		await until(() => dialog.textContent?.includes("Password must be between 2 and 100 characters long, fewer with accented letters") ?? false);
+		expect(account.entries.some((entry) => entry.website === "yandex.ru")).toBe(false);
+
+		password.value = "ж".repeat(74);
+		dialog.querySelector("form")!.requestSubmit();
+
+		await until(() => account.entries.some((entry) => entry.website === "yandex.ru"));
+		expect(account.entries.find((entry) => entry.website === "yandex.ru")?.password).toBe("ж".repeat(74));
+	});
+
 	test("explains when an image has no QR code", async () => {
 		root.querySelector<HTMLButtonElement>("button[aria-label='Add password']")!.click();
 		chooseFromMenu("Login");
@@ -286,5 +306,37 @@ describe.skipIf(serverMissing)("the password generator", () => {
 		await context.updateSettings({
 			generator: { length: 24, uppercase: true, numbers: true, symbols: true },
 		});
+	});
+});
+
+describe.skipIf(serverMissing)("a vault that does not match its index", () => {
+	test("shows a notice, restores the hidden item from this device and protects the vault again", async () => {
+		const hidden = account.entries.find((item) => item.website === "mail.google.com")!;
+		const originalFetch = globalThis.fetch;
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			const response = await originalFetch(input, init);
+			const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
+			if ((init?.method ?? "GET") !== "GET" || !url.pathname.endsWith("/api/v1/passwords") || !response.ok) return response;
+			const body = (await response.json()) as { passwords: { id: number }[] };
+			return Response.json({ ...body, passwords: body.passwords.filter((row) => row.id !== hidden.id) });
+		}) as typeof fetch;
+
+		try {
+			await account.refresh();
+			context.show({ name: "main", section: "vault" });
+
+			const notice = root.querySelector<HTMLElement>("[data-vault-problem]")!;
+			expect(notice.getAttribute("role")).toBe("alert");
+			expect(notice.textContent).toContain("Items missing on the server: 1.");
+			expect(buttonNamed(notice, "Keep the server's version")).toBeTruthy();
+
+			buttonNamed(notice, "Restore from this device (1)").click();
+			openDialog().querySelector<HTMLButtonElement>("[type=submit]")!.click();
+			await until(() => root.querySelector("[data-vault-problem]") === null);
+			expect(account.vaultProblem).toBeNull();
+			expect(account.entries.map((item) => item.website)).toEqual(["github.com", "mail.google.com"]);
+		} finally {
+			globalThis.fetch = originalFetch;
+		}
 	});
 });

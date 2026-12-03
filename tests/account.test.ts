@@ -7,7 +7,8 @@ import { connect, register, restore, signIn } from "../src/core/connect.ts";
 import { lockedSnapshot, snapshotKeys } from "../src/core/snapshot-lock.ts";
 import { KdfPins } from "../src/core/kdf-pins.ts";
 import { LegacyAccount } from "../src/core/legacy-account.ts";
-import { RestAccount } from "../src/core/rest-account.ts";
+import { RestAccount, supportsSharingV2 } from "../src/core/rest-account.ts";
+import { VaultAnchors } from "../src/core/vault-anchors.ts";
 import { memoryStore } from "../src/platform/storage.ts";
 import { SoftwareAuthenticator } from "./support/authenticator.ts";
 import { serverMissing, startServer } from "./support/server.ts";
@@ -213,7 +214,9 @@ for (const backend of backends) {
 					(await deriveKeys(username, password, ((await server.api.getKdf(username)) as { kdf: string }).kdf)).authenticationHash,
 				);
 				if (login.error !== ErrorCode.SUCCESS) throw new Error("login failed");
-				await server.api.savePassword({ username, token: login.token }, other);
+				const saved = await server.api.savePassword({ username, token: login.token }, other);
+				// A vault with an index only takes changes that update it, so the legacy API is refused.
+				if (backend.name === "rest") return expect(saved.error).toBe(37 as ErrorCode);
 
 				await account.refresh();
 				expect(account.entries.map((stored) => stored.website)).toEqual(["passky.org"]);
@@ -811,11 +814,168 @@ describe.skipIf(serverMissing)("REST sessions", () => {
 		await challenge.backupCode(replaced[0]!);
 	});
 
+	test("remember the sharing revision with its identity, so setting up sharing again is not a rollback", async () => {
+		const { account, username, pins } = await restAccount();
+		const store = memoryStore();
+		const key = `sharing-revision:${server.url}:${username}`;
+		const first = await account.setUpSharing(password, store);
+		expect(JSON.parse((await store.get(key))!)).toEqual({ revision: first.revision, identity: first.identityId });
+
+		const device = async () => (await signIn(server.url, username, password, { pins, securityKeys: null })).account!;
+		await store.set(key, JSON.stringify({ revision: 99, identity: first.identityId }));
+		expect(((await failure((await device()).sharing(store))) as { code: string }).code).toBe("ROLLBACK");
+
+		await account.stopSharing(password, memoryStore());
+		const again = await account.setUpSharing(password, memoryStore());
+		expect(again.identityId).not.toBe(first.identityId);
+
+		const opened = await (await device()).sharing(store);
+		expect(opened?.identityId).toBe(again.identityId);
+		expect(JSON.parse((await store.get(key))!)).toEqual({ revision: again.revision, identity: again.identityId });
+
+		await store.set(key, "99");
+		expect((await (await device()).sharing(store))?.identityId).toBe(again.identityId);
+	});
+
+	test("explain that sharing needs a newer server instead of failing on its keys", async () => {
+		const { account } = await restAccount();
+		const realFetch = globalThis.fetch;
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			const response = await realFetch(input, init);
+			const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
+			if (!url.pathname.endsWith("/api/v1/server")) return response;
+			return Response.json({ ...((await response.json()) as object), version: "10.0.0" });
+		}) as typeof fetch;
+
+		try {
+			await expectCode(account.setUpSharing(password, memoryStore()), "SERVER_UPDATE_REQUIRED");
+			await expectCode(account.sharing(memoryStore()), "SERVER_UPDATE_REQUIRED");
+		} finally {
+			globalThis.fetch = realFetch;
+		}
+	});
+
+	test.each([
+		["10.1.0", true],
+		["10.2.3", true],
+		["11.0.0", true],
+		["10.0.0", false],
+		["9.0.0", false],
+		["development", true],
+	])("treat server %s as %s for sharing", (version, supported) => {
+		expect(supportsSharingV2(version)).toBe(supported);
+	});
+
 	test("keep two factor setup to two steps", async () => {
 		const { account } = await restAccount();
 		await account.startTotp();
 
 		expect(account.profile.totp).toBe(false);
 		await expectCode(account.confirmTotp("12"), "VALIDATION_FAILED");
+	});
+});
+
+describe.skipIf(serverMissing)("REST vault check", () => {
+	const originalFetch = globalThis.fetch;
+	type VaultBody = { passwords: { id: number }[]; index: { data: string; revision: number } | null };
+
+	/** Plays a server that changes its answers to GET /passwords. */
+	function tamper(change: (body: VaultBody) => VaultBody): void {
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			const response = await originalFetch(input, init);
+			const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
+			if ((init?.method ?? "GET") !== "GET" || !url.pathname.endsWith("/api/v1/passwords") || !response.ok) return response;
+			return Response.json(change((await response.json()) as VaultBody));
+		}) as typeof fetch;
+	}
+
+	afterAll(() => {
+		globalThis.fetch = originalFetch;
+	});
+
+	async function indexed(store = memoryStore()) {
+		const username = nextUsername();
+		const anchors = new VaultAnchors(store);
+		const options = { pins: new KdfPins(memoryStore()), securityKeys: null, anchors };
+		const account = await register(server.url, username, `${username}@example.com`, password, options, fast);
+		return { account, username, anchors, options };
+	}
+
+	test("remembers the newest revision on the device", async () => {
+		const { account, username, anchors } = await indexed();
+		await account.add(entry("passky.org"));
+		await account.add(entry("rabbit-company.com"));
+
+		expect(await anchors.get(server.url, username)).toBe(3);
+		expect(account.vaultProblem).toBeNull();
+	});
+
+	test("keeps the device copy when the server hides an item, and restores it", async () => {
+		const { account } = await indexed();
+		await account.add(entry("passky.org"));
+		await account.add(entry("hidden.example"));
+		const hidden = account.entries.find((item) => item.website === "hidden.example")!;
+
+		tamper((body) => ({ ...body, passwords: body.passwords.filter((row) => row.id !== hidden.id) }));
+		try {
+			await account.refresh();
+			expect(account.vaultProblem).toEqual({ older: false, missing: 1, unexpected: 0, damaged: false, restorable: 1 });
+			expect(account.entries.map((item) => item.website)).toEqual(["hidden.example", "passky.org"]);
+			await expectCode(account.add(entry("another.example")), "VAULT_CHECK_FAILED");
+
+			await account.restoreFromDevice();
+			expect(account.vaultProblem).toBeNull();
+
+			await account.refresh();
+			expect(account.vaultProblem).toBeNull();
+			expect(account.entries.map((item) => item.website)).toEqual(["hidden.example", "passky.org"]);
+			expect(account.entries.find((item) => item.website === "hidden.example")!.createdAt).toBe(hidden.createdAt);
+		} finally {
+			globalThis.fetch = originalFetch;
+		}
+	});
+
+	test("notices a vault rolled back after signing in again, and keeps the server's version when asked", async () => {
+		const store = memoryStore();
+		const { account, username, options } = await indexed(store);
+		await account.add(entry("passky.org"));
+		let old: VaultBody | null = null;
+		tamper((body) => (old = structuredClone(body)));
+		await account.refresh();
+		globalThis.fetch = originalFetch;
+		await account.add(entry("newer.example"));
+		await account.signOut();
+
+		const again = opened(await signIn(server.url, username, password, options));
+		expect(again.vaultProblem).toBeNull();
+		tamper(() => old!);
+		try {
+			await again.refresh();
+			expect(again.vaultProblem).toMatchObject({ older: true, restorable: 1 });
+			expect(again.entries.map((item) => item.website)).toEqual(["newer.example", "passky.org"]);
+		} finally {
+			globalThis.fetch = originalFetch;
+		}
+
+		await again.keepServerVault();
+		expect(again.vaultProblem).toBeNull();
+		expect(again.entries.map((item) => item.website).sort()).toEqual(["newer.example", "passky.org"]);
+		await again.add(entry("after.example"));
+	});
+
+	test("finds the problem again after the app restarts", async () => {
+		const { account, username, anchors } = await indexed();
+		await account.add(entry("passky.org"));
+		const known = await anchors.get(server.url, username);
+
+		const restored = await restore(account.snapshot(), null, anchors);
+		tamper((body) => ({ ...body, index: null }));
+		try {
+			await restored.refresh();
+			expect(restored.vaultProblem).toMatchObject({ damaged: true });
+		} finally {
+			globalThis.fetch = originalFetch;
+		}
+		expect(await anchors.get(server.url, username)).toBe(known);
 	});
 });

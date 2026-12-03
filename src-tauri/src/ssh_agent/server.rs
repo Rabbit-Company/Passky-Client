@@ -116,12 +116,16 @@ mod tests {
 	use std::process::Command;
 
 	fn running(folder: &Path, allow: bool) -> Option<(PathBuf, String)> {
+		running_with(folder, allow, "ed25519")
+	}
+
+	fn running_with(folder: &Path, allow: bool, kind: &str) -> Option<(PathBuf, String)> {
 		if !keygen_available() || Command::new("ssh-add").arg("-h").output().is_err() {
 			return None;
 		}
 
-		let (private_key, public_key) = generated(folder, "id_ed25519", &["-t", "ed25519"], "");
-		fs::remove_file(folder.join("id_ed25519")).unwrap();
+		let (private_key, public_key) = generated(folder, "id_key", &["-t", kind], "");
+		fs::remove_file(folder.join("id_key")).unwrap();
 
 		let agent = Arc::new(Agent::new());
 		agent.set_keys(&[KeyInput {
@@ -168,10 +172,38 @@ mod tests {
 		assert!(bind(&real.join("agent.sock")).is_ok());
 	}
 
+	fn openssh_supports(kind: &str) -> bool {
+		Command::new("ssh")
+			.args(["-Q", "key"])
+			.output()
+			.is_ok_and(|output| {
+				String::from_utf8_lossy(&output.stdout)
+					.lines()
+					.any(|line| line == kind)
+			})
+	}
+
 	#[test]
 	fn openssh_lists_and_uses_the_keys() {
-		let folder = temp_folder("server");
-		let Some((socket, public_key)) = running(&folder, true) else {
+		openssh_signs_through_the_agent("ed25519");
+	}
+
+	#[test]
+	fn openssh_verifies_rsa_and_ecdsa_signatures_from_the_agent() {
+		openssh_signs_through_the_agent("rsa");
+		openssh_signs_through_the_agent("ecdsa");
+	}
+
+	#[test]
+	fn openssh_verifies_post_quantum_signatures_from_the_agent() {
+		if openssh_supports("ssh-mldsa44-ed25519") {
+			openssh_signs_through_the_agent("mldsa44-ed25519");
+		}
+	}
+
+	fn openssh_signs_through_the_agent(kind: &str) {
+		let folder = temp_folder(&format!("server-{kind}"));
+		let Some((socket, public_key)) = running_with(&folder, true, kind) else {
 			return;
 		};
 
@@ -192,7 +224,7 @@ mod tests {
 		fs::write(&message, "hello from passky").unwrap();
 		let signed = Command::new("ssh-keygen")
 			.args(["-Y", "sign", "-n", "file", "-f"])
-			.arg(folder.join("id_ed25519.pub"))
+			.arg(folder.join("id_key.pub"))
 			.arg(&message)
 			.env("SSH_AUTH_SOCK", &socket)
 			.output()
@@ -236,7 +268,7 @@ mod tests {
 		fs::write(&message, "hello").unwrap();
 		let signed = Command::new("ssh-keygen")
 			.args(["-Y", "sign", "-n", "file", "-f"])
-			.arg(folder.join("id_ed25519.pub"))
+			.arg(folder.join("id_key.pub"))
 			.arg(&message)
 			.env("SSH_AUTH_SOCK", &socket)
 			.output()

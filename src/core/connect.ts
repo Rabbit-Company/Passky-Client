@@ -32,7 +32,7 @@ export async function signIn(url: string, username: string, password: string, op
 	const server = await connect(url);
 
 	if (server.kind === "legacy") return LegacyAccount.signIn(server.api, username, password, options.pins);
-	return RestAccount.signIn(server.passky, server.url, username, password, options.pins, options.securityKeys, server.securityKeys);
+	return RestAccount.signIn(server.passky, server.url, username, password, options.pins, options.securityKeys, server.securityKeys, options.anchors);
 }
 
 export async function register(
@@ -46,7 +46,18 @@ export async function register(
 	const server = await connect(url);
 
 	if (server.kind === "legacy") return LegacyAccount.register(server.api, username, email, password, options.pins, parameters);
-	return RestAccount.register(server.passky, server.url, username, email, password, options.pins, options.securityKeys, server.securityKeys, parameters);
+	return RestAccount.register(
+		server.passky,
+		server.url,
+		username,
+		email,
+		password,
+		options.pins,
+		options.securityKeys,
+		server.securityKeys,
+		parameters,
+		options.anchors,
+	);
 }
 
 export async function remindUsername(url: string, email: string): Promise<void> {
@@ -58,8 +69,8 @@ export async function remindUsername(url: string, email: string): Promise<void> 
 	if (result.error !== ErrorCode.SUCCESS && result.error !== ErrorCode.EMAIL_NOT_FOUND) throw new AccountError(result.error);
 }
 
-export async function restore(snapshot: AccountSnapshot, securityKeys: SignInOptions["securityKeys"]): Promise<Account> {
-	if (snapshot?.kind === "rest") return RestAccount.restore(snapshot, securityKeys);
+export async function restore(snapshot: AccountSnapshot, securityKeys: SignInOptions["securityKeys"], anchors?: SignInOptions["anchors"]): Promise<Account> {
+	if (snapshot?.kind === "rest") return RestAccount.restore(snapshot, securityKeys, anchors);
 	if (snapshot?.kind === "legacy") return LegacyAccount.restore(snapshot);
 	throw new SnapshotError();
 }

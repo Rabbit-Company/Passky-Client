@@ -178,20 +178,32 @@ function keyMaterial(body: Uint8Array): {
 	return { publicLength: offset, algorithm: name };
 }
 
+const algorithmNames: Record<number, string> = {
+	1: "RSA",
+	17: "DSA",
+	18: "ECDH",
+	19: "ECDSA",
+	22: "EdDSA",
+	25: "X25519",
+	26: "X448",
+	27: "Ed25519",
+	28: "Ed448",
+	30: "ML-DSA-65 + Ed25519",
+	31: "ML-DSA-87 + Ed448",
+	32: "SLH-DSA-SHAKE-128s",
+	33: "SLH-DSA-SHAKE-128f",
+	34: "SLH-DSA-SHAKE-256s",
+	35: "ML-KEM-768 + X25519",
+	36: "ML-KEM-1024 + X448",
+};
+
 function algorithmName(algorithm: number, material: Uint8Array): string {
-	const names: Record<number, string> = {
-		1: "RSA",
-		17: "DSA",
-		18: "ECDH",
-		19: "ECDSA",
-		22: "EdDSA",
-		25: "X25519",
-		26: "X448",
-		27: "Ed25519",
-		28: "Ed448",
-	};
 	if (algorithm === 1 && material.length > 2) return `RSA ${(material[0]! << 8) | material[1]!}`;
-	return names[algorithm] ?? `algorithm ${algorithm}`;
+	if ((algorithm === 18 || algorithm === 19 || algorithm === 22) && material.length > 1) {
+		const curve = curves[hex(material.subarray(1, 1 + material[0]!))];
+		if (curve) return `${algorithmNames[algorithm]} ${curve}`;
+	}
+	return algorithmNames[algorithm] ?? `algorithm ${algorithm}`;
 }
 
 async function fingerprintOf(version: number, publicPart: Uint8Array): Promise<string> {

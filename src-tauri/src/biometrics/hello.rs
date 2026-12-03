@@ -42,6 +42,36 @@ impl Biometrics {
 		Ok(lock)
 	}
 
+	/// Replaces a lock that uses X25519 alone with an X-Wing one. Windows Hello
+	/// signs the challenge the same way every time, so the signature that just
+	/// opened the old lock wraps the new one. If anything fails, the old lock and
+	/// the keys sealed to it stay as they were.
+	async fn upgrade(&self, lock: &HelloLock, signature: &[u8], keys: &str) {
+		let Ok(Some(stored)) = self.vault.stored().await else {
+			return;
+		};
+		let Ok(upgraded) = lock
+			.challenge()
+			.and_then(|challenge| HelloLock::create(challenge, signature))
+		else {
+			return;
+		};
+		let Ok(sealed) = upgraded.seal(keys) else {
+			return;
+		};
+		if dpapi::write_lock(&upgraded).is_err() {
+			return;
+		}
+		if self
+			.vault
+			.update(stored.locked, Some(sealed), now())
+			.await
+			.is_err()
+		{
+			let _ = dpapi::write_lock(lock);
+		}
+	}
+
 	async fn invalidate(&self) -> Result<String, String> {
 		self.vault.forget_keys().await.map_err(vault_error)?;
 		dpapi::remove_lock()?;
@@ -111,7 +141,13 @@ pub async fn biometric_unlock(
 	let sealed = state.vault.keys(now()).await.map_err(vault_error)?;
 	match lock.open(&signature, &sealed) {
 		Err(LockError::Invalidated) => state.invalidate().await,
-		opened => opened.map_err(lock_error),
+		Ok(keys) => {
+			if lock.is_legacy() {
+				state.upgrade(&lock, &signature, &keys).await;
+			}
+			Ok(keys)
+		}
+		Err(error) => Err(lock_error(error)),
 	}
 }
 

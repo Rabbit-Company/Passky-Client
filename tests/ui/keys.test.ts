@@ -127,9 +127,14 @@ describe.skipIf(serverMissing)("SSH keys", () => {
 		const owner = await signedIn();
 		const dialog = await addKey("SSH key", { "key-name": "Deploy key" });
 
-		buttonNamed(dialog, "Generate a new Ed25519 key")!.click();
+		buttonNamed(dialog, "Generate a new SSH key")!.click();
+		const keyType = dialog.querySelector<HTMLSelectElement>("select[name=ssh-key-type]")!;
+		expect(keyType.value).toBe("mldsa44-ed25519");
+		keyType.value = "ecdsa-p384";
+		keyType.dispatchEvent(new Event("change", { bubbles: true }));
+		buttonNamed(dialog, "Generate")!.click();
 		await until(() => dialog.querySelector<HTMLTextAreaElement>("[name=private-key]")!.value.includes("OPENSSH"));
-		expect(dialog.querySelector<HTMLTextAreaElement>("[name=public-key]")!.value).toStartWith("ssh-ed25519 ");
+		expect(dialog.querySelector<HTMLTextAreaElement>("[name=public-key]")!.value).toStartWith("ecdsa-sha2-nistp384 ");
 
 		dialog.querySelector("form")!.requestSubmit();
 		await until(() => owner.entries.length === 1);
@@ -144,7 +149,7 @@ describe.skipIf(serverMissing)("SSH keys", () => {
 		[...root.querySelectorAll<HTMLButtonElement>("ul[role=list] li button")].find((button) => button.textContent?.includes("Deploy key"))!.click();
 
 		await until(() => root.textContent?.includes("SHA256:") === true);
-		expect(metaParts(root)).toContainEqual(["SSH key", "ED25519"]);
+		expect(metaParts(root)).toContainEqual(["SSH key", "ECDSA P-384"]);
 		expect(root.textContent).toContain("no passphrase");
 		expect(root.textContent).toContain("Hidden until you confirm your master password");
 		expect(root.textContent).not.toContain("OPENSSH PRIVATE KEY");
@@ -257,7 +262,8 @@ describe.skipIf(serverMissing)("generating a PGP key", () => {
 		buttonNamed(dialog, "Generate a new PGP key")!.click();
 		set(dialog, "[name=pgp-name]", "Alice Tester");
 		set(dialog, "[name=pgp-email]", "alice@example.com");
-		choose(dialog, "pgp-format", "6");
+		expect(dialog.querySelector<HTMLSelectElement>("select[name=pgp-key-type]")!.value).toBe("mldsa87-ed448");
+		expect(dialog.querySelector<HTMLElement>("select[name=pgp-format]")!.closest("[hidden]")).not.toBeNull();
 		choose(dialog, "pgp-expires", "2");
 		set(dialog, "[name=pgp-passphrase]", "pgp passphrase");
 		buttonNamed(dialog, "Generate")!.click();
@@ -277,7 +283,7 @@ describe.skipIf(serverMissing)("generating a PGP key", () => {
 		});
 
 		[...root.querySelectorAll<HTMLButtonElement>("ul[role=list] li button")].find((button) => button.textContent?.includes("Alice"))!.click();
-		await until(() => metaParts(root).some((parts) => parts.join("|") === "PGP key|Ed25519"));
+		await until(() => metaParts(root).some((parts) => parts.join("|") === "PGP key|ML-DSA-87 + Ed448"));
 	});
 
 	test("asks for a name or an email first", async () => {

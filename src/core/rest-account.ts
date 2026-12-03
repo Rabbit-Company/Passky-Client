@@ -4,6 +4,8 @@ import {
 	PasskyApiError,
 	PasskySession as Session,
 	createKdf,
+	itemHash,
+	vaultIsIntact,
 	type AccountDetails,
 	type Entry,
 	type EntryTimes,
@@ -25,10 +27,12 @@ import {
 	type SignInChallenge,
 	type SignInResult,
 	type TotpSetup,
+	type VaultProblem,
 } from "./account.ts";
 import type { KdfPins } from "./kdf-pins.ts";
 import type { KeyValueStore } from "../platform/storage.ts";
 import { storedRows, type RestSnapshot } from "./snapshot.ts";
+import type { VaultAnchors } from "./vault-anchors.ts";
 
 const editableFields = ["website", "username", "password", "message", "folder", "favorite", "otp", "kind", "data"] as const satisfies readonly (keyof Entry)[];
 
@@ -50,12 +54,15 @@ function noSecurityKeys(): PasskyApiError {
 export class RestAccount extends Account {
 	readonly capabilities: Capabilities;
 	private sharingClient: SharingClient | null = null;
+	/** What the last check of the vault found, with the server's items, while the person has not decided yet. */
+	private problem: { found: VaultProblem; server: StoredEncryptedEntry[]; restorable: StoredEncryptedEntry[] } | null = null;
 
 	private constructor(
 		private session: PasskySession,
 		server: string,
 		private readonly securityKeyDevice: SecurityKeys | null,
 		serverSupportsSecurityKeys: boolean,
+		private readonly anchors: VaultAnchors | null,
 	) {
 		super(server, session.username, profileOf(session.account));
 		this.capabilities = {
@@ -78,6 +85,7 @@ export class RestAccount extends Account {
 		pins: KdfPins,
 		securityKeys: SecurityKeys | null,
 		serverSupportsSecurityKeys: boolean,
+		anchors: VaultAnchors | null = null,
 	): Promise<SignInResult> {
 		const name = username.trim().toLowerCase();
 		const login = await passky.signIn(name, password, {
@@ -87,7 +95,7 @@ export class RestAccount extends Account {
 		const open = async (session: PasskySession) => {
 			if (session.kdf !== null) await pins.set(server, name, session.kdf);
 
-			const account = new RestAccount(session, server, securityKeys, serverSupportsSecurityKeys);
+			const account = new RestAccount(session, server, securityKeys, serverSupportsSecurityKeys, anchors);
 			await account.refresh();
 			return account;
 		};
@@ -110,6 +118,7 @@ export class RestAccount extends Account {
 		securityKeys: SecurityKeys | null,
 		serverSupportsSecurityKeys: boolean,
 		parameters?: Omit<KdfParameters, "salt">,
+		anchors: VaultAnchors | null = null,
 	): Promise<Account> {
 		const name = username.trim().toLowerCase();
 		const kdf = createKdf(parameters);
@@ -122,12 +131,12 @@ export class RestAccount extends Account {
 		});
 		await pins.set(server, name, kdf);
 
-		const result = await RestAccount.signIn(passky, server, name, password, pins, securityKeys, serverSupportsSecurityKeys);
+		const result = await RestAccount.signIn(passky, server, name, password, pins, securityKeys, serverSupportsSecurityKeys, anchors);
 		return result.account!;
 	}
 
-	static async restore(snapshot: RestSnapshot, securityKeys: SecurityKeys | null): Promise<RestAccount> {
-		const account = new RestAccount(Session.restore(snapshot.session), snapshot.server, securityKeys, snapshot.serverSupportsSecurityKeys === true);
+	static async restore(snapshot: RestSnapshot, securityKeys: SecurityKeys | null, anchors: VaultAnchors | null = null): Promise<RestAccount> {
+		const account = new RestAccount(Session.restore(snapshot.session), snapshot.server, securityKeys, snapshot.serverSupportsSecurityKeys === true, anchors);
 		await account.show(storedRows(snapshot.stored));
 		return account;
 	}
@@ -182,20 +191,51 @@ export class RestAccount extends Account {
 		return !this.usesLegacySecurity;
 	}
 
+	private serverCheck: Promise<boolean> | null = null;
+
+	/**
+	 * Sharing version 2 needs Passky Server 10.1 or newer. An older server refuses new sharing keys and still holds
+	 * version 1 keys that this app no longer accepts, so say that the server needs an update instead.
+	 */
+	private async requireSharingServer(): Promise<void> {
+		this.serverCheck ??= new Passky(this.server).info().then(
+			(info) => supportsSharingV2(info.version),
+			() => {
+				this.serverCheck = null;
+				return true;
+			},
+		);
+		if (!(await this.serverCheck)) throw new PasskyApiError("SERVER_UPDATE_REQUIRED", "Sharing needs Passky Server 10.1 or newer.");
+	}
+
 	private sharingKey(): string {
 		return `sharing-revision:${this.server}:${this.username}`;
+	}
+
+	/**
+	 * The last sharing state revision this device saw, and the identity it belonged to. A plain number was stored by
+	 * clients before sharing version 2; its identity no longer exists, so it is ignored.
+	 */
+	private async knownSharing(store: KeyValueStore): Promise<{ knownRevision: number; knownIdentity: string } | Record<string, never>> {
+		try {
+			const known = JSON.parse((await store.get(this.sharingKey())) ?? "null");
+			if (Number.isSafeInteger(known?.revision) && known.revision > 0 && typeof known.identity === "string")
+				return { knownRevision: known.revision, knownIdentity: known.identity };
+		} catch {}
+		return {};
 	}
 
 	override async sharing(store: KeyValueStore): Promise<SharingClient | null> {
 		if (this.sharingClient) return this.sharingClient;
 
-		const known = Number(await store.get(this.sharingKey()));
-		this.sharingClient = await this.session.sharing(Number.isSafeInteger(known) && known > 0 ? { knownRevision: known } : {});
+		await this.requireSharingServer();
+		this.sharingClient = await this.session.sharing(await this.knownSharing(store));
 		await this.rememberSharing(store);
 		return this.sharingClient;
 	}
 
 	override async setUpSharing(masterPassword: string, store: KeyValueStore): Promise<SharingClient> {
+		await this.requireSharingServer();
 		this.sharingClient = await this.session.setUpSharing(masterPassword);
 		await this.rememberSharing(store);
 		return this.sharingClient;
@@ -208,7 +248,8 @@ export class RestAccount extends Account {
 	}
 
 	override async rememberSharing(store: KeyValueStore): Promise<void> {
-		if (this.sharingClient) await store.set(this.sharingKey(), String(this.sharingClient.revision));
+		if (this.sharingClient)
+			await store.set(this.sharingKey(), JSON.stringify({ revision: this.sharingClient.revision, identity: this.sharingClient.identityId }));
 	}
 
 	async unlock(password: string): Promise<boolean> {
@@ -235,10 +276,74 @@ export class RestAccount extends Account {
 		return true;
 	}
 
+	override get vaultProblem(): VaultProblem | null {
+		return this.problem?.found ?? null;
+	}
+
+	/**
+	 * Loads the vault and checks it against its index. When it does not match, this device keeps showing its own copy,
+	 * which it checked before, until the person decides with {@link keepServerVault} or {@link restoreFromDevice}.
+	 */
 	async refresh(): Promise<void> {
-		const vault = await this.session.passwords();
-		await this.show(vault.encrypted);
+		const knownRevision = Math.max((await this.anchors?.get(this.server, this.username)) ?? 0, this.session.vaultRevision);
+		const vault = await this.session.passwords({ knownRevision });
 		this.profile = profileOf(this.session.account);
+
+		if (vaultIsIntact(vault.integrity) || this.stored.length === 0) {
+			this.problem = null;
+			if (!vault.integrity.older) await this.anchors?.set(this.server, this.username, this.session.vaultRevision);
+			if (!vaultIsIntact(vault.integrity)) this.problem = this.found(vault.integrity, vault.encrypted, []);
+			await this.show(vault.encrypted);
+			return;
+		}
+
+		const onServer = new Set(vault.encrypted.map(itemHash));
+		const restorable = this.stored.filter((row) => !onServer.has(itemHash(row)));
+		this.problem = this.found(vault.integrity, vault.encrypted, restorable);
+	}
+
+	private found(
+		integrity: { older: boolean; missing: number; unexpected: number[]; damaged: boolean },
+		server: StoredEncryptedEntry[],
+		restorable: StoredEncryptedEntry[],
+	): NonNullable<RestAccount["problem"]> {
+		return {
+			found: {
+				older: integrity.older,
+				missing: integrity.missing,
+				unexpected: integrity.unexpected.length,
+				damaged: integrity.damaged,
+				restorable: restorable.length,
+			},
+			server,
+			restorable,
+		};
+	}
+
+	override async keepServerVault(): Promise<void> {
+		const revision = await this.session.acceptVault();
+		await this.anchors?.set(this.server, this.username, revision);
+		this.problem = null;
+		this.stored = [];
+		await this.refresh();
+	}
+
+	override async restoreFromDevice(): Promise<void> {
+		const problem = this.problem;
+		if (!problem) return;
+
+		const rows = await this.decryptRows(problem.restorable);
+		const onServer = new Set(problem.server.map((row) => row.id));
+		const revision = await this.session.acceptVault();
+		await this.anchors?.set(this.server, this.username, revision);
+		this.problem = null;
+
+		for (const entry of rows.entries.filter((candidate) => onServer.has(candidate.id))) await this.session.updatePassword(entry.id, entry);
+		const missing = rows.entries.filter((candidate) => !onServer.has(candidate.id)).map(({ id: _, ...entry }) => entry);
+		if (missing.length > 0) await this.session.importPasswords(missing);
+
+		this.stored = [];
+		await this.refresh();
 	}
 
 	async add(entry: Entry): Promise<void> {
@@ -333,6 +438,7 @@ export class RestAccount extends Account {
 	async deleteAccount(pins: KdfPins, masterPassword: string): Promise<void> {
 		await this.session.deleteAccount(masterPassword);
 		await pins.forget(this.server, this.username);
+		await this.anchors?.forget(this.server, this.username);
 		super.lock();
 	}
 
@@ -347,6 +453,7 @@ export class RestAccount extends Account {
 		if (this.session.kdf === null) throw new AccountError(ErrorCode.INVALID_RESPONSE);
 
 		await pins.set(this.server, this.username, this.session.kdf);
+		await this.anchors?.set(this.server, this.username, this.session.vaultRevision);
 		await this.signOut();
 	}
 
@@ -363,4 +470,11 @@ export class RestAccount extends Account {
 		this.profile = profileOf(this.session.account);
 		return value;
 	}
+}
+
+/** Whether a server version such as `10.1.0` is new enough for sharing version 2. Unknown formats are given the benefit of the doubt. */
+export function supportsSharingV2(version: string): boolean {
+	const [major, minor] = version.split(".").map(Number);
+	if (!Number.isInteger(major) || !Number.isInteger(minor)) return true;
+	return major! > 10 || (major === 10 && minor! >= 1);
 }
