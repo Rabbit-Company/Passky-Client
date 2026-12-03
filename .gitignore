@@ -7,3 +7,4 @@ node_modules
 .env
 /flatpak/generated-sources.json
 /flatpak/screenshots/failed.png
+/*.snap

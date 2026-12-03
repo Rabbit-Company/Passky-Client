@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Passky
+GenericName=Password Manager
+Comment=Simple, modern and secure password manager
+Exec=passky
+Icon=${SNAP}/meta/gui/icon.svg
+Terminal=false
+Categories=Utility;
+Keywords=passky;password;manager;passkey;authenticator;ssh;

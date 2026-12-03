@@ -1,0 +1,76 @@
+# The Snap Store builds this from the release tag: snapcraft.io/passky, Builds.
+# To build it yourself: snapcraft pack (needs LXD or Multipass).
+name: passky
+title: Passky
+base: core24
+adopt-info: passky
+summary: Simple, modern, open source and secure password manager
+description: |
+  Passky keeps your passwords, passkeys, SSH keys, PGP keys, secure notes and payment cards in one vault that is encrypted on your device. One master password opens it on all your devices, and you can use the official servers or run your own.
+
+  - Everything is encrypted with XChaCha20-Poly1305, with keys made from your master password by Argon2id
+  - Share folders with people you verified, protected by post-quantum encryption
+  - Built-in authenticator for two factor codes
+  - SSH agent for ssh and Git, with an approval for every use
+  - Find weak, reused and old passwords
+  - Import from Bitwarden, 1Password, LastPass, Dashlane, NordPass, Keeper, KeePassXC, Chrome and Firefox
+license: EUPL-1.2
+website: https://passky.org
+contact: info@rabbit-company.com
+source-code: https://github.com/Rabbit-Company/Passky-Client
+issues: https://github.com/Rabbit-Company/Passky-Client/issues
+grade: stable
+confinement: strict
+
+platforms:
+  amd64:
+  arm64:
+
+# WebKit starts its helper processes from this fixed path.
+layout:
+  /usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/webkit2gtk-4.1:
+    bind: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/webkit2gtk-4.1
+
+apps:
+  passky:
+    command: usr/bin/passky
+    extensions: [gnome]
+    plugs:
+      - network
+      # Security keys and YubiKeys
+      - u2f-devices
+      # The system keyring. Not connected on its own: snap connect passky:password-manager-service
+      - password-manager-service
+
+parts:
+  passky:
+    plugin: nil
+    source: .
+    build-snaps:
+      - rustup
+    build-packages:
+      - curl
+      - unzip
+      - pkg-config
+      - libwebkit2gtk-4.1-dev
+      - libssl-dev
+      - librsvg2-dev
+      - libudev-dev
+      - libdbus-1-dev
+      - libxdo-dev
+    stage-packages:
+      - libwebkit2gtk-4.1-0
+      - libxdo3
+    override-pull: |
+      craftctl default
+      craftctl set version="$(sed -n 's/^\t"version": "\(.*\)",$/\1/p' package.json)"
+    override-build: |
+      set -eu
+      curl -fsSL https://bun.sh/install | bash -s "bun-v1.4.5"
+      export PATH="$HOME/.bun/bin:$PATH"
+      rustup toolchain install stable --profile minimal
+      rustup default stable
+      bun install --frozen-lockfile
+      bun run build
+      cargo build --release --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+      install -Dm755 src-tauri/target/release/passky "$CRAFT_PART_INSTALL/usr/bin/passky"

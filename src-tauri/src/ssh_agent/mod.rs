@@ -80,8 +80,12 @@ mod running {
 		prompts: Arc<Mutex<Option<Channel<PromptEvent>>>>,
 	}
 
+	/// The user's home folder. A snap points HOME into its own folder, so ~/.ssh/config is under SNAP_REAL_HOME.
 	fn home() -> Option<PathBuf> {
-		std::env::var_os("HOME").map(PathBuf::from)
+		["SNAP_REAL_HOME", "HOME"]
+			.into_iter()
+			.find_map(|name| std::env::var_os(name).filter(|value| !value.is_empty()))
+			.map(PathBuf::from)
 	}
 
 	impl SshAgent {
@@ -143,6 +147,7 @@ mod running {
 				needs_config: true,
 				pageant: None,
 				sandboxed: std::env::var_os("FLATPAK_ID").is_some()
+					|| std::env::var_os("SNAP").is_some()
 					|| std::path::Path::new("/.flatpak-info").exists(),
 				keys: self.agent.key_count(),
 				error: self.error.clone(),
