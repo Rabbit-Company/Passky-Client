@@ -114,6 +114,7 @@ export function vaultView(context: Context): HTMLElement {
 		icon: "plus",
 		iconOnly: true,
 		size: "lg",
+		variant: "soft",
 		onClick: () => {
 			if (!account.capabilities.itemTypes) return editEntry(context, null, refresh, undefined, folderForNew());
 			openMenu(addButton, t("newItem"), newItemChoices(context, refresh, folderForNew()));
