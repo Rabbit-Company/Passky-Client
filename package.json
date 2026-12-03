@@ -15,7 +15,7 @@
 		"build": "bun run scripts/build.ts",
 		"bump": "bun run scripts/version.ts",
 		"screenshots": "bun run scripts/screenshots.ts",
-		"banner": "bun run scripts/banner.ts",
+		"store-images": "bun run scripts/store-images.ts",
 		"flatpak": "bun run scripts/flatpak.ts",
 		"format": "bun fmt && cargo fmt --manifest-path src-tauri/Cargo.toml",
 		"dev": "bun run scripts/build.ts --watch",

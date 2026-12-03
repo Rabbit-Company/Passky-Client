@@ -27,6 +27,25 @@ export const contentSecurityPolicy = [
 
 const extensionTargets = new Set<Target>(["chromium", "firefox"]);
 
+/**
+ * The _headers file of the web vault, read by Cloudflare Pages and Netlify. It sends the Content Security Policy as a
+ * header too, because browsers ignore frame-ancestors in the meta tag, and that is what stops other sites from framing
+ * the vault.
+ */
+export function webHeaders(): string {
+	return [
+		"/*",
+		`  Content-Security-Policy: ${contentSecurityPolicy}; frame-ancestors 'none'`,
+		"  X-Frame-Options: DENY",
+		"  X-Content-Type-Options: nosniff",
+		"  Referrer-Policy: no-referrer",
+		"  Strict-Transport-Security: max-age=31536000; includeSubDomains",
+		"  Cross-Origin-Opener-Policy: same-origin",
+		"  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), publickey-credentials-create=(self), publickey-credentials-get=(self)",
+		"",
+	].join("\n");
+}
+
 export function manifest(browser: "chromium" | "firefox", version: string): Record<string, unknown> {
 	const icons = {
 		16: "icons/logo16.png",
@@ -107,6 +126,7 @@ async function build(): Promise<void> {
 	await cp(join(argon2id, "argon2id_worker.js"), join(output, "argon2id_worker.js"));
 	await cp(join(argon2id, "argon2id_wasm_bg.wasm"), join(output, "argon2id_wasm_bg.wasm"));
 
+	if (target === "web") await Bun.write(join(output, "_headers"), webHeaders());
 	if (extensionTargets.has(target)) await buildExtension(target as "chromium" | "firefox");
 
 	console.log(`Built ${target} in ${Math.round(performance.now() - started)} ms`);
