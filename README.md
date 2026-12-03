@@ -85,8 +85,12 @@ Most German, French and Slovenian texts are new, so corrections from native spea
 bun install
 bun run build            # dist/app for Tauri
 bun run build --web      # dist/web for the web vault
+bun run build --chromium # dist/chromium for Chrome and Edge
+bun run build --firefox  # dist/firefox for Firefox
 bun run tauri dev        # run the desktop app
 ```
+
+The browser extensions need only [Bun](https://bun.sh) 1.4.5. After `bun install --frozen-lockfile` the build uses no network, and two builds of the same source give identical files.
 
 `bun run tauri dev` builds the app once and restarts it when Rust code changes. To work on the interface, also run `bun run dev` in a second terminal. It rebuilds `dist/app` on every save. Open the developer tools with Ctrl+Shift+I, or by right clicking a text field and choosing Inspect Element, and press Ctrl+R there to reload the window with your changes.
 

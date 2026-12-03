@@ -78,6 +78,13 @@ export class WebDriver {
 		throw new Error(`Timed out waiting for ${script}`);
 	}
 
+	/** Moves the mouse to a point in the page, so nothing shows a hover state. */
+	async moveMouse(x: number, y: number): Promise<void> {
+		await this.command("POST", "/actions", {
+			actions: [{ type: "pointer", id: "mouse", parameters: { pointerType: "mouse" }, actions: [{ type: "pointerMove", duration: 0, x, y }] }],
+		});
+	}
+
 	async screenshot(path: string): Promise<void> {
 		await Bun.write(path, Buffer.from(await this.command<string>("GET", "/screenshot"), "base64"));
 	}

@@ -51,6 +51,12 @@ describe("bumping the version", () => {
 		expect(twice.metainfo.match(/version="10\.1\.0"/g)).toHaveLength(1);
 	});
 
+	test("points the screenshots at the new release tag", () => {
+		const image = "https://raw.githubusercontent.com/Rabbit-Company/Passky-Client/v10.0.0/docs/images/vault-light.png";
+		const next = bumped({ ...files, metainfo: files.metainfo.replace("</component>", `<image>${image}</image>\n</component>`) }, "10.1.0", "2026-12-24");
+		expect(next.metainfo).toContain(image.replace("v10.0.0", "v10.1.0"));
+	});
+
 	test("refuses anything but a plain version number", () => {
 		for (const wrong of ["", "v10.1.0", "10.1", "10.1.0-beta"]) expect(() => bumped(files, wrong, "2026-12-24")).toThrow();
 	});

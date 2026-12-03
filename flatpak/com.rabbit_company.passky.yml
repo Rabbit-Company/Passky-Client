@@ -1,3 +1,5 @@
+# The Flathub manifest. `bun run flatpak` pins it to the published GitHub
+# release and writes generated-sources.json next to it.
 id: com.rabbit_company.passky
 runtime: org.gnome.Platform
 runtime-version: "51"
@@ -10,7 +12,9 @@ finish-args:
   - --share=network
   - --socket=wayland
   - --socket=fallback-x11
+  # Security keys and YubiKeys over USB
   - --device=all
+  # Fingerprint unlock
   - --system-talk-name=net.reactivated.Fprint
 modules:
   - name: passky
@@ -20,27 +24,23 @@ modules:
       append-path: /usr/lib/sdk/rust-stable/bin
       env:
         CARGO_HOME: /run/build/passky/cargo
-      build-args:
-        - --share=network
+        CARGO_NET_OFFLINE: "true"
     build-commands:
-      - cargo build --release --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+      - cargo build --offline --release --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
       - install -Dm755 src-tauri/target/release/passky /app/bin/passky
       - install -Dm644 flatpak/com.rabbit_company.passky.desktop /app/share/applications/com.rabbit_company.passky.desktop
       - install -Dm644 flatpak/com.rabbit_company.passky.metainfo.xml /app/share/metainfo/com.rabbit_company.passky.metainfo.xml
+      - install -Dm644 flatpak/com.rabbit_company.passky.svg /app/share/icons/hicolor/scalable/apps/com.rabbit_company.passky.svg
       - install -Dm644 src-tauri/icons/128x128.png /app/share/icons/hicolor/128x128/apps/com.rabbit_company.passky.png
       - install -Dm644 src-tauri/icons/128x128@2x.png /app/share/icons/hicolor/256x256/apps/com.rabbit_company.passky.png
     sources:
-      - type: dir
-        path: ..
-        skip:
-          - .git
-          - node_modules
-          - src-tauri/target
-          - src-tauri/gen
-          - dist/chromium
-          - dist/firefox
-          - dist/web
-          - dist/screenshots
-          - dist/windows-test
-          - dist/passky-windows-test.zip
-          - tests
+      - type: git
+        url: https://github.com/Rabbit-Company/Passky-Client.git
+        tag: v10.0.0
+        commit: "0000000000000000000000000000000000000000"
+      # The web app the window shows, built by the release workflow.
+      - type: archive
+        url: https://github.com/Rabbit-Company/Passky-Client/releases/download/v10.0.0/Passky_10.0.0_frontend.tar.gz
+        sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+        dest: dist/app
+      - generated-sources.json

@@ -228,11 +228,26 @@ jobs:
           bun install --frozen-lockfile
           bun run build
 
+      # The same manifest Flathub uses, building this checkout instead of the tag.
+      - name: Write the Flatpak manifest
+        run: bun run flatpak --local
+
+      # Flathub builds the app from the tag and takes the web app from this file.
+      - name: Pack the web app for Flathub
+        run: tar -czf "Passky_${GITHUB_REF_NAME#v}_frontend.tar.gz" -C dist app
+
+      - name: Upload the web app for Flathub
+        uses: softprops/action-gh-release@v3
+        with:
+          files: Passky_*_frontend.tar.gz
+
       - name: Keep the web app
         uses: actions/upload-artifact@v7
         with:
           name: web-app
-          path: dist/app
+          path: |
+            dist/app
+            dist/flatpak
 
   flatpak:
     needs: flatpak-web
@@ -263,13 +278,13 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: web-app
-          path: dist/app
+          path: dist
 
       - name: Build
         uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
           bundle: Passky_${{ github.event.release.tag_name }}.flatpak
-          manifest-path: flatpak/com.rabbit_company.passky.yml
+          manifest-path: dist/flatpak/com.rabbit_company.passky.json
           cache-key: flatpak-builder-${{ github.sha }}
 
       - name: Name the bundle

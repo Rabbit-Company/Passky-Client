@@ -1,7 +1,7 @@
 // Sets the app version everywhere it is written down:
 //   bun run bump 10.1.0
 // Tauri reads it from Cargo.toml, the web app and extensions from package.json,
-// Flathub from the metainfo releases, and `cargo build --locked` needs Cargo.lock to match.
+// Flathub from the metainfo releases and screenshot links, and `cargo build --locked` needs Cargo.lock to match.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -49,9 +49,11 @@ export function bumped(files: VersionFiles, version: string, date: string): Vers
 	const releases = files.metainfo.match(/^(\t*)<releases>\n/m);
 	if (!releases) throw new Error(`No <releases> in ${versionFiles.metainfo}`);
 	const indent = `${releases[1]}\t`;
-	const metainfo = files.metainfo.includes(`<release version="${version}"`)
-		? files.metainfo
-		: files.metainfo.replace(
+	// Screenshots link to the images of the release tag, so Flathub shows the ones of the version it ships.
+	const screenshots = files.metainfo.replace(/(raw\.githubusercontent\.com\/Rabbit-Company\/Passky-Client\/)v[^/]+\//g, `$1v${version}/`);
+	const metainfo = screenshots.includes(`<release version="${version}"`)
+		? screenshots
+		: screenshots.replace(
 				releases[0],
 				`${releases[0]}${indent}<release version="${version}" date="${date}">\n${indent}\t<description>\n${indent}\t\t<p>Describe what changed in ${version}.</p>\n${indent}\t</description>\n${indent}</release>\n`,
 			);

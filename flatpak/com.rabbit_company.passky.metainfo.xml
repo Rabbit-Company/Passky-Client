@@ -131,32 +131,28 @@
 
 	<screenshots>
 		<screenshot type="default">
-			<image type="source">https://cdn.passky.org/images/banner.png</image>
-			<caption>Password List</caption>
+			<image type="source">https://raw.githubusercontent.com/Rabbit-Company/Passky-Client/v10.0.0/flatpak/screenshots/vault.png</image>
+			<caption>Logins, passkeys, keys, notes and cards in one encrypted vault</caption>
 		</screenshot>
 		<screenshot>
-			<image type="source">https://cdn.passky.org/images/login-window.png</image>
-			<caption>Login</caption>
+			<image type="source">https://raw.githubusercontent.com/Rabbit-Company/Passky-Client/v10.0.0/flatpak/screenshots/sharing.png</image>
+			<caption>Folders shared with people you verified</caption>
 		</screenshot>
 		<screenshot>
-			<image type="source">https://cdn.passky.org/images/password-list-window.png</image>
-			<caption>Password List</caption>
+			<image type="source">https://raw.githubusercontent.com/Rabbit-Company/Passky-Client/v10.0.0/flatpak/screenshots/ssh-key.png</image>
+			<caption>Post-quantum SSH keys for the built-in SSH agent</caption>
 		</screenshot>
 		<screenshot>
-			<image type="source">https://cdn.passky.org/images/add-password-window.png</image>
-			<caption>Add Password</caption>
+			<image type="source">https://raw.githubusercontent.com/Rabbit-Company/Passky-Client/v10.0.0/flatpak/screenshots/generator.png</image>
+			<caption>Strong passwords from the generator</caption>
 		</screenshot>
 		<screenshot>
-			<image type="source">https://cdn.passky.org/images/generate-password-window.png</image>
-			<caption>Generate Password</caption>
+			<image type="source">https://raw.githubusercontent.com/Rabbit-Company/Passky-Client/v10.0.0/flatpak/screenshots/vault-dark.png</image>
+			<caption>Two factor codes next to their logins, also in the dark style</caption>
 		</screenshot>
 	</screenshots>
 
 	<content_rating type="oars-1.1" />
-
-	<metadata>
-		<value key="GnomeSoftware::popular-background">https://cdn.passky.org/images/banner.png</value>
-	</metadata>
 
 	<requires>
 		<display_length compare="gt">400</display_length>

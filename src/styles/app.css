@@ -5,6 +5,8 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
+	/* The sidebar layout starts at 960px, so a 1000px desktop window is not shown like a phone. */
+	--breakpoint-lg: 60rem;
 	--font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", Arial, sans-serif;
 	--font-mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
 	--animate-toast: toast 180ms ease-out;

@@ -157,7 +157,7 @@ export function vaultView(context: Context): HTMLElement {
 	});
 	const root = h("div", { class: "flex h-full" }, listPane, detailPane);
 
-	const wide = window.matchMedia("(min-width: 1024px)");
+	const wide = window.matchMedia("(min-width: 960px)");
 	let mounted = false;
 
 	const visible = () => searchEntries(filterEntries(account.entries, filter), query);

@@ -5,3 +5,5 @@ node_modules
 !/src-tauri/gen/android
 
 .env
+/flatpak/generated-sources.json
+/flatpak/screenshots/failed.png
