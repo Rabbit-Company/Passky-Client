@@ -1,8 +1,8 @@
-// Takes the screenshots Flathub shows: real GNOME windows in the default style, with demo data.
+// Takes the screenshots Flathub and the README show: real GNOME windows and pages in light and dark style, with demo data.
 //   bun run screenshots
 // Runs a headless GNOME Shell on a private D-Bus session, so nothing appears on your screen and your own
 // settings are not used. Needs GNOME Shell, python3-gobject, tauri-driver, WebKitWebDriver and Passky Server
-// next to this repository. Writes flatpak/screenshots/*.png.
+// next to this repository. Writes flatpak/screenshots/*.png for Flathub and docs/images/*.png for the README.
 
 import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,6 +20,7 @@ import { WebDriver } from "../tests/e2e/webdriver.ts";
 
 const root = join(import.meta.dir, "..");
 const output = join(root, "flatpak", "screenshots");
+const docs = join(root, "docs", "images");
 const application = join(root, "src-tauri", "target", "debug", "passky");
 const display = "passky-screenshots";
 const password = "Lantern-Orbit-Meadow-2026";
@@ -28,6 +29,10 @@ const sshPassphrase = "Harbor-Willow-Canyon-7";
 /** Flathub asks for windows of 1000x700 or smaller, shown here at twice the scale. The screen is larger, so GNOME does not maximize the window. */
 // The title bar adds about 38 pixels to the height.
 const windowSize = { width: 1000, height: 660 };
+const compactWindowSize = { width: 420, height: 660 };
+/** The README pictures show only the page, at the size of a laptop window and of the browser extension. */
+const readmeSize = { width: 1280, height: 800 };
+const compactSize = { width: 400, height: 640 };
 
 function run(command: string[], cwd = root): void {
 	const result = Bun.spawnSync(command, { cwd, stdout: "inherit", stderr: "inherit" });
@@ -255,13 +260,40 @@ class App {
 		);
 	}
 
-	async shot(name: string, url: string): Promise<void> {
+	async size(width: number, height: number): Promise<void> {
+		await this.driver.setWindowSize(width, height);
+		await Bun.sleep(500);
+	}
+
+	private async settle(url: string): Promise<void> {
 		await this.useOfficialName(url);
-		// An empty corner of the sidebar, so no row looks hovered.
-		await this.driver.moveMouse(4, 640);
+		// The top left corner, so no row or button looks hovered.
+		await this.driver.moveMouse(1, 1);
 		await Bun.sleep(700);
+	}
+
+	/** The whole GNOME window with its title bar and shadow, for Flathub. */
+	async window(name: string, url: string): Promise<void> {
+		await this.settle(url);
 		shell("shot", join(output, `${name}.png`));
 		console.log(`flatpak/screenshots/${name}.png`);
+	}
+
+	/** Only the page, for the README. */
+	async page(name: string, url: string): Promise<void> {
+		await this.settle(url);
+		await this.driver.screenshot(join(docs, `${name}.png`));
+		console.log(`docs/images/${name}.png`);
+	}
+
+	/** The vault list in the narrow layout, without an item open. */
+	async compactList(): Promise<void> {
+		await this.button("Vault");
+		await Bun.sleep(300);
+		if (await this.driver.execute<boolean>("return !!document.querySelector('article') && document.querySelector('article').offsetParent !== null")) {
+			await this.button("Back");
+		}
+		await this.driver.waitFor("return document.querySelectorAll('ul[role=list] > li').length > 0 && !document.querySelector('article')?.offsetParent");
 	}
 
 	async close(): Promise<void> {
@@ -291,36 +323,52 @@ async function inside(): Promise<void> {
 		await seed(server.url);
 		mkdirSync(output, { recursive: true });
 
-		const light = await App.open("light");
-		open.push(light);
 		failed = () => shell("shot", join(output, "failed.png"));
-		await light.signIn(server.url);
-		await light.row("github.com", "ziga.zajc", "Passkey");
-		await light.driver.waitFor("return /\\d{3} \\d{3}/.test(document.querySelector('article')?.textContent ?? '')");
-		await light.shot("vault", server.url);
+		const otpShown = "return /\\d{3} \\d{3}/.test(document.querySelector('article')?.textContent ?? '')";
 
-		await light.button("Sharing");
-		await light.row("Rabbit Company");
-		await light.driver.waitFor("return document.body.textContent.includes('rabbitpay.net')");
-		await light.shot("sharing", server.url);
+		for (const theme of ["light", "dark"] as const) {
+			const app = await App.open(theme);
+			open.push(app);
+			await app.signIn(server.url);
 
-		await light.button("Vault");
-		await light.row("Deploy server");
-		await light.driver.waitFor("return document.body.textContent.includes('SHA256:')");
-		await light.shot("ssh-key", server.url);
+			// The README shows each picture in the style of the reader's GitHub theme.
+			await app.size(readmeSize.width, readmeSize.height);
+			await app.row("github.com", "ziga.zajc", "Passkey");
+			await app.driver.waitFor(otpShown);
+			await app.page(`vault-${theme}`, server.url);
+			await app.button("Sharing");
+			await app.row("Rabbit Company");
+			await app.driver.waitFor("return document.body.textContent.includes('rabbitpay.net')");
+			await app.page(`sharing-${theme}`, server.url);
+			await app.size(compactSize.width, compactSize.height);
+			await app.compactList();
+			await app.page(`compact-${theme}`, server.url);
 
-		await light.button("Generator");
-		await Bun.sleep(500);
-		await light.shot("generator", server.url);
-		await light.close();
-
-		const dark = await App.open("dark");
-		open.push(dark);
-		await dark.signIn(server.url);
-		await dark.row("passky.org");
-		await dark.driver.waitFor("return /\\d{3} \\d{3}/.test(document.querySelector('article')?.textContent ?? '')");
-		await dark.shot("vault-dark", server.url);
-		await dark.close();
+			// Flathub: the default style first, then the dark style.
+			await app.size(windowSize.width, windowSize.height);
+			await app.button("Vault");
+			await app.row("github.com", "ziga.zajc", "Passkey");
+			await app.driver.waitFor(otpShown);
+			if (theme === "light") {
+				await app.window("vault", server.url);
+			} else {
+				await app.button("Sharing");
+				await app.row("Rabbit Company");
+				await app.driver.waitFor("return document.body.textContent.includes('rabbitpay.net')");
+				await app.window("sharing", server.url);
+				await app.button("Vault");
+				await app.row("Deploy server");
+				await app.driver.waitFor("return document.body.textContent.includes('SHA256:')");
+				await app.window("ssh-key", server.url);
+				await app.button("Generator");
+				await Bun.sleep(500);
+				await app.window("generator", server.url);
+				await app.size(compactWindowSize.width, compactWindowSize.height);
+				await app.compactList();
+				await app.window("compact", server.url);
+			}
+			await app.close();
+		}
 	} catch (error) {
 		failed();
 		throw error;

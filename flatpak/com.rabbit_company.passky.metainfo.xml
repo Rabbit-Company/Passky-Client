@@ -134,21 +134,21 @@
 			<image type="source">https://raw.githubusercontent.com/Rabbit-Company/Passky-Client/v10.0.0/flatpak/screenshots/vault.png</image>
 			<caption>Logins, passkeys, keys, notes and cards in one encrypted vault</caption>
 		</screenshot>
-		<screenshot>
+		<screenshot environment="gnome:dark">
 			<image type="source">https://raw.githubusercontent.com/Rabbit-Company/Passky-Client/v10.0.0/flatpak/screenshots/sharing.png</image>
 			<caption>Folders shared with people you verified</caption>
 		</screenshot>
-		<screenshot>
+		<screenshot environment="gnome:dark">
 			<image type="source">https://raw.githubusercontent.com/Rabbit-Company/Passky-Client/v10.0.0/flatpak/screenshots/ssh-key.png</image>
 			<caption>Post-quantum SSH keys for the built-in SSH agent</caption>
 		</screenshot>
-		<screenshot>
+		<screenshot environment="gnome:dark">
 			<image type="source">https://raw.githubusercontent.com/Rabbit-Company/Passky-Client/v10.0.0/flatpak/screenshots/generator.png</image>
 			<caption>Strong passwords from the generator</caption>
 		</screenshot>
-		<screenshot>
-			<image type="source">https://raw.githubusercontent.com/Rabbit-Company/Passky-Client/v10.0.0/flatpak/screenshots/vault-dark.png</image>
-			<caption>Two factor codes next to their logins, also in the dark style</caption>
+		<screenshot environment="gnome:dark">
+			<image type="source">https://raw.githubusercontent.com/Rabbit-Company/Passky-Client/v10.0.0/flatpak/screenshots/compact.png</image>
+			<caption>A layout for small windows</caption>
 		</screenshot>
 	</screenshots>
 

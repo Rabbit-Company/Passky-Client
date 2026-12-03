@@ -57,7 +57,7 @@ Test builds are not signed yet, so your system asks for confirmation the first t
     <td width="70%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/sharing-dark.png">
-        <img src="docs/images/sharing-light.png" alt="A shared Family folder with three members, their roles and three shared items">
+        <img src="docs/images/sharing-light.png" alt="A shared Rabbit Company folder with three members, their roles and three shared items">
       </picture>
     </td>
     <td width="30%">
