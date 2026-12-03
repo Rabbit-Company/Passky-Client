@@ -7,7 +7,8 @@ import type { Platform } from "../platform/platform.ts";
 
 export type Section = "vault" | "sharing" | "generator" | "transfer" | "settings";
 
-export type Screen = { name: "sign-in" } | { name: "register" } | { name: "locked" } | { name: "main"; section: Section };
+/** `renew` asks only for a second factor when the server session expired while the vault stayed unlocked. */
+export type Screen = { name: "sign-in" } | { name: "register" } | { name: "locked" } | { name: "renew" } | { name: "main"; section: Section };
 
 export interface Context {
 	platform: Platform;

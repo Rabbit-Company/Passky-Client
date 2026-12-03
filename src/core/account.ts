@@ -156,6 +156,14 @@ export abstract class Account {
 
 	async rememberSharing(_store: KeyValueStore): Promise<void> {}
 
+	/**
+	 * Starts a new server session after the old one expired, with the keys of the unlocked vault. Returns `null` when
+	 * that is enough, or the second factor the account asks for. Throws when the account can not renew its session.
+	 */
+	async renewSession(): Promise<SignInChallenge | null> {
+		throw new AccountError(ErrorCode.INVALID_TOKEN);
+	}
+
 	/** Set when the vault on the server does not match its index. */
 	get vaultProblem(): VaultProblem | null {
 		return null;

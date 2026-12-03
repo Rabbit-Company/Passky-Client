@@ -1,5 +1,5 @@
 import { SecretClipboard } from "../core/clipboard.ts";
-import { sessionEnded, type Account } from "../core/account.ts";
+import { sessionEnded, type Account, type SignInChallenge } from "../core/account.ts";
 import { restore } from "../core/connect.ts";
 import { shareErrors, watchErrors } from "../core/error-log.ts";
 import { readKeyData } from "../core/items.ts";
@@ -21,7 +21,7 @@ import { watchForUpdates } from "./components/update-prompt.ts";
 import type { Context, Screen, Section } from "./context.ts";
 import { replace } from "./dom.ts";
 import { resolveLanguage, setLanguage, t } from "./i18n.ts";
-import { lockedView, registerView, signInView } from "./views/auth.ts";
+import { lockedView, registerView, renewView, signInView } from "./views/auth.ts";
 import { forgetCopiedPasswords, generatorView } from "./views/generator.ts";
 import { settingsView, upgradeSecurity } from "./views/settings.ts";
 import { sharingView } from "./views/sharing.ts";
@@ -31,10 +31,14 @@ import { vaultView } from "./views/vault.ts";
 
 type AuthScreen = Exclude<Screen["name"], "main">;
 
+/** The second factor the server asks for to renew an expired session, shown by the `renew` screen. */
+let renewal: SignInChallenge | null = null;
+
 const authViews: Record<AuthScreen, (context: Context) => HTMLElement> = {
 	"sign-in": signInView,
 	register: registerView,
 	locked: lockedView,
+	renew: (context) => renewView(context, renewal!),
 };
 
 const sections: Record<Section, (context: Context) => HTMLElement> = {
@@ -200,10 +204,13 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 			clearBackLayers();
 
 			const account = context.account;
-			if ((screen.name === "main" || screen.name === "locked") && !account) return context.show({ name: "sign-in" });
+			if ((screen.name === "main" || screen.name === "locked" || screen.name === "renew") && !account) return context.show({ name: "sign-in" });
+			if (screen.name === "renew" && account?.locked) return context.show({ name: "locked" });
+			if (screen.name === "renew" && !renewal) return context.show({ name: "main", section: "vault" });
 			if (screen.name === "main" && account?.locked) return context.show({ name: "locked" });
 
 			current = screen;
+			if (screen.name !== "renew") renewal = null;
 			if (screen.name !== "main") forgetCopiedPasswords();
 			if (account) persist();
 			syncAgent();
@@ -264,11 +271,24 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 			.then(() => {
 				if (context.account === account && current.name === "main" && !document.querySelector("dialog[open]")) context.show(current);
 			})
-			.catch((caught) => {
+			.catch(async (caught) => {
 				if (context.account !== account || !sessionEnded(caught)) return;
-				context.setAccount(null);
-				context.show({ name: "sign-in" });
-				toast(t("sessionEnded"), "error", 6000);
+				// The vault is unlocked, so its keys can start a new session. Only a second factor may be missing.
+				let challenge: SignInChallenge | null;
+				try {
+					challenge = await account.renewSession();
+				} catch {
+					if (context.account !== account) return;
+					context.setAccount(null);
+					context.show({ name: "sign-in" });
+					return toast(t("sessionEnded"), "error", 6000);
+				}
+				if (context.account !== account) return;
+				if (challenge) {
+					renewal = challenge;
+					return context.show({ name: "renew" });
+				}
+				if (current.name === "main" && !document.querySelector("dialog[open]")) context.show(current);
 			});
 	};
 

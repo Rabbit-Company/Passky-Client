@@ -173,6 +173,16 @@ export class RestAccount extends Account {
 		};
 	}
 
+	override async renewSession(): Promise<SignInChallenge | null> {
+		const reopen = async () => {
+			await this.refresh();
+			return this;
+		};
+		const challenge = await this.session.renew();
+		if (!challenge) return (await reopen(), null);
+		return RestAccount.challenge(challenge, this.server, this.securityKeyDevice, reopen);
+	}
+
 	get locked(): boolean {
 		return this.session.locked;
 	}

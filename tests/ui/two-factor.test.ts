@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { emptyEntry } from "@rabbit-company/passky-api";
+import { emptyEntry, PasskySession } from "@rabbit-company/passky-api";
 import { generateTOTP } from "@rabbit-company/totp";
 
 import type { Account, SecurityKeys } from "../../src/core/account.ts";
@@ -160,6 +160,45 @@ describe.skipIf(serverMissing)("signing in with a second factor", () => {
 		expect(root.querySelector<HTMLElement>("input[name=backup-code]")!.closest("[hidden]")).toBeNull();
 		expect(root.querySelector<HTMLElement>("input[name=otp]")!.closest("[hidden]")).not.toBeNull();
 	});
+});
+
+describe.skipIf(serverMissing)("a session that expired while the vault was locked", () => {
+	test("asks only for a new code after unlocking", async () => {
+		// Three codes are used here and the server takes each only once: the current one, the next and the previous.
+		// Start early in a 30 second step, so all three stay valid until the end.
+		if (Date.now() % 30_000 > 15_000) await Bun.sleep(30_000 - (Date.now() % 30_000));
+		const now = Date.now();
+		const { username, account: owner } = await account();
+		const setup = await owner.startTotp();
+		await owner.confirmTotp(await generateTOTP(setup.secret, { timestamp: now }));
+
+		const context = await app();
+		await submitPassword(username);
+		await until(() => root.querySelector("input[name=otp]") !== null && !root.querySelector("input[name=password]"));
+		set(root, "input[name=otp]", await generateTOTP(setup.secret, { timestamp: now + 30_000 }));
+		root.querySelector("form")!.requestSubmit();
+		await until(() => context.account !== null);
+		const signedIn = context.account!;
+
+		// The server forgets the token, as it does after a long time.
+		const snapshot = (signedIn as unknown as { session: PasskySession }).session.snapshot();
+		await PasskySession.restore(snapshot).signOut();
+		signedIn.lock();
+		context.show({ name: "locked" });
+
+		set(root, "input[name=password]", password);
+		root.querySelector("form")!.requestSubmit();
+		await until(() => root.textContent?.includes("Your session expired") === true);
+		expect(context.account).toBe(signedIn);
+		expect(root.querySelector("input[name=password]")).toBeNull();
+
+		set(root, "input[name=otp]", await generateTOTP(setup.secret, { timestamp: now - 30_000 }));
+		root.querySelector("form")!.requestSubmit();
+		await until(() => root.querySelector("input[name=otp]") === null);
+		expect(context.account).toBe(signedIn);
+		expect(signedIn.locked).toBe(false);
+		await signedIn.refresh();
+	}, 30_000);
 });
 
 describe.skipIf(serverMissing)("security settings", () => {

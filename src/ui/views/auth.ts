@@ -245,7 +245,12 @@ function enter(context: Context, account: Account): Promise<void> {
 	});
 }
 
-function secondFactorStep(context: Context, challenge: SignInChallenge, back: () => void): HTMLElement {
+function secondFactorStep(
+	context: Context,
+	challenge: SignInChallenge,
+	back: () => void,
+	done: (account: Account) => Promise<void> | void = (account) => enter(context, account),
+): HTMLElement {
 	const compact = context.compact;
 	const { methods } = challenge;
 	let mode: "code" | "backup" = methods.code ? "code" : "backup";
@@ -296,7 +301,7 @@ function secondFactorStep(context: Context, challenge: SignInChallenge, back: ()
 		error.show(null);
 		setBusy(busy, true);
 		try {
-			await enter(context, await work());
+			await done(await work());
 		} catch (caught) {
 			error.show(describeError(caught));
 			setBusy(busy, false, label);
@@ -600,6 +605,27 @@ export function registerView(context: Context): HTMLElement {
 		{ title: t("createAccountTitle"), subtitle: t("tagline"), version: true },
 		form,
 		switchLink(t("haveAccount"), t("signIn"), () => context.show({ name: "sign-in" }), compact),
+	).root;
+}
+
+/**
+ * Shown when the server session expired while the vault stayed unlocked on this device, and the account asks for a
+ * second factor to start a new one. Only the second factor is needed, not the master password again.
+ */
+export function renewView(context: Context, challenge: SignInChallenge): HTMLElement {
+	const signOut = () => {
+		context.setAccount(null);
+		context.show({ name: "sign-in" });
+	};
+	const step = secondFactorStep(context, challenge, signOut, () => context.unlocked("password"));
+
+	return layout(
+		context,
+		{
+			title: t("twoFactorTitle"),
+			subtitle: t("sessionExpired"),
+		},
+		step,
 	).root;
 }
 
