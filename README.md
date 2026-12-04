@@ -16,15 +16,15 @@ Passky is a simple, modern, open source and secure password manager. This is the
 
 Get the newest version from the [releases page](https://github.com/Rabbit-Company/Passky-Client/releases), or use Passky in any browser at [vault.passky.org](https://vault.passky.org).
 
-| Platform        | File                                                   |
-| --------------- | ------------------------------------------------------ |
-| Windows         | `.exe` installer or `.msi`                             |
-| macOS           | `.dmg`, one app for Apple Silicon and Intel            |
-| Linux           | `.AppImage`, `.deb`, `.rpm` or `.flatpak`              |
-| Android         | `.apk`                                                 |
-| Chrome and Edge | `chromium.zip`                                         |
-| Firefox         | `firefox.zip`                                          |
-| Self-hosting    | `web.zip`, the web vault to serve from your own domain |
+| Platform        | File                                                                                                      |
+| --------------- | --------------------------------------------------------------------------------------------------------- |
+| Windows         | `.exe` installer or `.msi`                                                                                |
+| macOS           | `.dmg`, one app for Apple Silicon and Intel                                                               |
+| Linux           | `.AppImage`, `.deb`, `.rpm` or `.flatpak`                                                                 |
+| Android         | `.apk`                                                                                                    |
+| Chrome and Edge | `chromium.zip`                                                                                            |
+| Firefox         | `firefox.zip`                                                                                             |
+| Self-hosting    | `web.zip`, the web vault to serve from your own domain, or the `rabbitcompany/passky-client` Docker image |
 
 Passky works with the official servers in Europe and America, or with your own [Passky Server](https://github.com/Rabbit-Company/Passky-Server).
 
