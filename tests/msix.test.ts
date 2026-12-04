@@ -32,6 +32,11 @@ describe("the Microsoft Store package", () => {
 		expect([...manifest.getElementsByTagName("Resource")].map((resource) => resource.getAttribute("Language"))).toEqual([...languages]);
 	});
 
+	test("only asks for a large tile together with a wide one", () => {
+		const tile = element("uap:DefaultTile");
+		if (tile.hasAttribute("Square310x310Logo")) expect(tile.hasAttribute("Wide310x150Logo")).toBe(true);
+	});
+
 	test("escapes the description", () => {
 		expect(element("uap:VisualElements").getAttribute("Description")).toBe("Simple & secure");
 	});

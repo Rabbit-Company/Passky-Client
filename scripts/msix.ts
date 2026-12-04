@@ -19,7 +19,7 @@ export const storeIdentity = {
 } as const;
 
 /** Icons Tauri makes with `tauri icon`, under the names the manifest uses. */
-export const assets = ["StoreLogo.png", "Square44x44Logo.png", "Square71x71Logo.png", "Square150x150Logo.png", "Square310x310Logo.png"] as const;
+export const assets = ["StoreLogo.png", "Square44x44Logo.png", "Square71x71Logo.png", "Square150x150Logo.png"] as const;
 
 /** The languages Passky speaks. The Store only shows listings in languages the package declares. */
 export const languages = ["en-US", "sl-SI", "de-DE", "fr-FR"] as const;
@@ -60,7 +60,8 @@ ${languages.map((language) => `\t\t<Resource Language="${language}" />`).join("\
 				BackgroundColor="transparent"
 				Square150x150Logo="Assets\\Square150x150Logo.png"
 				Square44x44Logo="Assets\\Square44x44Logo.png">
-				<uap:DefaultTile Square71x71Logo="Assets\\Square71x71Logo.png" Square310x310Logo="Assets\\Square310x310Logo.png" />
+				<!-- A large tile would also need a wide one, which Tauri does not make. -->
+				<uap:DefaultTile Square71x71Logo="Assets\\Square71x71Logo.png" />
 			</uap:VisualElements>
 		</Application>
 	</Applications>
