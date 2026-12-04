@@ -5,6 +5,8 @@
 //     docs/store/chromium/small-tile.png    Chrome Web Store small promo tile (440x280)
 //     docs/store/chromium/marquee.png       Chrome Web Store marquee promo tile (1400x560)
 //     fastlane/metadata/android/en-US/images/  F-Droid feature graphic (1024x500) and phone screenshots
+//     docs/store/microsoft/                 Microsoft Store screenshots (2560x1600), poster art (1440x2160), box art
+//                                           (2160x2160) and app tile icon (300x300)
 // Run bun run screenshots first when the interface changed. Needs rsvg-convert and ImageMagick.
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -138,6 +140,7 @@ export function storeImages(): StoreImage[] {
 	const vaultDark = picture("docs/images/vault-dark.png", 2560, 1600);
 	const vaultLight = picture("docs/images/vault-light.png", 2560, 1600);
 	const sharing = picture("docs/images/sharing-dark.png", 2560, 1600);
+	const sharingLight = picture("docs/images/sharing-light.png", 2560, 1600);
 	const compactDark = picture("docs/images/compact-dark.png", 800, 1280);
 	const compactLight = picture("docs/images/compact-light.png", 800, 1280);
 	// The Flathub screenshot without its window frame.
@@ -204,7 +207,52 @@ export function storeImages(): StoreImage[] {
 		);
 	})();
 
+	/** A picture filling the whole image, cropped where it has a crop. */
+	const full = (picture: Picture, width: number, height: number) => {
+		const crop = picture.crop ?? { x: 0, y: 0, width: picture.width, height: picture.height };
+		return svg(
+			width,
+			height,
+			`<svg width="${width}" height="${height}" viewBox="${crop.x} ${crop.y} ${crop.width} ${crop.height}" preserveAspectRatio="xMidYMid slice"><image width="${picture.width}" height="${picture.height}" xlink:href="${picture.href}"/></svg>`,
+		);
+	};
+
+	/** The icon and the name in the middle, for the Microsoft Store logos. */
+	const centeredBrand = (width: number, iconSize: number, iconY: number, nameSize: number, tagline: string[], taglineSize: number) =>
+		[
+			`<image x="${width / 2 - iconSize / 2}" y="${iconY}" width="${iconSize}" height="${iconSize}" xlink:href="${icon}"/>`,
+			text("Passky", width / 2, iconY + iconSize + nameSize * 1.25, nameSize, { weight: 700, anchor: "middle" }),
+			...tagline.map((line, index) =>
+				text(line, width / 2, iconY + iconSize + nameSize * 1.25 + taglineSize * (1.9 + index * 1.35), taglineSize, { color: "#c7d0ff", anchor: "middle" }),
+			),
+		].join("\n");
+
+	const poster = (() => {
+		const width = 1440;
+		const height = 2160;
+		return svg(
+			width,
+			height,
+			[
+				background(width, height, { x: 0.5, y: 0.7 }),
+				centeredBrand(width, 240, 170, 150, ["Your passwords, passkeys", "and keys in one vault"], 66),
+				screenshot(compactDark, { x: 320, y: 1000, width: 800, height: 1280 }, 32),
+			].join("\n"),
+		);
+	})();
+
+	const boxArt = (() => {
+		const size = 2160;
+		return svg(size, size, [background(size, size, { x: 0.5, y: 0.4 }), centeredBrand(size, 760, 470, 260, [], 0)].join("\n"));
+	})();
+
+	const tileIcon = (() => {
+		const size = 300;
+		return svg(size, size, [background(size, size, { x: 0.5, y: 0.4 }), `<image x="45" y="45" width="210" height="210" xlink:href="${icon}"/>`].join("\n"));
+	})();
+
 	const chromium = "docs/store/chromium";
+	const microsoft = "docs/store/microsoft";
 	const fdroid = "fastlane/metadata/android/en-US/images";
 	return [
 		{ path: "snap/local/banner.png", width: 2160, height: 720, svg: banner },
@@ -223,6 +271,14 @@ export function storeImages(): StoreImage[] {
 		{ path: `${fdroid}/featureGraphic.png`, width: 1024, height: 500, svg: featureGraphic },
 		{ path: `${fdroid}/phoneScreenshots/1-vault-dark.png`, width: 800, height: 1280, svg: plain(compactDark) },
 		{ path: `${fdroid}/phoneScreenshots/2-vault-light.png`, width: 800, height: 1280, svg: plain(compactLight) },
+		{ path: `${microsoft}/screenshot-1-vault.png`, width: 2560, height: 1600, svg: full(vaultDark, 2560, 1600) },
+		{ path: `${microsoft}/screenshot-2-sharing.png`, width: 2560, height: 1600, svg: full(sharing, 2560, 1600) },
+		{ path: `${microsoft}/screenshot-3-generator.png`, width: 2560, height: 1600, svg: full(generator, 2560, 1600) },
+		{ path: `${microsoft}/screenshot-4-light.png`, width: 2560, height: 1600, svg: full(vaultLight, 2560, 1600) },
+		{ path: `${microsoft}/screenshot-5-sharing-light.png`, width: 2560, height: 1600, svg: full(sharingLight, 2560, 1600) },
+		{ path: `${microsoft}/poster-art.png`, width: 1440, height: 2160, svg: poster },
+		{ path: `${microsoft}/box-art.png`, width: 2160, height: 2160, svg: boxArt },
+		{ path: `${microsoft}/app-tile-icon.png`, width: 300, height: 300, svg: tileIcon },
 	];
 }
 
