@@ -1,12 +1,9 @@
 {
 	"$schema": "../gen/schemas/desktop-schema.json",
 	"identifier": "main",
-	"description": "The Passky window may only use the clipboard and manage its own frame: theme, move, minimize, maximize and close. Links go through the open_url command.",
+	"description": "The Passky window may only manage its own frame: theme, move, minimize, maximize and close. Links go through the open_url command and copying through clipboard_write and clipboard_clear.",
 	"windows": ["main"],
 	"permissions": [
-		"clipboard-manager:allow-write-text",
-		"clipboard-manager:allow-read-text",
-		"clipboard-manager:allow-clear",
 		"core:window:allow-set-theme",
 		"core:window:allow-start-dragging",
 		"core:window:allow-internal-toggle-maximize",

@@ -1,7 +1,6 @@
 import { onBackButtonPress } from "@tauri-apps/api/app";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { clear, readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 
 import { androidPasskeyChannel, type AndroidPasskeyRequest } from "./android-passkeys.ts";
 import { lockedSnapshot, snapshotKeys } from "../core/snapshot-lock.ts";
@@ -169,11 +168,8 @@ export async function tauriPlatform(): Promise<Platform> {
 	return {
 		name: "app",
 		store: localStore(),
-		copy: (text) => writeText(text),
-		async clearClipboard(expected) {
-			const current = await readText().catch(() => null);
-			if (current === null || current === expected) await clear();
-		},
+		copy: (text) => invoke("clipboard_write", { text }),
+		clearClipboard: (expected) => invoke("clipboard_clear", { expected }),
 		openUrl: (url) => invoke("open_url", { url }),
 		saveFile: android
 			? (file) =>

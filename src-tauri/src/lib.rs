@@ -1,4 +1,5 @@
 mod biometrics;
+mod clipboard;
 mod commands;
 mod mobile;
 mod profile;
@@ -31,6 +32,8 @@ pub fn run() {
 		.manage(biometrics::Biometrics::default())
 		.invoke_handler(tauri::generate_handler![
 			commands::open_url,
+			clipboard::clipboard_write,
+			clipboard::clipboard_clear,
 			commands::loopback_only,
 			commands::custom_title_bar,
 			mobile::android_bars,
