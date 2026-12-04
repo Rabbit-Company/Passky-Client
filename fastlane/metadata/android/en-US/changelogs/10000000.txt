@@ -1,0 +1,8 @@
+Passky 10 is rebuilt from the ground up and needs Passky Server 10.1 or newer.
+
+- Store passkeys, SSH keys, PGP keys, secure notes and payment cards next to your passwords
+- Autofill and passkeys in apps and browsers
+- Share folders with people you verified, protected by post-quantum encryption
+- Built-in authenticator for two factor codes
+- Unlock with your fingerprint
+- Find weak, reused and old passwords

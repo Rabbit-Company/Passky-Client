@@ -1,0 +1,1 @@
+Copying works again in the Flatpak and Snap versions on Linux. Nothing changed on Android.

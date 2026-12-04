@@ -4,6 +4,7 @@
 //     docs/store/chromium/screenshot-*.png  Chrome Web Store screenshots (1280x800)
 //     docs/store/chromium/small-tile.png    Chrome Web Store small promo tile (440x280)
 //     docs/store/chromium/marquee.png       Chrome Web Store marquee promo tile (1400x560)
+//     fastlane/metadata/android/en-US/images/  F-Droid feature graphic (1024x500) and phone screenshots
 // Run bun run screenshots first when the interface changed. Needs rsvg-convert and ImageMagick.
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -137,7 +138,8 @@ export function storeImages(): StoreImage[] {
 	const vaultDark = picture("docs/images/vault-dark.png", 2560, 1600);
 	const vaultLight = picture("docs/images/vault-light.png", 2560, 1600);
 	const sharing = picture("docs/images/sharing-dark.png", 2560, 1600);
-	const compact = picture("docs/images/compact-dark.png", 800, 1280);
+	const compactDark = picture("docs/images/compact-dark.png", 800, 1280);
+	const compactLight = picture("docs/images/compact-light.png", 800, 1280);
 	// The Flathub screenshot without its window frame.
 	const generator = picture("flatpak/screenshots/generator.png", 2104, 1498, { x: 52, y: 120, width: 2000, height: 1250 });
 
@@ -169,6 +171,24 @@ export function storeImages(): StoreImage[] {
 		);
 	})();
 
+	const featureGraphic = (() => {
+		const width = 1024;
+		const height = 500;
+		return svg(
+			width,
+			height,
+			[
+				background(width, height, { x: 0.75, y: 0.55 }),
+				screenshot(compactDark, { x: 640, y: 70, width: 300, height: 480 }, 16, -3),
+				brand(icon, 70, 120, 0.62, ["Your passwords, passkeys", "and keys in one vault"]),
+			].join("\n"),
+		);
+	})();
+
+	/** A picture at its own size, so the stores get it without an alpha channel. */
+	const plain = (picture: Picture) =>
+		svg(picture.width, picture.height, `<image width="${picture.width}" height="${picture.height}" xlink:href="${picture.href}"/>`);
+
 	const smallTile = (() => {
 		const width = 440;
 		const height = 280;
@@ -185,6 +205,7 @@ export function storeImages(): StoreImage[] {
 	})();
 
 	const chromium = "docs/store/chromium";
+	const fdroid = "fastlane/metadata/android/en-US/images";
 	return [
 		{ path: "snap/local/banner.png", width: 2160, height: 720, svg: banner },
 		{ path: `${chromium}/screenshot-1-vault.png`, width: 1280, height: 800, svg: captioned("Everything in one encrypted vault", vaultDark) },
@@ -192,13 +213,16 @@ export function storeImages(): StoreImage[] {
 			path: `${chromium}/screenshot-2-popup.png`,
 			width: 1280,
 			height: 800,
-			svg: popup(["Fill in logins", "from the toolbar"], ["Logins, two factor codes and", "payment cards, on any website"], compact),
+			svg: popup(["Fill in logins", "from the toolbar"], ["Logins, two factor codes and", "payment cards, on any website"], compactDark),
 		},
 		{ path: `${chromium}/screenshot-3-sharing.png`, width: 1280, height: 800, svg: captioned("Share folders with people you verified", sharing) },
 		{ path: `${chromium}/screenshot-4-generator.png`, width: 1280, height: 800, svg: captioned("Strong passwords in one click", generator) },
 		{ path: `${chromium}/screenshot-5-light.png`, width: 1280, height: 800, svg: captioned("Light or dark, as you like", vaultLight) },
 		{ path: `${chromium}/small-tile.png`, width: 440, height: 280, svg: smallTile },
 		{ path: `${chromium}/marquee.png`, width: 1400, height: 560, svg: marquee },
+		{ path: `${fdroid}/featureGraphic.png`, width: 1024, height: 500, svg: featureGraphic },
+		{ path: `${fdroid}/phoneScreenshots/1-vault-dark.png`, width: 800, height: 1280, svg: plain(compactDark) },
+		{ path: `${fdroid}/phoneScreenshots/2-vault-light.png`, width: 800, height: 1280, svg: plain(compactLight) },
 	];
 }
 
