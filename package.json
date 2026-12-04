@@ -17,6 +17,7 @@
 		"screenshots": "bun run scripts/screenshots.ts",
 		"store-images": "bun run scripts/store-images.ts",
 		"flatpak": "bun run scripts/flatpak.ts",
+		"msix": "bun run scripts/msix.ts",
 		"format": "bun fmt && cargo fmt --manifest-path src-tauri/Cargo.toml",
 		"dev": "bun run scripts/build.ts --watch",
 		"tauri": "tauri",

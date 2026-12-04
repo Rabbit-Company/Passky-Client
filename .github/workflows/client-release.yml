@@ -105,6 +105,43 @@ jobs:
           tauriScript: bunx tauri
           args: ${{ steps.options.outputs.args }}
 
+  # The Microsoft Store package. The Store signs and updates it, so it is built
+  # without the updater and uploaded by hand in Partner Center.
+  msix:
+    needs: test
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Build the app
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+          cargo build --release --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+
+      - name: Pack the MSIX
+        run: bun run msix
+
+      - name: Upload the MSIX
+        uses: softprops/action-gh-release@v3
+        with:
+          files: dist/msix/Passky_*_x64.msix
+
   android:
     needs: test
     runs-on: ubuntu-24.04
@@ -279,6 +316,21 @@ jobs:
         with:
           name: web-app
           path: dist
+
+      # The image comes with the SDK installed in a lower layer of its file system,
+      # where folders can not be renamed. Updating the SDK renames them, so the build
+      # fails with "Invalid cross-device link" once Flathub has a newer SDK than the
+      # image. A copy lives in the container's own layer, where renaming works.
+      - name: Make the preinstalled runtimes updatable
+        run: |
+          for installation in /var/lib/flatpak "$HOME/.local/share/flatpak"; do
+            if [ -d "$installation" ]; then
+              du -sh "$installation"
+              cp -a "$installation" "$installation.copy"
+              rm -rf "$installation"
+              mv "$installation.copy" "$installation"
+            fi
+          done
 
       - name: Build
         uses: flatpak/flatpak-github-actions/flatpak-builder@v6
