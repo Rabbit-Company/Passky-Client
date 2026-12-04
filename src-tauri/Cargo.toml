@@ -1,6 +1,6 @@
 [package]
 name = "passky"
-version = "10.0.0"
+version = "10.0.1"
 description = "Passky password manager"
 authors = ["Rabbit Company <info@rabbit-company.com>"]
 license = "EUPL-1.2"
