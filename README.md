@@ -39,6 +39,29 @@ Test builds are not signed yet, so your system asks for confirmation the first t
 - **Chrome and Edge:** unzip `chromium.zip`, open `chrome://extensions`, turn on developer mode and select "Load unpacked".
 - **Firefox:** open `about:debugging`, select "This Firefox", then "Load Temporary Add-on" and choose `firefox.zip`. Firefox removes it again when it restarts.
 
+### Self-hosting the web vault with Docker
+
+The web vault is published on Docker Hub as [`rabbitcompany/passky-client`](https://hub.docker.com/r/rabbitcompany/passky-client), for amd64 and arm64.
+
+```sh
+mkdir passky-client && cd passky-client
+curl -O https://raw.githubusercontent.com/Rabbit-Company/Passky-Client/main/docker-compose.yml
+docker compose up -d
+```
+
+The vault is now at `http://localhost:8081`. To change the port, edit `8081` in `docker-compose.yml`.
+
+Browsers only allow the vault's encryption on HTTPS pages and on `localhost`. To use it from other devices, put it behind a reverse proxy with HTTPS, such as BurrowGate, Caddy, nginx or Cloudflare Tunnel. Your Passky Server needs HTTPS too, because an HTTPS page can not talk to an HTTP server.
+
+To update:
+
+```sh
+docker compose pull
+docker compose up -d
+```
+
+The `latest` tag follows the main branch. To stay on releases, use a version tag such as `rabbitcompany/passky-client:10`, which follows every Passky 10 release, or `rabbitcompany/passky-client:10.0.3`.
+
 ## Features
 
 - **One vault for everything:** logins, passkeys, SSH keys, PGP keys, secure notes and payment cards, all encrypted on your device.
