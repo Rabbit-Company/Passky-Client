@@ -66,6 +66,10 @@ parts:
       craftctl set version="$(sed -n 's/^\t"version": "\(.*\)",$/\1/p' package.json)"
     override-build: |
       set -eu
+      # The gnome extension puts the SDK's libc on LD_LIBRARY_PATH, which breaks host programs such as rustup and
+      # cargo when the SDK and the builder are on different glibc updates. The build finds the SDK through
+      # PKG_CONFIG_PATH instead.
+      unset LD_LIBRARY_PATH
       curl -fsSL https://bun.sh/install | bash -s "bun-v1.4.5"
       export PATH="$HOME/.bun/bin:$PATH"
       rustup toolchain install stable --profile minimal
