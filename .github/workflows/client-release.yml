@@ -158,6 +158,11 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      # Keeps Gradle's downloads between releases. Maven Central limits how often
+      # the shared GitHub runners may download, and answers 429 when they ask too much.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
       - name: Set up the Android SDK
         uses: android-actions/setup-android@v4
 
@@ -198,8 +203,15 @@ jobs:
             echo "keyPassword=$ANDROID_KEY_PASSWORD"
           } > src-tauri/gen/android/keystore.properties
 
+      # Tries again when Maven Central turns the runner away for a moment.
       - name: Build
-        run: bunx tauri android build --apk
+        run: |
+          for attempt in 1 2 3; do
+            bunx tauri android build --apk && exit 0
+            echo "::warning::The Android build failed, attempt $attempt of 3"
+            sleep $((attempt * 60))
+          done
+          exit 1
         env:
           NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/29.0.14206865
 
