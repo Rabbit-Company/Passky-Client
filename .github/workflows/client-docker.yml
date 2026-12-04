@@ -2,25 +2,51 @@ name: Client web vault to Docker hub
 
 # Publishes rabbitcompany/passky-client:latest after the tests pass on main.
 # Releases publish the version tags from client-release.yml.
+# Run it by hand with a release tag, such as v10.0.3, to publish that release's
+# version and major tags again.
 on:
   workflow_run:
     workflows: [Client tests]
     types: [completed]
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish, such as v10.0.3
+        required: true
 
 permissions:
   contents: read
 
 jobs:
   docker:
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.event.workflow_run.head_sha }}
+
+      # A release made before the Docker image existed has no Dockerfile, so the
+      # Docker files always come from the branch the workflow runs on.
+      - name: Take the Docker files from the workflow's branch
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          git fetch --depth=1 origin "$GITHUB_SHA"
+          git checkout FETCH_HEAD -- Dockerfile .dockerignore docker
+
+      - name: Docker metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: rabbitcompany/passky-client
+          flavor: latest=false
+          tags: |
+            type=raw,value=latest,enable=${{ github.event_name != 'workflow_dispatch' }}
+            type=semver,pattern={{version}},value=${{ inputs.tag }},enable=${{ github.event_name == 'workflow_dispatch' }}
+            type=semver,pattern={{major}},value=${{ inputs.tag }},enable=${{ github.event_name == 'workflow_dispatch' }}
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
@@ -40,4 +66,5 @@ jobs:
           context: .
           push: true
           platforms: linux/amd64,linux/arm64
-          tags: rabbitcompany/passky-client:latest
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
