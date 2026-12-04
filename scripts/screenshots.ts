@@ -340,6 +340,15 @@ async function inside(): Promise<void> {
 			await app.row("Rabbit Company");
 			await app.driver.waitFor("return document.body.textContent.includes('rabbitpay.net')");
 			await app.page(`sharing-${theme}`, server.url);
+			await app.button("Generator");
+			await Bun.sleep(500);
+			await app.page(`generator-${theme}`, server.url);
+			await app.button("Import and export");
+			await Bun.sleep(500);
+			await app.page(`import-export-${theme}`, server.url);
+			await app.button("Settings");
+			await Bun.sleep(500);
+			await app.page(`settings-${theme}`, server.url);
 			await app.size(compactSize.width, compactSize.height);
 			await app.compactList();
 			await app.page(`compact-${theme}`, server.url);
