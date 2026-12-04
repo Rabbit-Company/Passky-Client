@@ -2,7 +2,8 @@
 //   bun run msix   after building the app without the updater, which the release workflow does:
 //                    bun run build
 //                    cargo build --release --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
-//                  writes dist/msix/Passky_<version>_x64.msix. Upload it to the Passky product in Partner Center.
+//                  writes dist/msix/Passky_<version>_x64.msixbundle. Upload it to the Passky product in Partner Center.
+// The Store takes only bundles for Passky, since the first package it published was one. The bundle holds the x64 package.
 // The Store signs the package and updates the app, so it is not signed here and has no updater.
 // Packing needs makeappx.exe from the Windows SDK. Elsewhere it only writes the folder that would be packed.
 
@@ -107,9 +108,16 @@ if (import.meta.main) {
 	if (!tool) {
 		console.log(`Wrote ${layout}. Packing needs makeappx.exe from the Windows SDK.`);
 	} else {
-		const msix = join(output, `Passky_${version}_x64.msix`);
-		const result = Bun.spawnSync([tool, "pack", "/d", layout, "/p", msix, "/o"], { stdout: "inherit", stderr: "inherit" });
-		if (result.exitCode !== 0) throw new Error("makeappx failed");
-		console.log(`Wrote ${msix}. Upload it to the Passky product in Partner Center.`);
+		const run = (...args: string[]) => {
+			const result = Bun.spawnSync([tool, ...args], { stdout: "inherit", stderr: "inherit" });
+			if (result.exitCode !== 0) throw new Error(`makeappx ${args[0]} failed`);
+		};
+		// The bundle is made from a folder holding only the packages it should contain.
+		const packages = join(output, "packages");
+		mkdirSync(packages);
+		run("pack", "/d", layout, "/p", join(packages, `Passky_${version}_x64.msix`), "/o");
+		const bundle = join(output, `Passky_${version}_x64.msixbundle`);
+		run("bundle", "/d", packages, "/p", bundle, "/bv", msixVersion(version), "/o");
+		console.log(`Wrote ${bundle}. Upload it to the Passky product in Partner Center.`);
 	}
 }

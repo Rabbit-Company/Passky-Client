@@ -134,13 +134,13 @@ jobs:
           bun run build
           cargo build --release --locked --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
 
-      - name: Pack the MSIX
+      - name: Pack the MSIX bundle
         run: bun run msix
 
-      - name: Upload the MSIX
+      - name: Upload the MSIX bundle
         uses: softprops/action-gh-release@v3
         with:
-          files: dist/msix/Passky_*_x64.msix
+          files: dist/msix/Passky_*_x64.msixbundle
 
   android:
     needs: test
