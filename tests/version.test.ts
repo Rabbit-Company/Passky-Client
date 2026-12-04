@@ -30,9 +30,10 @@ describe("the app version", () => {
 		expect(readVersionFiles(root).metainfo).not.toContain("Describe what changed");
 	});
 
-	test("comes from Cargo.toml, not a second copy in tauri.conf.json", () => {
+	test("reaches Tauri from package.json, not a second copy in tauri.conf.json", () => {
+		// Without a version in tauri.conf.json, Tauri writes no tauri.properties and Android builds get version 1.0.
 		const config = JSON.parse(readFileSync(join(root, "src-tauri", "tauri.conf.json"), "utf8"));
-		expect(config.version).toBeUndefined();
+		expect(config.version).toBe("../package.json");
 	});
 });
 
