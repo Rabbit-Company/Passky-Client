@@ -37,6 +37,9 @@ apps:
     extensions: [gnome]
     plugs:
       - network
+      # WebKit asks the portal whether the computer is online. Without this plug the portal refuses and WebKit fails
+      # every request as offline.
+      - network-status
       # Security keys and YubiKeys
       - u2f-devices
       # The system keyring. Not connected on its own: snap connect passky:password-manager-service
