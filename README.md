@@ -51,7 +51,7 @@ docker compose up -d
 
 The vault is now at `http://localhost:8081`. To change the port, edit `8081` in `docker-compose.yml`.
 
-Browsers only allow the vault's encryption on HTTPS pages and on `localhost`. To use it from other devices, put it behind a reverse proxy with HTTPS, such as BurrowGate, Caddy, nginx or Cloudflare Tunnel. Your Passky Server needs HTTPS too, because an HTTPS page can not talk to an HTTP server.
+Over plain HTTP the vault works, but browsers allow SSH keys, PGP key generation, passkeys and clearing the clipboard only on HTTPS pages and on `localhost`. To use the vault from other devices, put it behind a reverse proxy with HTTPS, such as BurrowGate, Caddy, nginx or Cloudflare Tunnel. Your Passky Server needs HTTPS too, because an HTTPS page can not talk to an HTTP server.
 
 To update:
 

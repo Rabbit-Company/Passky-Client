@@ -3,18 +3,14 @@ import { authenticate, isSupported, register } from "@rabbit-company/webauthn/br
 import { h } from "../ui/dom.ts";
 import type { Platform } from "./platform.ts";
 import { localStore } from "./storage.ts";
+import { clearText, copyText } from "./web-clipboard.ts";
 
 export function webPlatform(): Platform {
 	return {
 		name: "web",
 		store: localStore(),
-		copy: (text) => navigator.clipboard.writeText(text),
-		async clearClipboard(expected) {
-			try {
-				if ((await navigator.clipboard.readText()) !== expected) return;
-			} catch {}
-			await navigator.clipboard.writeText("").catch(() => undefined);
-		},
+		copy: (text) => copyText(text),
+		clearClipboard: (expected) => clearText(expected),
 		async openUrl(url) {
 			window.open(url, "_blank", "noopener,noreferrer");
 		},
