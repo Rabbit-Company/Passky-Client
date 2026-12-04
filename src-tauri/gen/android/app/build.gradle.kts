@@ -26,7 +26,9 @@ android {
     namespace = "com.rabbitcompany.passky"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "true"
-        applicationId = "com.rabbitcompany.passky"
+        // Google Play has Passky as org.passky.app, because the old Passky Android still holds
+        // com.rabbitcompany.passky there. The release workflow sets it with ORG_GRADLE_PROJECT_passkyApplicationId.
+        applicationId = project.findProperty("passkyApplicationId")?.toString() ?: "com.rabbitcompany.passky"
         minSdk = 28
         targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()

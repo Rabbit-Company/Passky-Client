@@ -210,10 +210,25 @@ jobs:
           suffix=$([[ "$apk" == *unsigned* ]] && echo "_unsigned" || echo "")
           cp "$apk" "Passky_${version}_android${suffix}.apk"
 
+      # Google Play takes only app bundles, signed with the upload key, and has
+      # Passky as org.passky.app: the old Passky Android still holds
+      # com.rabbitcompany.passky there.
+      - name: Build for Google Play
+        if: env.SIGNED == 'true'
+        run: |
+          bunx tauri android build --aab
+          version="${GITHUB_REF_NAME#v}"
+          cp src-tauri/gen/android/app/build/outputs/bundle/universalRelease/app-universal-release.aab "Passky_${version}_google_play.aab"
+        env:
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/29.0.14206865
+          ORG_GRADLE_PROJECT_passkyApplicationId: org.passky.app
+
       - name: Upload
         uses: softprops/action-gh-release@v3
         with:
-          files: Passky_*_android*.apk
+          files: |
+            Passky_*_android*.apk
+            Passky_*_google_play.aab
 
   browser:
     needs: test
