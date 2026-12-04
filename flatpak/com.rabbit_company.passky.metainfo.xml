@@ -35,6 +35,11 @@
 	</developer>
 
 	<releases>
+		<release version="10.0.2" date="2026-12-04">
+			<description>
+				<p>No changes in the app. This release brings the new Passky listing to F-Droid.</p>
+			</description>
+		</release>
 		<release version="10.0.1" date="2026-12-04">
 			<description>
 				<p>Copying passwords and other secrets works again in the Flatpak and Snap versions on Wayland desktops such as GNOME.</p>

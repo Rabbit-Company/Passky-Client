@@ -1,0 +1,1 @@
+Passky now comes from the new Passky-Client project, with a new description and screenshots. No changes in the app.
