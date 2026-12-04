@@ -22,6 +22,7 @@ import type { Context } from "../context.ts";
 import { cx, h, replace, type Child } from "../dom.ts";
 import { currentLanguage, describeError, languages, passwordCount, plural, t, type Language } from "../i18n.ts";
 import { icon, type IconName } from "../icons.ts";
+import { openLegal } from "../legal.ts";
 import { pageHeader } from "./shell.ts";
 
 type Tone = "normal" | "danger";
@@ -1310,6 +1311,26 @@ export function settingsView(context: Context): HTMLElement {
 			updatesSection(context),
 			dangerSection(context),
 			metaLine([t("appName"), t("version", { version: context.version })], "justify-center text-xs text-gray-400 dark:text-gray-500"),
+			h(
+				"div",
+				{ class: "-mt-2 flex justify-center gap-4" },
+				(
+					[
+						["TermsOfService", "termsOfService"],
+						["PrivacyPolicy", "privacyPolicy"],
+					] as const
+				).map(([page, label]) =>
+					h(
+						"button",
+						{
+							class: "text-xs text-gray-400 underline-offset-2 hover:underline dark:text-gray-500",
+							attrs: { type: "button" },
+							on: { click: () => openLegal(context, page) },
+						},
+						t(label),
+					),
+				),
+			),
 		);
 		if (scroller) scroller.scrollTop = top;
 	};

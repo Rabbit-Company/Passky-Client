@@ -6,6 +6,7 @@ import { memoryStore } from "../../src/platform/storage.ts";
 import { startApp } from "../../src/ui/app.ts";
 import type { Context } from "../../src/ui/context.ts";
 import { serverMissing, startServer } from "../support/server.ts";
+import { legalUrl } from "../../src/ui/legal.ts";
 import { testPlatform } from "./support.ts";
 
 const fast = { memory: 19_456, iterations: 2, parallelism: 1 };
@@ -77,5 +78,21 @@ describe.skipIf(serverMissing)("changing a preference", () => {
 		await until(() => dark() !== before);
 		expect(dark().getAttribute("aria-checked")).toBe("true");
 		expect(document.activeElement).toBe(dark());
+	});
+});
+
+describe.skipIf(serverMissing)("the legal links", () => {
+	const click = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === label)!.click();
+
+	test("open the terms of service and the privacy policy, which Google Play requires inside the app", () => {
+		click("Terms of service");
+		click("Privacy policy");
+		expect((context.platform as ReturnType<typeof testPlatform>).opened).toEqual(["https://passky.org/TermsOfService", "https://passky.org/PrivacyPolicy"]);
+	});
+
+	test("point Slovenian users to the Slovenian version", () => {
+		expect(legalUrl("PrivacyPolicy", "sl")).toBe("https://passky.org/PrivacyPolicy-sl");
+		expect(legalUrl("TermsOfService", "sl")).toBe("https://passky.org/TermsOfService-sl");
+		expect(legalUrl("TermsOfService", "de")).toBe("https://passky.org/TermsOfService");
 	});
 });

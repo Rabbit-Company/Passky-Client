@@ -4,7 +4,8 @@
 //     docs/store/chromium/screenshot-*.png  Chrome Web Store screenshots (1280x800)
 //     docs/store/chromium/small-tile.png    Chrome Web Store small promo tile (440x280)
 //     docs/store/chromium/marquee.png       Chrome Web Store marquee promo tile (1400x560)
-//     fastlane/metadata/android/en-US/images/  F-Droid feature graphic (1024x500) and phone screenshots
+//     fastlane/metadata/android/en-US/images/  Google Play and F-Droid feature graphic (1024x500), phone screenshots
+//                                              (1080x1920) and 7 and 10 inch tablet screenshots (1920x1080, 2560x1440)
 //     docs/store/microsoft/                 Microsoft Store screenshots (2560x1600), poster art (1440x2160), box art
 //                                           (2160x2160) and app tile icon (300x300)
 // Run bun run screenshots first when the interface changed. Needs rsvg-convert and ImageMagick.
@@ -188,10 +189,6 @@ export function storeImages(): StoreImage[] {
 		);
 	})();
 
-	/** A picture at its own size, so the stores get it without an alpha channel. */
-	const plain = (picture: Picture) =>
-		svg(picture.width, picture.height, `<image width="${picture.width}" height="${picture.height}" xlink:href="${picture.href}"/>`);
-
 	const smallTile = (() => {
 		const width = 440;
 		const height = 280;
@@ -208,12 +205,27 @@ export function storeImages(): StoreImage[] {
 	})();
 
 	/** A picture filling the whole image, cropped where it has a crop. */
-	const full = (picture: Picture, width: number, height: number) => {
+	const full = (picture: Picture, width: number, height: number, align = "xMidYMid") => {
 		const crop = picture.crop ?? { x: 0, y: 0, width: picture.width, height: picture.height };
 		return svg(
 			width,
 			height,
-			`<svg width="${width}" height="${height}" viewBox="${crop.x} ${crop.y} ${crop.width} ${crop.height}" preserveAspectRatio="xMidYMid slice"><image width="${picture.width}" height="${picture.height}" xlink:href="${picture.href}"/></svg>`,
+			`<svg width="${width}" height="${height}" viewBox="${crop.x} ${crop.y} ${crop.width} ${crop.height}" preserveAspectRatio="${align} slice"><image width="${picture.width}" height="${picture.height}" xlink:href="${picture.href}"/></svg>`,
+		);
+	};
+
+	/** A Google Play phone screenshot: a caption over the compact window. Play takes only 9:16. */
+	const phone = (caption: string[], picture: Picture) => {
+		const width = 1080;
+		const height = 1920;
+		return svg(
+			width,
+			height,
+			[
+				background(width, height, { x: 0.5, y: 0.65 }),
+				...caption.map((line, index) => text(line, width / 2, 190 + index * 84, 68, { weight: 700, anchor: "middle" })),
+				screenshot(picture, { x: 120, y: 440, width: 840, height: 1344 }, 36),
+			].join("\n"),
 		);
 	};
 
@@ -269,8 +281,24 @@ export function storeImages(): StoreImage[] {
 		{ path: `${chromium}/small-tile.png`, width: 440, height: 280, svg: smallTile },
 		{ path: `${chromium}/marquee.png`, width: 1400, height: 560, svg: marquee },
 		{ path: `${fdroid}/featureGraphic.png`, width: 1024, height: 500, svg: featureGraphic },
-		{ path: `${fdroid}/phoneScreenshots/1-vault-dark.png`, width: 800, height: 1280, svg: plain(compactDark) },
-		{ path: `${fdroid}/phoneScreenshots/2-vault-light.png`, width: 800, height: 1280, svg: plain(compactLight) },
+		{ path: `${fdroid}/phoneScreenshots/1-vault-dark.png`, width: 1080, height: 1920, svg: phone(["Everything in one", "encrypted vault"], compactDark) },
+		{ path: `${fdroid}/phoneScreenshots/2-vault-light.png`, width: 1080, height: 1920, svg: phone(["Light or dark,", "as you like"], compactLight) },
+		// Tablets get the wide layout. Play takes only 16:9, so the bottom of the window is cut off.
+		...(
+			[
+				["sevenInchScreenshots", 1920, 1080],
+				["tenInchScreenshots", 2560, 1440],
+			] as const
+		).flatMap(([folder, width, height]) =>
+			(
+				[
+					["1-vault", vaultDark],
+					["2-sharing", sharing],
+					["3-generator", generator],
+					["4-light", vaultLight],
+				] as const
+			).map(([name, picture]) => ({ path: `${fdroid}/${folder}/${name}.png`, width, height, svg: full(picture, width, height, "xMidYMin") })),
+		),
 		{ path: `${microsoft}/screenshot-1-vault.png`, width: 2560, height: 1600, svg: full(vaultDark, 2560, 1600) },
 		{ path: `${microsoft}/screenshot-2-sharing.png`, width: 2560, height: 1600, svg: full(sharing, 2560, 1600) },
 		{ path: `${microsoft}/screenshot-3-generator.png`, width: 2560, height: 1600, svg: full(generator, 2560, 1600) },

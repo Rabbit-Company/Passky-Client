@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 
 import { startApp } from "../../src/ui/app.ts";
 import { testPlatform } from "./support.ts";
@@ -92,4 +92,50 @@ test.each(["sign-in", "register"] as const)("the %s form has no hidden required 
 	);
 
 	expect(hiddenRequired.map((input) => input.name)).toEqual([]);
+});
+
+describe("the terms on the sign-up form", () => {
+	async function signUp() {
+		const root = document.createElement("div");
+		document.body.append(root);
+		const platform = testPlatform();
+		const context = await startApp(root, platform, "10.0.0");
+		context.show({ name: "register" });
+		const terms = root.querySelector<HTMLInputElement>("input[name=terms]")!;
+		const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((element) => element.textContent === label)!;
+		return { root, platform, terms, button };
+	}
+
+	test("link to the terms of service and the privacy policy without ticking the box", async () => {
+		const { platform, terms, button } = await signUp();
+
+		button("terms of service").click();
+		button("privacy policy").click();
+
+		expect(platform.opened).toEqual(["https://passky.org/TermsOfService", "https://passky.org/PrivacyPolicy"]);
+		expect(terms.checked).toBe(false);
+	});
+
+	test("must be accepted for an official server", async () => {
+		const { root, terms } = await signUp();
+		set(root, "input[name=username]", "someuser1");
+		set(root, "input[name=email]", "someuser1@example.com");
+		set(root, "input[name=password]", "Correct-Horse-Battery-Staple-2026!");
+		set(root, "input[name=confirm]", "Correct-Horse-Battery-Staple-2026!");
+
+		root.querySelector("form")!.requestSubmit();
+
+		expect(terms.closest("[hidden]")).toBeNull();
+		expect(root.querySelector("[role=alert]")!.textContent).toBe("Please agree to the terms of service.");
+	});
+
+	test("are not shown for a custom server, which has its own terms", async () => {
+		const { terms, button } = await signUp();
+
+		button("Custom server").click();
+		expect(terms.closest("[hidden]")).not.toBeNull();
+
+		button("Europe").click();
+		expect(terms.closest("[hidden]")).toBeNull();
+	});
 });

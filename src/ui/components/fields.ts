@@ -1,4 +1,4 @@
-import { cx, h, replace } from "../dom.ts";
+import { cx, h, replace, type Child } from "../dom.ts";
 import { t } from "../i18n.ts";
 import { icon } from "../icons.ts";
 
@@ -266,18 +266,18 @@ export function toggle(options: { label: string; description?: string; checked: 
 	);
 }
 
-export function checkbox(options: { label: string; name: string; checked?: boolean }): { root: HTMLElement; input: HTMLInputElement } {
+export function checkbox(options: { label: Child; name: string; checked?: boolean }): { root: HTMLElement; input: HTMLInputElement } {
 	const id = nextId(options.name);
 	const input = h("input", {
 		id,
 		name: options.name,
 		type: "checkbox",
 		checked: options.checked ?? false,
-		class: "size-4 cursor-pointer rounded border-gray-300 accent-indigo-600",
+		class: "mt-0.5 size-4 shrink-0 cursor-pointer rounded border-gray-300 accent-indigo-600",
 	});
 
 	return {
-		root: h("div", { class: "flex items-center gap-3" }, input, h("label", { htmlFor: id, class: "text-sm text-gray-700 dark:text-gray-300" }, options.label)),
+		root: h("div", { class: "flex items-start gap-3" }, input, h("label", { htmlFor: id, class: "text-sm text-gray-700 dark:text-gray-300" }, options.label)),
 		input,
 	};
 }

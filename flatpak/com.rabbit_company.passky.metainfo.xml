@@ -35,6 +35,11 @@
 	</developer>
 
 	<releases>
+		<release version="10.0.3" date="2026-12-04">
+			<description>
+				<p>Settings now link to the Terms of Service and the Privacy Policy. When you create an account on the official servers, the terms checkbox links to both. It no longer shows for your own server, which our terms do not cover.</p>
+			</description>
+		</release>
 		<release version="10.0.2" date="2026-12-04">
 			<description>
 				<p>No changes in the app. This release brings the new Passky listing to F-Droid.</p>

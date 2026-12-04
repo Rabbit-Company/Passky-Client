@@ -132,7 +132,6 @@ describe.skipIf(!enabled)("Passky in the Tauri webview", () => {
 		await fill("input[name=email]", "e2e@example.com");
 		await fill("input[name=password]", password);
 		await fill("input[name=confirm]", password);
-		await driver.click("input[name=terms]");
 		await expectLocalServer(server.url);
 		await driver.click("form button[type=submit]");
 

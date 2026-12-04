@@ -13,6 +13,7 @@ import type { Context } from "../context.ts";
 import { cx, h, type Child } from "../dom.ts";
 import { describeError, t } from "../i18n.ts";
 import { icon } from "../icons.ts";
+import { legalLink, withNodes } from "../legal.ts";
 
 const servers = [
 	{ label: "serverEurope", url: "https://eu.passky.org" },
@@ -122,7 +123,7 @@ function unencrypted(address: string): boolean {
 	return url !== null && url.protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
 }
 
-function serverPicker(current: string, compact = false): { root: HTMLElement; value(): string; validate(): boolean } {
+function serverPicker(current: string, compact = false, onChange?: (selected: string) => void): { root: HTMLElement; value(): string; validate(): boolean } {
 	const known = servers.find((server) => server.url === current);
 	let selected: string = known ? known.url : "custom";
 	const custom = textField({
@@ -188,6 +189,7 @@ function serverPicker(current: string, compact = false): { root: HTMLElement; va
 		});
 		custom.root.hidden = value !== "custom";
 		updateWarning();
+		onChange?.(value);
 	};
 	select(selected);
 
@@ -498,7 +500,17 @@ function forgotUsername(serverUrl: string): void {
 
 export function registerView(context: Context): HTMLElement {
 	const compact = context.compact;
-	const server = serverPicker(context.settings.server, compact);
+	const terms = checkbox({
+		label: withNodes(t("acceptTerms"), {
+			terms: legalLink(context, "TermsOfService", t("termsLink")),
+			privacy: legalLink(context, "PrivacyPolicy", t("privacyLink")),
+		}),
+		name: "terms",
+	});
+	// The terms cover the official servers. Whoever runs another server sets their own.
+	const server = serverPicker(context.settings.server, compact, (selected) => {
+		terms.root.hidden = !servers.some((official) => official.url === selected);
+	});
 	const username = textField({
 		compact,
 		hintOnFocus: true,
@@ -534,7 +546,6 @@ export function registerView(context: Context): HTMLElement {
 		name: "confirm",
 		autocomplete: "new-password",
 	});
-	const terms = checkbox({ label: t("acceptTerms"), name: "terms" });
 	const error = formError();
 	const submit = button({
 		label: t("createAccount"),
@@ -555,7 +566,7 @@ export function registerView(context: Context): HTMLElement {
 		const failed = checks.filter(([valid]) => !valid);
 		failed.forEach(([, report]) => report());
 
-		if (!terms.input.checked) {
+		if (!terms.root.hidden && !terms.input.checked) {
 			error.show(t("termsRequired"));
 			return false;
 		}
