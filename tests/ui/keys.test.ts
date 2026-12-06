@@ -98,6 +98,7 @@ describe.skipIf(serverMissing)("the new item menu", () => {
 
 		expect([...document.querySelectorAll("[role=menuitem]")].map((item) => item.textContent?.trim())).toEqual([
 			"Login",
+			"SSO login",
 			"SSH key",
 			"PGP key",
 			"Secure note",

@@ -71,7 +71,7 @@ export function manifest(browser: "chromium" | "firefox", version: string): Reco
 			default_icon: icons,
 		},
 		icons,
-		background: browser === "chromium" ? { service_worker: "background.js" } : { scripts: ["background.js"] },
+		background: browser === "chromium" ? { service_worker: "background.js", type: "module" } : { scripts: ["background.js"], type: "module" },
 		content_security_policy: {
 			extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 		},
@@ -137,6 +137,7 @@ async function buildExtension(browser: "chromium" | "firefox"): Promise<void> {
 		["src/extension/background.ts", "background.js"],
 		["src/extension/passkey-page-entry.ts", "passkey-page.js"],
 		["src/extension/passkey-bridge-entry.ts", "passkey-bridge.js"],
+		["src/extension/sso-capture-entry.ts", "sso-capture.js"],
 		...(browser === "chromium" ? ([["src/extension/offscreen-entry.ts", "offscreen.js"]] as const) : []),
 	]) {
 		const script = await Bun.build({

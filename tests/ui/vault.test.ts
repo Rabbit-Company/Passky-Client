@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { emptyEntry } from "@rabbit-company/passky-api";
+import { isSsoEntry, ssoProvider } from "../../src/core/sso.ts";
 
 import type { Account } from "../../src/core/account.ts";
 import { register } from "../../src/core/connect.ts";
@@ -163,6 +164,71 @@ describe.skipIf(serverMissing)("folders in the vault", () => {
 		dialog.querySelector("form")!.requestSubmit();
 
 		await until(() => account.entries.find((entry) => entry.website === "mail.google.com")?.folder === "Personal");
+	});
+});
+
+describe.skipIf(serverMissing)("SSO login reminders", () => {
+	test("opens a detected sign-in as a prefilled reminder", async () => {
+		const offered = await startApp(root, testPlatform(), "10.0.0", { ssoOffer: { website: "example.net", provider: "Apple" } });
+		offered.setAccount(account);
+		offered.show({ name: "main", section: "vault" });
+		await Bun.sleep(0);
+		const dialog = openDialog();
+		expect(dialog.querySelector<HTMLInputElement>("input[name=sso-website]")!.value).toBe("example.net");
+		expect(dialog.querySelector<HTMLSelectElement>("select[name=sso-provider]")!.value).toBe("Apple");
+		dialog.querySelector("form")!.requestSubmit();
+		await until(() => account.entries.some((entry) => entry.website === "example.net"));
+		expect(ssoProvider(account.entries.find((entry) => entry.website === "example.net")!.data)).toBe("Apple");
+	});
+
+	test("save and edit a passwordless provider reminder", async () => {
+		buttonNamed(root, "Add password").click();
+		chooseFromMenu("SSO login");
+		const dialog = openDialog();
+		expect([...dialog.querySelectorAll<HTMLOptionElement>('select[name="sso-provider"] option')].map((option) => option.value)).toContain("LinkedIn");
+		dialog.querySelector<HTMLInputElement>("input[name=sso-website]")!.value = "example.com";
+		dialog.querySelector<HTMLInputElement>("input[name=sso-account]")!.value = "me@example.com";
+		dialog.querySelector("form")!.requestSubmit();
+
+		await until(() => account.entries.some((entry) => entry.website === "example.com"));
+		const saved = account.entries.find((entry) => entry.website === "example.com")!;
+		expect(isSsoEntry(saved)).toBe(true);
+		expect(saved.password).toBe("");
+		expect(ssoProvider(saved.data)).toBe("Google");
+		await account.refresh();
+		expect(ssoProvider(account.entries.find((entry) => entry.id === saved.id)!.data)).toBe("Google");
+
+		const row = [...root.querySelectorAll("ul[role=list] > li")].find((item) => item.textContent?.includes("example.com"))!;
+		expect(row.textContent).toContain("Sign in with Google");
+		row.querySelector<HTMLButtonElement>("button")!.click();
+		expect(root.textContent).toContain("Sign in with Google");
+		expect(buttonNamed(root, "Fill")).toBeUndefined();
+
+		buttonNamed(root, "Edit SSO login").click();
+		const editing = openDialog();
+		const provider = editing.querySelector<HTMLSelectElement>("select[name=sso-provider]")!;
+		provider.value = "other";
+		provider.dispatchEvent(new Event("change"));
+		editing.querySelector<HTMLInputElement>("input[name=sso-provider-name]")!.value = "My identity provider";
+		editing.querySelector("form")!.requestSubmit();
+		await until(() => ssoProvider(account.entries.find((entry) => entry.id === saved.id)!.data) === "My identity provider");
+		expect(account.entries.find((entry) => entry.id === saved.id)?.username).toBe("me@example.com");
+	});
+});
+
+describe.skipIf(serverMissing)("captured login offers", () => {
+	test("opens a captured login for review before saving", async () => {
+		const offered = await startApp(root, testPlatform(), "10.0.0", { loginOffer: { website: "example.net", username: "alice", password: "New-Secret-1" } });
+		offered.setAccount(account);
+		offered.show({ name: "main", section: "vault" });
+		await Bun.sleep(0);
+		const dialog = openDialog();
+		expect(dialog.querySelector<HTMLInputElement>("input[name=website]")!.value).toBe("example.net");
+		expect(dialog.querySelector<HTMLInputElement>("input[name=entry-username]")!.value).toBe("alice");
+		expect(dialog.querySelector<HTMLInputElement>("input[name=entry-password]")!.value).toBe("New-Secret-1");
+		dialog.querySelector("form")!.requestSubmit();
+		await until(() => account.entries.some((entry) => entry.website === "example.net"));
+		expect(account.entries.find((entry) => entry.website === "example.net")?.password).toBe("New-Secret-1");
 	});
 });
 

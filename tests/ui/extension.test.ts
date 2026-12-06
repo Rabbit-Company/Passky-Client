@@ -7,8 +7,11 @@ import { KdfPins } from "../../src/core/kdf-pins.ts";
 import type { FillOutcome } from "../../src/platform/fill.ts";
 import type { Platform, SessionStore } from "../../src/platform/platform.ts";
 import { otpCode, parseOtp } from "../../src/core/totp.ts";
+import { ssoData } from "../../src/core/sso.ts";
 import { memoryStore } from "../../src/platform/storage.ts";
 import { startApp } from "../../src/ui/app.ts";
+import { editEntry } from "../../src/ui/views/vault.ts";
+import { editSso } from "../../src/ui/views/sso-item.ts";
 import { serverMissing, startServer } from "../support/server.ts";
 import { testPlatform } from "./support.ts";
 
@@ -90,6 +93,32 @@ beforeEach(() => {
 });
 
 describe.skipIf(serverMissing)("the extension popup", () => {
+	test("prefills a new login with the current website", async () => {
+		const owner = await account();
+		const platform = testPlatform({
+			name: "extension",
+			currentTab: async () => ({ url: "https://auth.planetscale.com/sign-in", fill: async () => "no-fields" }),
+		});
+		const context = await startApp(document.createElement("div"), platform, "10.0.0");
+		context.setAccount(owner);
+		editEntry(context, null, () => undefined);
+		await until(() => document.querySelector<HTMLInputElement>('dialog[open] input[name="website"]')?.value === "auth.planetscale.com");
+		expect(document.querySelector<HTMLInputElement>('dialog[open] input[name="website"]')?.value).toBe("auth.planetscale.com");
+	});
+
+	test("prefills a new SSO reminder with the current website", async () => {
+		const owner = await account();
+		const platform = testPlatform({
+			name: "extension",
+			currentTab: async () => ({ url: "https://auth.planetscale.com/sign-in", fill: async () => "no-fields" }),
+		});
+		const context = await startApp(document.createElement("div"), platform, "10.0.0");
+		context.setAccount(owner);
+		editSso(context, null, () => undefined);
+		await until(() => document.querySelector<HTMLInputElement>('dialog[open] input[name="sso-website"]')?.value === "auth.planetscale.com");
+		expect(document.querySelector<HTMLInputElement>('dialog[open] input[name="sso-website"]')?.value).toBe("auth.planetscale.com");
+	});
+
 	test("reopens straight into the vault while the session lasts", async () => {
 		const session = memorySession();
 		const owner = await account();
@@ -176,6 +205,24 @@ describe.skipIf(serverMissing)("the extension popup", () => {
 		} finally {
 			window.close = originalClose;
 		}
+	});
+
+	test("reminds which provider to use on the open page without offering password fill", async () => {
+		const owner = await account();
+		await owner.import([emptyEntry({ website: "spotify.com", username: "me@example.com", kind: "note", data: ssoData("Google") })]);
+		const root = document.createElement("div");
+		document.body.replaceChildren(root);
+		const context = await startApp(
+			root,
+			testPlatform({ name: "extension", currentTab: async () => ({ url: "https://spotify.com/login", fill: async () => "failed" as FillOutcome }) }),
+			"10.0.0",
+		);
+		context.setAccount(owner);
+		context.show({ name: "main", section: "vault" });
+		await until(() => root.textContent?.includes("Suggested for spotify.com") === true);
+		const block = root.querySelector("section[aria-label='Suggested for spotify.com']")!;
+		expect(block.textContent).toContain("Sign in with Google");
+		expect(buttonNamed(block, "Fill spotify.com")).toBeUndefined();
 	});
 
 	test("fills the password and copies the code when the page has no code field", async () => {

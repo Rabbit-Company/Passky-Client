@@ -6,6 +6,7 @@ import type {
 	Biometrics,
 	PasskeyProvider,
 	PermissionToggle,
+	SsoDetection,
 	SshAgent,
 	SshAgentStatus,
 } from "../../platform/platform.ts";
@@ -24,6 +25,7 @@ import { currentLanguage, describeError, languages, passwordCount, plural, t, ty
 import { icon, type IconName } from "../icons.ts";
 import { openLegal } from "../legal.ts";
 import { pageHeader } from "./shell.ts";
+import { premiumStoreUrl } from "../../core/premium-store.ts";
 
 type Tone = "normal" | "danger";
 
@@ -694,6 +696,7 @@ function securitySection(context: Context, rerender: () => void): HTMLElement {
 		}),
 		context.platform.biometrics ? fingerprintRow(context, context.platform.biometrics) : null,
 		context.platform.passkeyProvider ? passkeyProviderRow(context.platform.passkeyProvider) : null,
+		context.platform.ssoDetection ? ssoDetectionRow(context.platform.ssoDetection) : null,
 		context.platform.autofill ? autofillServiceRow(context.platform.autofill) : null,
 		row({
 			icon: "device-phone-mobile",
@@ -798,6 +801,44 @@ function passkeyProviderRow(provider: PasskeyProvider): HTMLElement {
 		denied: t("passkeyProviderDenied"),
 		failed: (reason) => t("passkeyProviderFailed", { reason }),
 	});
+}
+
+function ssoDetectionRow(detection: SsoDetection): HTMLElement {
+	const ignored = h("div");
+	const render = async () => {
+		const sites = await detection.ignoredSites().catch(() => []);
+		replace(
+			ignored,
+			sites.length > 0
+				? h(
+						"div",
+						{ class: "space-y-2 border-t border-gray-200 px-4 py-3 dark:border-white/10" },
+						h("p", { class: "text-xs font-medium text-gray-500 dark:text-gray-400" }, t("ssoIgnoredSites")),
+						sites.map((site) =>
+							h(
+								"div",
+								{ class: "flex items-center justify-between gap-3" },
+								h("span", { class: "min-w-0 truncate text-sm" }, site),
+								small(t("ssoAllowAgain"), () => void detection.forgetSite(site).then(render), { name: `${t("ssoAllowAgain")} ${site}` }),
+							),
+						),
+					)
+				: null,
+		);
+	};
+	void render();
+	return h(
+		"div",
+		{},
+		permissionRow(detection, {
+			icon: "globe-alt",
+			title: t("ssoDetection"),
+			description: t("ssoDetectionText"),
+			denied: t("ssoDetectionDenied"),
+			failed: (reason) => t("ssoDetectionFailed", { reason }),
+		}),
+		ignored,
+	);
 }
 
 function backgroundClipboardRow(clipboard: BackgroundClipboard): HTMLElement {
@@ -1014,6 +1055,7 @@ function accountSection(context: Context, rerender: () => void): HTMLElement {
 	const profile = context.account!.profile;
 	const premium = profile.premiumExpires && new Date(profile.premiumExpires) > new Date();
 	const plan = premium ? t("premium") : profile.maxPasswords === null ? t("unlimitedPlan") : t("freePlan", { count: profile.maxPasswords });
+	const store = premiumStoreUrl(context.account!.server);
 	const license = textField({
 		label: t("license"),
 		name: "license",
@@ -1038,6 +1080,7 @@ function accountSection(context: Context, rerender: () => void): HTMLElement {
 			icon: "star",
 			title: plan,
 			description: premium ? t("premiumUntil", { date: profile.premiumExpires! }) : t("premiumText"),
+			action: store ? small(premium ? t("renew") : t("buyPremium"), () => void context.platform.openUrl(store).catch(() => undefined)) : null,
 		}),
 		row(
 			{ icon: "ticket", title: t("license") },

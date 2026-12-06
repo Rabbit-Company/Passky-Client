@@ -81,6 +81,26 @@ describe.skipIf(serverMissing)("changing a preference", () => {
 	});
 });
 
+describe.skipIf(serverMissing)("ignored sign-in sites", () => {
+	test("shows blocked sites and lets the user allow offers again", async () => {
+		let sites = ["planetscale.com"];
+		context.platform.ssoDetection = {
+			enabled: async () => true,
+			enable: async () => true,
+			disable: async () => undefined,
+			ignoredSites: async () => sites,
+			forgetSite: async (site) => {
+				sites = sites.filter((item) => item !== site);
+			},
+		};
+		context.show({ name: "main", section: "settings" });
+		await until(() => root.textContent?.includes("planetscale.com") === true);
+		root.querySelector<HTMLButtonElement>('[aria-label="Allow offers again planetscale.com"]')!.click();
+		await until(() => root.textContent?.includes("planetscale.com") === false);
+		expect(sites).toEqual([]);
+	});
+});
+
 describe.skipIf(serverMissing)("the legal links", () => {
 	const click = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === label)!.click();
 

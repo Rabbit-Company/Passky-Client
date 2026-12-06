@@ -62,6 +62,8 @@ describe("matching pages", () => {
 		expect(matchesPage("github.com", page("https://github.com.evil.example/"))).toBe(false);
 		expect(matchesPage("github.com", page("https://evilgithub.com/"))).toBe(false);
 		expect(matchesPage("com", page("https://github.com/"))).toBe(false);
+		expect(matchesPage("github.io", page("https://alice.github.io/"))).toBe(false);
+		expect(matchesPage("co.uk", page("https://example.co.uk/"))).toBe(false);
 		expect(matchesPage("0.0.1", page("https://127.0.0.1/"))).toBe(false);
 		expect(matchesPage("My bank", page("https://mybank.com/"))).toBe(false);
 	});
@@ -84,7 +86,7 @@ describe("filling a page", () => {
 		document.querySelector("#pass")!.addEventListener("input", () => events.push("input"));
 		document.querySelector("#pass")!.addEventListener("change", () => events.push("change"));
 
-		expect(fillCredentials("alice", "s3cret", "example.com")).toBe("filled");
+		expect(fillCredentials("alice", "s3cret", "accounts.example.com")).toBe("filled");
 		expect(form.value("#user")).toBe("alice");
 		expect(form.value("#pass")).toBe("s3cret");
 		expect(form.value("[name=q]")).toBe("");
@@ -102,6 +104,31 @@ describe("filling a page", () => {
 		expect(form.value("#new")).toBe("");
 		expect(form.value("#confirm")).toBe("");
 		expect(form.value("#email")).toBe("alice@example.com");
+	});
+
+	test("fills the Expand Testing login despite its new-password hint", () => {
+		visit("https://practice.expandtesting.com/login");
+		const form = page(
+			`<form name="login" id="login" action="/authenticate"><input type="text" name="username" id="username" autocomplete="OFF"><input type="password" name="password" id="password" autocomplete="new-password"></form>`,
+		);
+
+		expect(fillCredentials("practice", "SuperSecretPassword!", "practice.expandtesting.com")).toBe("filled");
+		expect(form.value("#username")).toBe("practice");
+		expect(form.value("#password")).toBe("SuperSecretPassword!");
+		const password = document.querySelector<HTMLInputElement>("#password")!;
+		password.value = "";
+		password.dataset.passkyAutocomplete = "new-password";
+		password.autocomplete = "off";
+		expect(fillCredentials("practice", "SuperSecretPassword!", "practice.expandtesting.com")).toBe("filled");
+		expect(password.value).toBe("SuperSecretPassword!");
+	});
+
+	test("keeps new-password fields in registration forms empty", () => {
+		visit("https://example.com/register");
+		const form = page(`<form action="/register"><input name="username"><input type="password" name="password" autocomplete="new-password"></form>`);
+
+		expect(fillCredentials("alice", "s3cret", "example.com")).toBe("filled");
+		expect(form.value('[name="password"]')).toBe("");
 	});
 
 	test("skips hidden, tiny and disabled decoy fields", () => {
@@ -156,6 +183,13 @@ describe("filling a page", () => {
 
 		visit("http://localhost:3000/");
 		expect(fillCredentials("alice", "s3cret", "localhost")).toBe("filled");
+	});
+
+	test("refuses a sibling host after a tab changes pages", () => {
+		page(`<form><input name="username"><input type="password" id="pass"></form>`);
+		visit("https://other.example.com/");
+		expect(fillCredentials("alice", "s3cret", "login.example.com")).toBe("wrong-page");
+		expect(document.querySelector<HTMLInputElement>("#pass")!.value).toBe("");
 	});
 
 	test("fills the authenticator code on the same page", () => {
@@ -234,6 +268,26 @@ describe("filling from the popup", () => {
 	const current = (outcome: FillOutcome) => ({
 		page: readPage("https://gitlab.com/users/sign_in")!,
 		tab: { url: "https://gitlab.com/users/sign_in", fill: async () => outcome },
+	});
+
+	test("binds a subdomain fill to the open page", async () => {
+		const hosts: string[] = [];
+		const url = "https://accounts.gitlab.com/users/sign_in";
+		await fillEntry(
+			{
+				page: readPage(url)!,
+				tab: {
+					url,
+					fill: async (_username, _password, host) => {
+						hosts.push(host);
+						return "filled";
+					},
+				},
+			},
+			{ ...entry, otp: "" },
+			() => undefined,
+		);
+		expect(hosts).toEqual(["accounts.gitlab.com"]);
 	});
 
 	test("copies the code only when the page had no field for it", async () => {

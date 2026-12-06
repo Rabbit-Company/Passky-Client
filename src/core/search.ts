@@ -2,6 +2,7 @@ import type { EntryKind, StoredEntry } from "@rabbit-company/passky-api";
 import PasswordEntropy from "@rabbit-company/password-entropy";
 
 import { readNote } from "./cards.ts";
+import { isSsoEntry, ssoProvider } from "./sso.ts";
 
 export const WEAK_PASSWORD_BITS = 60;
 
@@ -36,7 +37,9 @@ export function fold(text: string): string {
 function score(entry: StoredEntry, terms: string[]): number {
 	const website = fold(entry.website);
 	const username = fold(entry.username);
-	const message = fold(entry.kind === "note" ? `${entry.message} ${readNote(entry.data)}` : entry.message);
+	const message = fold(
+		isSsoEntry(entry) ? `${entry.message} ${ssoProvider(entry.data)}` : entry.kind === "note" ? `${entry.message} ${readNote(entry.data)}` : entry.message,
+	);
 	const folder = fold(entry.folder);
 	let total = 0;
 
@@ -74,7 +77,7 @@ export function filterEntries(entries: readonly StoredEntry[], filter: VaultFilt
 	if (filter.kind === "favorites") return entries.filter((entry) => entry.favorite);
 	if (filter.kind === "unfiled") return entries.filter((entry) => !entry.folder);
 	if (filter.kind === "folder") return entries.filter((entry) => entry.folder === filter.name);
-	if (filter.kind === "type") return entries.filter((entry) => entry.kind === filter.type);
+	if (filter.kind === "type") return entries.filter((entry) => entry.kind === filter.type && (filter.type !== "note" || !isSsoEntry(entry)));
 	if (filter.kind === "check") {
 		const flagged = passwordHealth(entries, filter.months ?? 0)[filter.check];
 		return entries.filter((entry) => flagged.has(entry.id));

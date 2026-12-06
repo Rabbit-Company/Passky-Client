@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="passky_autofill_text">#FFF8FAFC</color>
+    <color name="passky_autofill_muted">#FF94A3B8</color>
+</resources>

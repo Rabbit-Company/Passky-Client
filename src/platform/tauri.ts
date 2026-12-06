@@ -193,9 +193,10 @@ export async function tauriPlatform(): Promise<Platform> {
 					async request() {
 						const found = await invoke<{
 							package?: string | null;
+							label?: string | null;
 							domain?: string | null;
 						}>("android_autofill_request");
-						return found.package || found.domain ? { package: found.package ?? null, domain: found.domain ?? null } : null;
+						return found.package || found.domain ? { package: found.package ?? null, label: found.label ?? null, domain: found.domain ?? null } : null;
 					},
 					fill: (username, password) => invoke("android_autofill_fill", { username, password }),
 					enabled: () => invoke<boolean>("android_autofill_status"),
@@ -218,6 +219,7 @@ export async function tauriPlatform(): Promise<Platform> {
 			: null,
 		windowControls: customTitleBar ? windowControls() : null,
 		passkeyProvider: null,
+		ssoDetection: null,
 		waitingPasskey: null,
 		backgroundClipboard: null,
 		updater: updatesAvailable ? updater() : null,

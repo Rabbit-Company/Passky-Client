@@ -34,6 +34,7 @@ export function webPlatform(): Platform {
 		passkeyRequest: null,
 		windowControls: null,
 		passkeyProvider: null,
+		ssoDetection: null,
 		waitingPasskey: null,
 		updater: null,
 		errorStore: null,

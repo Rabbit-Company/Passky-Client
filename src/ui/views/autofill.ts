@@ -3,6 +3,7 @@ import type { StoredEntry } from "@rabbit-company/passky-api";
 import { matchesPage, readPage, type Page } from "../../core/site-match.ts";
 import { otpCode, parseOtp } from "../../core/totp.ts";
 import { hostname } from "../../core/website.ts";
+import { isSsoEntry, ssoProvider } from "../../core/sso.ts";
 import type { BrowserTab } from "../../platform/platform.ts";
 import { button, setBusy } from "../components/button.ts";
 import { toast } from "../components/toast.ts";
@@ -28,7 +29,7 @@ export async function currentPage(context: Context): Promise<CurrentPage | null>
 }
 
 export function suggestions(entries: readonly StoredEntry[], current: CurrentPage | null): StoredEntry[] {
-	return current ? entries.filter((entry) => entry.kind === "login" && matchesPage(entry.website, current.page)) : [];
+	return current ? entries.filter((entry) => (entry.kind === "login" || isSsoEntry(entry)) && matchesPage(entry.website, current.page)) : [];
 }
 
 export async function fillEntry(
@@ -44,7 +45,7 @@ export async function fillEntry(
 
 	const otp = entry.otp ? parseOtp(entry.otp) : null;
 	const code = otp ? (await otpCode(otp)).code : "";
-	const outcome = await current.tab.fill(entry.username, entry.password, host, code).catch(() => "failed" as const);
+	const outcome = await current.tab.fill(entry.username, entry.password, current.page.host, code).catch(() => "failed" as const);
 	if (outcome === "filled" && code) await copyCode(code);
 	if (outcome === "filled" || outcome === "filled-code") return close();
 
@@ -104,10 +105,14 @@ export function suggestionBlock(context: Context, current: CurrentPage, matches:
 							"div",
 							{ class: "min-w-0" },
 							h("p", { class: "truncate text-sm font-semibold" }, entry.website),
-							h("p", { class: "truncate text-xs text-gray-500 dark:text-gray-400" }, entry.username),
+							h(
+								"p",
+								{ class: "truncate text-xs text-gray-500 dark:text-gray-400" },
+								isSsoEntry(entry) ? t("signInWith", { provider: ssoProvider(entry.data) }) : entry.username,
+							),
 						),
 					),
-					current.page.secure ? fillButton(current, entry) : null,
+					current.page.secure && !isSsoEntry(entry) ? fillButton(current, entry) : null,
 				),
 			),
 		),

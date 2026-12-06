@@ -35,6 +35,16 @@
 	</developer>
 
 	<releases>
+		<release version="10.1.0" date="2026-12-05">
+			<description>
+				<p>Save SSO login reminders to remember which provider you use for a site. The vault shows them alongside saved logins, and Android autofill includes them in its suggestions.</p>
+				<ul>
+					<li>The browser extension suggests saved logins when you select a sign-in field and offers to save new password and SSO sign-ins. You can ignore a site and remove it from the ignored list later.</li>
+					<li>Android autofill has a refreshed design, asks before filling a login into a new app, and verifies browser identities before trusting website domains. The Change button opens autofill settings again.</li>
+					<li>Settings link to Premium on official servers.</li>
+				</ul>
+			</description>
+		</release>
 		<release version="10.0.4" date="2026-12-04">
 			<description>
 				<p>The web vault can copy to the clipboard again when you open it over plain HTTP, such as on Umbrel.</p>

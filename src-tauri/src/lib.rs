@@ -11,8 +11,12 @@ mod updater;
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 
 pub fn is_app_url(url: &url::Url) -> bool {
-	matches!(url.scheme(), "tauri")
-		|| matches!(url.host_str(), Some("tauri.localhost") | Some("localhost"))
+	(url.scheme() == "tauri" && url.host_str() == Some("localhost"))
+		|| (url.scheme() == "http" && url.host_str() == Some("tauri.localhost"))
+		|| (cfg!(debug_assertions)
+			&& url.scheme() == "http"
+			&& url.host_str() == Some("localhost")
+			&& url.port() == Some(1420))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -112,17 +116,21 @@ mod tests {
 
 	#[test]
 	fn only_app_urls_are_navigable() {
-		for allowed in [
-			"tauri://localhost/index.html",
-			"http://tauri.localhost/",
-			"http://localhost:1420/",
-		] {
+		for allowed in ["tauri://localhost/index.html", "http://tauri.localhost/"] {
 			assert!(is_app_url(&url::Url::parse(allowed).unwrap()), "{allowed}");
 		}
+		assert_eq!(
+			is_app_url(&url::Url::parse("http://localhost:1420/").unwrap()),
+			cfg!(debug_assertions)
+		);
 
 		for blocked in [
 			"https://evil.example/",
+			"tauri://evil.example/",
+			"https://tauri.localhost/",
+			"http://tauri.localhost.evil.example/",
 			"http://127.0.0.1:19000/x",
+			"http://localhost:19000/x",
 			"file:///etc/passwd",
 			"https://tauri.localhost.evil.example/",
 		] {

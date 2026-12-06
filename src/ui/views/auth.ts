@@ -386,14 +386,14 @@ export function signInView(context: Context): HTMLElement {
 		label: t("username"),
 		name: "username",
 		value: context.settings.username,
-		autocomplete: "username",
+		autocomplete: "off",
 		maxLength: 30,
 	});
 	const password = passwordField({
 		compact,
 		label: t("masterPassword"),
 		name: "password",
-		autocomplete: "current-password",
+		autocomplete: "off",
 	});
 	const error = formError();
 	const submit = button({
@@ -416,6 +416,7 @@ export function signInView(context: Context): HTMLElement {
 	const form = h(
 		"form",
 		{
+			autocomplete: "off",
 			class: compact ? "space-y-3" : "space-y-4",
 			on: {
 				submit: async (event) => {

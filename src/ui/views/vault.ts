@@ -29,6 +29,8 @@ import { editKeyItem, keyAvatar, keyDetail, keyLabel } from "./key-item.ts";
 import { shareEntry } from "./share-item.ts";
 import { openMenu, type MenuItem } from "../components/menu.ts";
 import { readKeyData, type KeyKind } from "../../core/items.ts";
+import { isSsoEntry, ssoProvider } from "../../core/sso.ts";
+import { editSso, ssoDetail } from "./sso-item.ts";
 
 type FormField = "website" | "username" | "password" | "message" | "folder" | "otp";
 
@@ -191,7 +193,7 @@ export function vaultView(context: Context): HTMLElement {
 		if (selectedId !== null && !account.entries.some((entry) => entry.id === selectedId)) selectedId = null;
 		if (filter.kind === "folder" && !account.folders.some((folder) => folder.name === (filter as { name: string }).name)) filter = { kind: "all" };
 		if (filter.kind === "favorites" && !account.entries.some((entry) => entry.favorite)) filter = { kind: "all" };
-		if (filter.kind === "type" && !account.entries.some((entry) => entry.kind === (filter as { type: string }).type)) filter = { kind: "all" };
+		if (filter.kind === "type" && filterEntries(account.entries, filter).length === 0) filter = { kind: "all" };
 		renderList();
 		renderDetail();
 	};
@@ -269,7 +271,7 @@ export function vaultView(context: Context): HTMLElement {
 		const sshKeys = account.entries.filter((entry) => entry.kind === "ssh-key").length;
 		const pgpKeys = account.entries.filter((entry) => entry.kind === "pgp-key").length;
 		const passkeys = account.entries.filter((entry) => entry.kind === "passkey").length;
-		const notes = account.entries.filter((entry) => entry.kind === "note").length;
+		const notes = account.entries.filter((entry) => entry.kind === "note" && !isSsoEntry(entry)).length;
 		const cards = account.entries.filter((entry) => entry.kind === "card").length;
 		const show = account.supportsEntryFields && account.entries.length > 0;
 
@@ -626,11 +628,10 @@ function emptyState(context: Context, refresh: () => void): HTMLElement {
 		h(
 			"div",
 			{ class: "mt-6 flex gap-3" },
-			button({
-				label: t("addPassword"),
-				icon: "plus",
-				onClick: () => editEntry(context, null, refresh),
-			}),
+			button({ label: t("addPassword"), icon: "plus", onClick: () => editEntry(context, null, refresh) }),
+			context.account!.capabilities.itemTypes
+				? button({ label: t("addSso"), icon: "globe-alt", variant: "secondary", onClick: () => editSso(context, null, refresh) })
+				: null,
 			button({
 				label: t("transfer"),
 				icon: "arrow-down-tray",
@@ -645,6 +646,7 @@ const isKeyItem = (kind: string): kind is KeyKind => kind === "ssh-key" || kind 
 
 export function itemAvatar(context: Context, entry: Entry, size = "size-10"): HTMLElement {
 	if (entry.kind === "passkey") return passkeyAvatar(size);
+	if (isSsoEntry(entry)) return avatar(entry.website, context.settings.websiteIcons, size);
 	if (entry.kind === "note") return noteAvatar(size);
 	if (entry.kind === "card") return cardAvatar(size);
 	if (isKeyItem(entry.kind)) return keyAvatar(entry.kind, size);
@@ -653,6 +655,7 @@ export function itemAvatar(context: Context, entry: Entry, size = "size-10"): HT
 
 export function itemSubtitle(entry: Entry): string {
 	if (entry.kind === "passkey") return `${t("passkey")} ${entry.username}`.trim();
+	if (isSsoEntry(entry)) return t("signInWith", { provider: ssoProvider(entry.data) });
 	if (entry.kind === "note") return t("secureNote");
 	if (entry.kind === "card") return cardSummary(readCard(entry.data));
 	if (isKeyItem(entry.kind)) return keyLabel(entry.kind);
@@ -894,7 +897,7 @@ export function detailActions(context: Context, entry: StoredEntry, current: Cur
 	return h(
 		"div",
 		{ class: "flex gap-2" },
-		current && current.page.secure && suggestions([entry], current).length > 0 ? fillButton(current, entry, { size: "md" }) : null,
+		current && current.page.secure && entry.kind === "login" && suggestions([entry], current).length > 0 ? fillButton(current, entry, { size: "md" }) : null,
 		fields && actions.favorite
 			? h(
 					"button",
@@ -932,7 +935,7 @@ export function detailActions(context: Context, entry: StoredEntry, current: Cur
 		entry.kind === "passkey" || !actions.edit
 			? null
 			: button({
-					label: entry.kind === "login" ? t("editPassword") : t("editItem"),
+					label: isSsoEntry(entry) ? t("editSso") : entry.kind === "login" ? t("editPassword") : t("editItem"),
 					icon: "pencil-square",
 					variant: "secondary",
 					iconOnly: true,
@@ -952,6 +955,7 @@ export function detailActions(context: Context, entry: StoredEntry, current: Cur
 
 export function entryDetail(context: Context, entry: StoredEntry, current: CurrentPage | null, actions: DetailActions): HTMLElement {
 	if (entry.kind === "passkey") return passkeyDetail(context, entry, actions);
+	if (isSsoEntry(entry)) return ssoDetail(context, entry, actions);
 	if (entry.kind === "note") return noteDetail(context, entry, actions);
 	if (entry.kind === "card") return cardDetail(context, entry, actions);
 	if (entry.kind !== "login") return keyDetail(context, entry, actions);
@@ -1079,6 +1083,11 @@ export function newItemChoices(context: Context, done: () => void, initialFolder
 			onSelect: () => editEntry(context, null, done, undefined, initialFolder, target),
 		},
 		{
+			label: t("ssoLogin"),
+			icon: "globe-alt",
+			onSelect: () => editSso(context, null, done, initialFolder, target),
+		},
+		{
 			label: t("sshKey"),
 			icon: "command-line",
 			onSelect: () => editKeyItem(context, "ssh-key", null, done, initialFolder, target),
@@ -1121,8 +1130,10 @@ export function editEntry(
 	initialPassword?: string,
 	initialFolder = "",
 	target = vaultTarget(context, entry),
+	offer?: { website: string; username: string; password: string },
 ): void {
 	if (entry?.kind === "passkey") return;
+	if (entry && isSsoEntry(entry)) return editSso(context, entry, done, initialFolder, target);
 	if (entry?.kind === "note") return editNote(context, entry, done, initialFolder, target);
 	if (entry?.kind === "card") return void editCard(context, entry, done, initialFolder, false, target);
 	if (entry && entry.kind !== "login") return editKeyItem(context, entry.kind, entry, done, initialFolder, target);
@@ -1134,15 +1145,19 @@ export function editEntry(
 	const website = textField({
 		label: t("website"),
 		name: "website",
-		value: entry?.website ?? "",
+		value: entry?.website ?? offer?.website ?? "",
 		placeholder: "passky.org",
 		inputMode: "url",
 		maxLength: 100,
 	});
+	if (!entry && !offer && context.platform.name === "extension")
+		void currentPage(context).then((current) => {
+			if (current?.page.secure && !website.value().trim()) website.input.value = current.page.host;
+		});
 	const username = textField({
 		label: t("username"),
 		name: "entry-username",
-		value: entry?.username ?? "",
+		value: entry?.username ?? offer?.username ?? "",
 		autocomplete: "off",
 		maxLength: 100,
 	});
@@ -1159,7 +1174,7 @@ export function editEntry(
 	const password = passwordField({
 		label: t("password"),
 		name: "entry-password",
-		value: entry?.password ?? initialPassword ?? "",
+		value: entry?.password ?? offer?.password ?? initialPassword ?? "",
 		autocomplete: "new-password",
 		onInput: meter.update,
 		extra: generate,
@@ -1517,7 +1532,7 @@ function removeFolder(context: Context, folder: string, done: () => void): void 
 
 function removeEntry(context: Context, entry: StoredEntry, done: () => void): void {
 	confirmDialog({
-		title: t("deleteEntryTitle"),
+		title: t(isSsoEntry(entry) ? "deleteSsoTitle" : "deleteEntryTitle"),
 		text: t("deleteEntryText", { website: entry.website }),
 		confirm: t("delete"),
 		danger: true,

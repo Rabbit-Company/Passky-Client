@@ -42,6 +42,7 @@ export function portPair(name: string, sender: ExtensionPort["sender"]): [Extens
 }
 
 export function fakeExtension(tab: ExtensionTab | null = { id: 7, url: "https://github.com/login" }) {
+	const local = new Map<string, unknown>();
 	const session = new Map<string, unknown>();
 	const alarms = new Map<string, number>();
 	const alarmListeners = listeners<{ name: string }>();
@@ -67,8 +68,18 @@ export function fakeExtension(tab: ExtensionTab | null = { id: 7, url: "https://
 
 	const api: ExtensionApi = {
 		storage: {
+			local: {
+				get: async (key) => (local.has(key) ? { [key]: structuredClone(local.get(key)) } : {}),
+				set: async (items) => void Object.entries(items).forEach(([key, value]) => local.set(key, structuredClone(value))),
+				remove: async (key) => void local.delete(key),
+			},
 			session: {
-				get: async (key) => (session.has(key) ? { [key]: structuredClone(session.get(key)) } : {}),
+				get: async (key) =>
+					key === null
+						? Object.fromEntries([...session].map(([name, value]) => [name, structuredClone(value)]))
+						: session.has(key)
+							? { [key]: structuredClone(session.get(key)) }
+							: {},
 				set: async (items) => void Object.entries(items).forEach(([key, value]) => session.set(key, structuredClone(value))),
 				remove: async (key) => void session.delete(key),
 			},
@@ -93,7 +104,7 @@ export function fakeExtension(tab: ExtensionTab | null = { id: 7, url: "https://
 			sendMessage: (message) =>
 				new Promise((resolve) => {
 					const waiting = messageListeners
-						.map((listener) => listener(structuredClone(message), { id: "passky-id" }, resolve))
+						.map((listener) => listener(structuredClone(message), { id: "passky-id", url: sender?.url, tab: sender?.tab }, resolve))
 						.some((answer) => answer === true);
 					if (!waiting) resolve(undefined);
 				}),
@@ -150,6 +161,7 @@ export function fakeExtension(tab: ExtensionTab | null = { id: 7, url: "https://
 
 	return {
 		api,
+		local,
 		session,
 		alarms,
 		listeners: alarmListeners.list,

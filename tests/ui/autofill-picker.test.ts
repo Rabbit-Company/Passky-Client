@@ -5,7 +5,7 @@ import { autofillPicker } from "../../src/ui/views/autofill-picker.ts";
 import type { Context } from "../../src/ui/context.ts";
 import { testPlatform } from "./support.ts";
 
-function picker(request: { domain: string | null; package: string | null }, options: { itemTypes?: boolean; apps?: string[] } = {}) {
+function picker(request: { domain: string | null; package: string | null; label?: string }, options: { itemTypes?: boolean; apps?: string[] } = {}) {
 	const entries = ["github.com", "gitlab.com", "example.com"].map(
 		(website, index) =>
 			({
@@ -45,7 +45,11 @@ function picker(request: { domain: string | null; package: string | null }, opti
 		[...root.querySelectorAll<HTMLButtonElement>("li button")].find((row) => row.textContent?.includes(name))!.click();
 		await Bun.sleep(10);
 	};
-	return { root, filled, updated, names, pick };
+	const approve = async () => {
+		document.querySelector<HTMLDialogElement>("dialog[open]")!.querySelector("form")!.requestSubmit();
+		await Bun.sleep(10);
+	};
+	return { root, filled, updated, names, pick, approve };
 }
 
 describe("the autofill picker", () => {
@@ -61,7 +65,7 @@ describe("the autofill picker", () => {
 	});
 
 	test("ignores a website that another app shows inside itself", async () => {
-		const { root, names, pick, filled, updated } = picker({
+		const { root, names, pick, approve, filled, updated } = picker({
 			domain: "github.com",
 			package: "com.example.reader",
 		});
@@ -72,6 +76,10 @@ describe("the autofill picker", () => {
 		expect(root.textContent).toContain("Passky will remember your choice.");
 
 		await pick("github.com");
+		expect(filled).toEqual([]);
+		expect(document.querySelector("dialog[open]")!.textContent).toContain("com.example.reader");
+		expect(document.querySelector("dialog[open]")!.textContent).toContain("github.com");
+		await approve();
 		expect(JSON.parse(updated[0]!.value.data)).toEqual({
 			apps: ["com.example.reader"],
 		});
@@ -87,8 +95,11 @@ describe("the autofill picker", () => {
 		const { root, names } = picker({
 			domain: null,
 			package: "com.github.android",
+			label: "GitHub",
 		});
 		expect(names()).toEqual(["github.com", "gitlab.com", "example.com"]);
+		expect(root.querySelector("header")!.textContent).toContain("GitHub");
+		expect(root.querySelector("header")!.textContent).toContain("com.github.android");
 		expect(root.textContent).toContain("Passky will remember your choice.");
 
 		const search = root.querySelector<HTMLInputElement>("input[type=search]")!;
@@ -98,11 +109,13 @@ describe("the autofill picker", () => {
 	});
 
 	test("remembers the app on the chosen login before filling", async () => {
-		const { filled, updated, pick } = picker({
+		const { filled, updated, pick, approve } = picker({
 			domain: null,
 			package: "com.github.android",
 		});
 		await pick("gitlab.com");
+		expect(filled).toEqual([]);
+		await approve();
 
 		expect(updated).toHaveLength(1);
 		expect(updated[0]!.id).toBe(2);
@@ -128,7 +141,16 @@ describe("the autofill picker", () => {
 
 		const legacy = picker({ domain: null, package: "com.github.android" }, { itemTypes: false });
 		await legacy.pick("github.com");
+		await legacy.approve();
 		expect(legacy.updated).toEqual([]);
 		expect(legacy.filled).toEqual([["user0", "Pass-0"]]);
+	});
+
+	test("cancelling an app fill keeps the password private", async () => {
+		const chosen = picker({ domain: null, package: "com.example.reader" });
+		await chosen.pick("github.com");
+		document.querySelector<HTMLDialogElement>("dialog[open]")!.close();
+		expect(chosen.filled).toEqual([]);
+		expect(chosen.updated).toEqual([]);
 	});
 });

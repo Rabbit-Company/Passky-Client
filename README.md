@@ -66,7 +66,8 @@ The `latest` tag follows the main branch. To stay on releases, use a version tag
 
 - **One vault for everything:** logins, passkeys, SSH keys, PGP keys, secure notes and payment cards, all encrypted on your device.
 - **Passkeys:** create and sign in with passkeys in Chrome, Firefox and on Android.
-- **Autofill:** fill logins, two factor codes and payment cards with the browser extension, and logins in Android apps and browsers.
+- **Autofill:** fill logins, two factor codes and payment cards with the browser extension, and logins in Android apps and browsers. Browser sign-in help shows saved logins when you select a login field.
+- **SSO reminders:** save which provider you use for a site without storing a fake password. Browser sign-in help offers to save provider and password sign-ins, with a choice to stop offers for a site. You can remove ignored sites in Settings.
 - **Built-in authenticator:** keep the two factor codes of your logins next to their passwords.
 - **SSH agent:** use your SSH keys from Passky with ssh and Git on Windows, macOS and Linux, and with PuTTY, WinSCP and MobaXterm on Windows, with an approval for every use.
 - **Unlock with biometrics:** fingerprint on Android and Linux, Windows Hello on Windows, Touch ID on macOS.

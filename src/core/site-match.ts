@@ -1,3 +1,4 @@
+import { isPublicSuffix } from "./public-suffix.ts";
 import { hostname } from "./website.ts";
 
 export interface Page {
@@ -33,5 +34,5 @@ export function matchesPage(website: string, page: Page): boolean {
 	if (saved === page.host) return true;
 
 	const ip = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(saved);
-	return !ip && saved.includes(".") && page.host.endsWith(`.${saved}`);
+	return !ip && !isPublicSuffix(saved) && page.host.endsWith(`.${saved}`);
 }

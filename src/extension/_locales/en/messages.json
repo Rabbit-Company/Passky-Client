@@ -1,4 +1,12 @@
 {
 	"name": { "message": "Passky - Password Manager" },
-	"description": { "message": "Simple, modern, open source and secure password manager." }
+	"description": { "message": "Simple, modern, open source and secure password manager." },
+	"ssoSavePrompt": { "message": "Remember sign in with $1?" },
+	"ssoSaveHint": { "message": "Keep a reminder for this site without saving a password." },
+	"ssoSaveAction": { "message": "Save in Passky" },
+	"ssoDismiss": { "message": "Not now" },
+	"ssoNever": { "message": "Never for this site" },
+	"loginSuggestions": { "message": "Passky logins" },
+	"loginSavePrompt": { "message": "Save login for" },
+	"loginReview": { "message": "Review and save" }
 }

@@ -1,4 +1,12 @@
 {
 	"name": { "message": "Passky - Gestionnaire de mots de passe" },
-	"description": { "message": "Gestionnaire de mots de passe simple, moderne, open source et sécurisé." }
+	"description": { "message": "Gestionnaire de mots de passe simple, moderne, open source et sécurisé." },
+	"ssoSavePrompt": { "message": "Mémoriser la connexion avec $1 ?" },
+	"ssoSaveHint": { "message": "Gardez un rappel pour ce site sans enregistrer de mot de passe." },
+	"ssoSaveAction": { "message": "Enregistrer dans Passky" },
+	"ssoDismiss": { "message": "Pas maintenant" },
+	"ssoNever": { "message": "Jamais pour ce site" },
+	"loginSuggestions": { "message": "Connexions Passky" },
+	"loginSavePrompt": { "message": "Enregistrer la connexion pour" },
+	"loginReview": { "message": "Vérifier et enregistrer" }
 }

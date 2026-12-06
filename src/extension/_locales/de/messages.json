@@ -1,4 +1,12 @@
 {
 	"name": { "message": "Passky - Passwort-Manager" },
-	"description": { "message": "Einfacher, moderner, quelloffener und sicherer Passwort-Manager." }
+	"description": { "message": "Einfacher, moderner, quelloffener und sicherer Passwort-Manager." },
+	"ssoSavePrompt": { "message": "Anmeldung mit $1 merken?" },
+	"ssoSaveHint": { "message": "Anmeldeart merken, ohne ein Passwort zu speichern." },
+	"ssoSaveAction": { "message": "In Passky speichern" },
+	"ssoDismiss": { "message": "Nicht jetzt" },
+	"ssoNever": { "message": "Nie für diese Website" },
+	"loginSuggestions": { "message": "Passky-Anmeldungen" },
+	"loginSavePrompt": { "message": "Anmeldung speichern für" },
+	"loginReview": { "message": "Prüfen und speichern" }
 }

@@ -4,7 +4,7 @@ export function fillCredentials(username: string, password: string, expectedHost
 	const host = location.hostname.toLowerCase().replace(/^www\./, "");
 	const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 	if (location.protocol !== "https:" && !local) return "wrong-page";
-	if (host !== expectedHost && !host.endsWith(`.${expectedHost}`)) return "wrong-page";
+	if (host !== expectedHost) return "wrong-page";
 
 	const inputs: HTMLInputElement[] = [];
 	const collect = (root: Document | ShadowRoot) => {
@@ -28,10 +28,14 @@ export function fillCredentials(username: string, password: string, expectedHost
 	const passwordScore = (input: HTMLInputElement) => {
 		if (input.type !== "password") return 0;
 		const text = words(input);
-		const autocomplete = input.autocomplete.toLowerCase();
+		const autocomplete = (input.dataset.passkyAutocomplete ?? input.autocomplete).toLowerCase();
 		let score = 10;
 		if (autocomplete.includes("current-password")) score += 50;
-		if (autocomplete.includes("new-password")) score -= 40;
+		if (autocomplete.includes("new-password")) {
+			const form = input.form;
+			const formText = form ? `${new URL(form.action, location.href).pathname} ${form.id} ${form.name}` : "";
+			if (!/login|sign.?in|authenticate/i.test(formText) || /register|sign.?up|create|reset|forgot|change.?password/i.test(formText)) score -= 40;
+		}
 		if (/confirm|repeat|retype|again/.test(text)) score -= 60;
 		if (/new|register|signup/.test(text)) score -= 25;
 		if (/login|current|password/.test(text)) score += 10;
@@ -41,7 +45,7 @@ export function fillCredentials(username: string, password: string, expectedHost
 	const usernameScore = (input: HTMLInputElement) => {
 		if (!["text", "email", "tel", ""].includes(input.type) || input.maxLength === 1) return 0;
 		const text = words(input);
-		const autocomplete = input.autocomplete.toLowerCase();
+		const autocomplete = (input.dataset.passkyAutocomplete ?? input.autocomplete).toLowerCase();
 		let score = 5;
 		if (autocomplete.includes("username")) score += 50;
 		if (autocomplete.includes("email")) score += 40;

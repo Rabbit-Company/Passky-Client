@@ -7,7 +7,7 @@ export interface ExtensionPort {
 	name: string;
 	sender?: {
 		url?: string;
-		tab?: { id?: number };
+		tab?: { id?: number; url?: string };
 		frameId?: number;
 		id?: string;
 	};
@@ -24,8 +24,13 @@ export interface ExtensionPermissions {
 
 export interface ExtensionApi {
 	storage: {
-		session: {
+		local: {
 			get(key: string): Promise<Record<string, unknown>>;
+			set(items: Record<string, unknown>): Promise<void>;
+			remove(key: string): Promise<void>;
+		};
+		session: {
+			get(key: string | null): Promise<Record<string, unknown>>;
 			set(items: Record<string, unknown>): Promise<void>;
 			remove(key: string): Promise<void>;
 		};
@@ -45,9 +50,16 @@ export interface ExtensionApi {
 		onConnect: { addListener(listener: (port: ExtensionPort) => void): void };
 		sendMessage(message: unknown): Promise<unknown>;
 		onMessage: {
-			addListener(listener: (message: unknown, sender: { id?: string; tab?: unknown }, respond: (answer: unknown) => void) => boolean | void): void;
+			addListener(
+				listener: (
+					message: unknown,
+					sender: { id?: string; url?: string; tab?: { id?: number; url?: string } },
+					respond: (answer: unknown) => void,
+				) => boolean | void,
+			): void;
 		};
 	};
+	i18n?: { getMessage(key: string, substitutions?: string): string };
 	offscreen?: {
 		createDocument(parameters: { url: string; reasons: string[]; justification: string }): Promise<void>;
 		closeDocument(): Promise<void>;

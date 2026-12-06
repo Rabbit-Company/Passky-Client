@@ -100,6 +100,11 @@ export interface PermissionToggle {
 	disable(): Promise<void>;
 }
 
+export interface SsoDetection extends PermissionToggle {
+	ignoredSites(): Promise<string[]>;
+	forgetSite(site: string): Promise<void>;
+}
+
 export interface PasskeyProvider extends PermissionToggle {
 	remember(sites: string[]): Promise<void>;
 }
@@ -117,6 +122,7 @@ export interface WindowControls {
 
 export interface AutofillRequest {
 	package: string | null;
+	label?: string | null;
 	domain: string | null;
 }
 
@@ -165,6 +171,7 @@ export interface Platform {
 	passkeyRequest: (() => Promise<PasskeyChannel | null>) | null;
 	windowControls: WindowControls | null;
 	passkeyProvider: PasskeyProvider | null;
+	ssoDetection: SsoDetection | null;
 	waitingPasskey: (() => Promise<WaitingPasskey | null>) | null;
 	updater: Updater | null;
 	/** Memory shared by every window, so the error log shows errors from all of them. */

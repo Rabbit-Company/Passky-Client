@@ -27,7 +27,9 @@ import { settingsView, upgradeSecurity } from "./views/settings.ts";
 import { sharingView } from "./views/sharing.ts";
 import { shell } from "./views/shell.ts";
 import { transferView } from "./views/transfer.ts";
-import { vaultView } from "./views/vault.ts";
+import { editEntry, vaultView } from "./views/vault.ts";
+import { editSso } from "./views/sso-item.ts";
+import type { SsoOffer } from "../extension/sso-save.ts";
 
 type AuthScreen = Exclude<Screen["name"], "main">;
 
@@ -53,6 +55,8 @@ const offeredUpgrade = new WeakSet<Account>();
 
 export interface AppOptions {
 	mainView?: (context: Context) => HTMLElement;
+	ssoOffer?: SsoOffer;
+	loginOffer?: { website: string; username: string; password: string };
 }
 
 export async function startApp(root: HTMLElement, platform: Platform, version: string, options: AppOptions = {}): Promise<Context> {
@@ -70,6 +74,8 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 	};
 
 	let current: Screen = { name: "sign-in" };
+	let pendingSso = options.ssoOffer ?? null;
+	let pendingLogin = options.loginOffer ?? null;
 	const autofillRequest = (await platform.autofill?.request().catch(() => null)) ?? null;
 	const passkeyChannel = (await platform.passkeyRequest?.().catch(() => null)) ?? null;
 	const narrow = window.matchMedia(narrowQuery);
@@ -228,6 +234,16 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 								: shell(context, screen.section, sections[screen.section](context)),
 				);
 			else renderAuth(screen.name);
+			if (screen.name === "main" && screen.section === "vault" && pendingSso && account && !account.locked) {
+				const offer = pendingSso;
+				pendingSso = null;
+				queueMicrotask(() => editSso(context, null, () => context.show({ name: "main", section: "vault" }), "", undefined, offer));
+			}
+			if (screen.name === "main" && screen.section === "vault" && pendingLogin && account && !account.locked) {
+				const offer = pendingLogin;
+				pendingLogin = null;
+				queueMicrotask(() => editEntry(context, null, () => context.show({ name: "main", section: "vault" }), undefined, "", undefined, offer));
+			}
 		},
 
 		unlocked(method) {
@@ -235,9 +251,10 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 			if (!account) return;
 
 			if (method === "password") void platform.biometrics?.renew(account.snapshot()).catch(() => undefined);
+			const openingSso = pendingSso !== null || pendingLogin !== null;
 			context.show({ name: "main", section: "vault" });
 			refreshInBackground(account);
-			if (method === "password") context.offerSecurityUpgrade();
+			if (method === "password" && !openingSso) context.offerSecurityUpgrade();
 		},
 
 		offerSecurityUpgrade() {

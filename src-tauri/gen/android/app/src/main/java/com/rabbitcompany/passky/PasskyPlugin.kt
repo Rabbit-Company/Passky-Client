@@ -174,6 +174,7 @@ class PasskyPlugin(private val activity: Activity) : Plugin(activity) {
         val answer = JSObject()
         if (intent?.getBooleanExtra(PasskyAutofillService.EXTRA_AUTOFILL, false) == true) {
             answer.put("package", intent.getStringExtra(PasskyAutofillService.EXTRA_PACKAGE))
+            answer.put("label", intent.getStringExtra(PasskyAutofillService.EXTRA_LABEL))
             answer.put("domain", intent.getStringExtra(PasskyAutofillService.EXTRA_DOMAIN))
         }
         invoke.resolve(answer)
@@ -240,13 +241,7 @@ class PasskyPlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun autofillSetup(invoke: Invoke) {
-        val manager = activity.getSystemService(android.view.autofill.AutofillManager::class.java)
-        val enabled = manager?.hasEnabledAutofillServices() == true
-        val intent = if (enabled && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            Intent("android.settings.CREDENTIAL_PROVIDER")
-        } else {
-            Intent(android.provider.Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).setData(android.net.Uri.parse("package:${activity.packageName}"))
-        }
+        val intent = Intent(android.provider.Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).setData(android.net.Uri.parse("package:${activity.packageName}"))
         activity.runOnUiThread {
             try {
                 activity.startActivity(intent)
