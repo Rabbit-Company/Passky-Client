@@ -234,19 +234,9 @@ jobs:
             echo "keyPassword=$ANDROID_KEY_PASSWORD"
           } > src-tauri/gen/android/keystore.properties
 
-      # Resolve the Gradle buildscript classpath up front so a 429 during
-      # configuration can be waited out (and cached) without losing the whole
-      # build. Runs the same project the Tauri action invokes below.
-      - name: Warm the Gradle cache
-        env:
-          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/29.0.14206865
-        run: |
-          ./src-tauri/gen/android/gradlew \
-            --project-dir src-tauri/gen/android \
-            --no-daemon \
-            help
-
       # Tries again when Maven Central turns the runner away for a moment.
+      # Gradle's own retry window (configured via GRADLE_OPTS) is usually
+      # enough, but a job-level retry covers longer throttles.
       - name: Build
         run: |
           for attempt in 1 2 3; do
