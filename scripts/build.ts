@@ -167,7 +167,31 @@ async function buildExtension(browser: "chromium" | "firefox"): Promise<void> {
 		);
 }
 
-if (import.meta.main) {
+/**
+ * Writes dist/Passky_<version>_source.zip for store reviewers (Firefox Add-ons asks for it because the bundles are
+ * minified). It is git archive of the v<version> tag, the commit the release workflow builds, or of HEAD when the tag
+ * does not exist yet. Only committed files go in, so a HEAD archive refuses a working tree with uncommitted changes.
+ */
+async function buildSource(): Promise<void> {
+	const { version } = (await Bun.file("package.json").json()) as { version: string };
+	const tag = `v${version}`;
+	const tagged = Bun.spawnSync(["git", "rev-parse", "--verify", "--quiet", `${tag}^{commit}`]).exitCode === 0;
+
+	if (!tagged) {
+		const status = Bun.spawnSync(["git", "status", "--porcelain"]).stdout.toString().trim();
+		if (status) throw new Error(`No ${tag} tag and the working tree has uncommitted changes. Commit them or tag the release first.`);
+	}
+
+	const ref = tagged ? tag : "HEAD";
+	const file = join("dist", `Passky_${version}_source.zip`);
+	await mkdir("dist", { recursive: true });
+	await run(["git", "archive", "--format=zip", `--prefix=Passky-Client-${version}/`, `--output=${file}`, ref]);
+	console.log(`Wrote ${file} from ${ref}`);
+}
+
+if (import.meta.main && args.has("--source")) {
+	await buildSource();
+} else if (import.meta.main) {
 	await build();
 
 	if (args.has("--watch")) {

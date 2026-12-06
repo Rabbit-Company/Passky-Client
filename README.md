@@ -111,10 +111,21 @@ bun run build            # dist/app for Tauri
 bun run build --web      # dist/web for the web vault
 bun run build --chromium # dist/chromium for Chrome and Edge
 bun run build --firefox  # dist/firefox for Firefox
+bun run build --source   # dist/Passky_<version>_source.zip for store reviewers
 bun run tauri dev        # run the desktop app
 ```
 
 The browser extensions need only [Bun](https://bun.sh) 1.4.5. After `bun install --frozen-lockfile` the build uses no network, and two builds of the same source give identical files.
+
+### Building the browser extension from source
+
+These steps make an exact copy of the Firefox and Chrome extensions. They need Linux or macOS (x64 or arm64). The release builds run on Ubuntu 24.04.
+
+1. Install Bun 1.4.5 with `curl -fsSL https://bun.sh/install | bash -s "bun-v1.4.5"`, open a new terminal and check that `bun --version` prints `1.4.5`. Node.js and npm are not needed.
+2. In the source folder, install the exact dependency versions from `bun.lock` with `bun install --frozen-lockfile`.
+3. Run `bun run build --firefox`. The extension is in `dist/firefox`. For Chrome and Edge, run `bun run build --chromium` instead, which writes `dist/chromium`.
+
+`scripts/build.ts` does every step. It writes `src/ui/icons.generated.ts` from the `heroicons` package and `src/core/public-suffixes.generated.ts` from `scripts/data/public_suffix_list.dat`, bundles and minifies the TypeScript in `src` with Bun, builds the CSS with Tailwind CSS, and copies the manifest, icons, translations and the Argon2id worker from `@rabbit-company/argon2id`.
 
 `bun run tauri dev` builds the app once and restarts it when Rust code changes. To work on the interface, also run `bun run dev` in a second terminal. It rebuilds `dist/app` on every save. Open the developer tools with Ctrl+Shift+I, or by right clicking a text field and choosing Inspect Element, and press Ctrl+R there to reload the window with your changes.
 
