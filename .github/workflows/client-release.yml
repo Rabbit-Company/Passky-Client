@@ -147,6 +147,12 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       SIGNED: ${{ secrets.ANDROID_KEYSTORE != '' }}
+      # Maven Central rate-limits shared GitHub runner IPs and answers 429.
+      # Give Gradle more retries with a longer backoff so it can wait the
+      # throttle out instead of failing during the buildscript phase.
+      GRADLE_OPTS: >-
+        -Dorg.gradle.internal.repository.max.tentatives=6
+        -Dorg.gradle.internal.repository.initial.backoff=5000
 
     steps:
       - name: Checkout
@@ -187,6 +193,31 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      # A mirror of Maven Central served by Google, which is not subject to
+      # Maven Central's per-IP throttling. Registered as an additional
+      # repository so Gradle falls back to it when mavenCentral answers 429.
+      - name: Add the Maven Central mirror
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/maven-central-mirror.gradle" <<'EOF'
+          def mirrorUrl = 'https://maven-central.storage-download.googleapis.com/maven2/'
+
+          settingsEvaluated { settings ->
+              settings.pluginManagement.repositories {
+                  maven { url = mirrorUrl }
+              }
+          }
+
+          allprojects {
+              buildscript.repositories {
+                  maven { url = mirrorUrl }
+              }
+              repositories {
+                  maven { url = mirrorUrl }
+              }
+          }
+          EOF
+
       - name: Prepare the signing key
         env:
           ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
@@ -202,6 +233,18 @@ jobs:
             echo "keyAlias=$ANDROID_KEY_ALIAS"
             echo "keyPassword=$ANDROID_KEY_PASSWORD"
           } > src-tauri/gen/android/keystore.properties
+
+      # Resolve the Gradle buildscript classpath up front so a 429 during
+      # configuration can be waited out (and cached) without losing the whole
+      # build. Runs the same project the Tauri action invokes below.
+      - name: Warm the Gradle cache
+        env:
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/29.0.14206865
+        run: |
+          ./src-tauri/gen/android/gradlew \
+            --project-dir src-tauri/gen/android \
+            --no-daemon \
+            help
 
       # Tries again when Maven Central turns the runner away for a moment.
       - name: Build
