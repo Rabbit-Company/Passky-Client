@@ -1,4 +1,5 @@
 import Argon2id from "@rabbit-company/argon2id";
+import { bcryptPbkdf } from "@rabbit-company/bcrypt-pbkdf";
 import Blake2b from "@rabbit-company/blake2b";
 import { Ed448, X448 } from "@rabbit-company/curve448";
 import Ed25519 from "@rabbit-company/ed25519";
@@ -255,6 +256,14 @@ export function diagnosticChecks(): Check[] {
 			async run() {
 				same("BLAKE2b-512", Blake2b.hash("abc"), known.abc.blake2b);
 				same("keyed BLAKE2b-256", Blake2b.hash(known.keyedBlake2b.message, known.keyedBlake2b.secret, 32), known.keyedBlake2b.hash);
+			},
+		},
+		{
+			group: "Libraries",
+			name: "bcrypt PBKDF (SSH key passphrases)",
+			async run() {
+				const { password, salt, rounds, output } = known.bcryptPbkdf;
+				same("derived key", toHex(await bcryptPbkdf(password, encoder.encode(salt), rounds, output.length / 2)), output);
 			},
 		},
 		{

@@ -7,6 +7,7 @@ use ssh_key::private::{KeypairData, RsaKeypair};
 use ssh_key::{Algorithm, HashAlg, Mpint, PrivateKey, Signature};
 
 use super::composite::{self, CompositeKey};
+use super::composite_p384::{self, CompositeP384Key};
 use super::openssh;
 use super::protocol::{RSA_SHA2_256, RSA_SHA2_512};
 
@@ -29,6 +30,7 @@ pub struct AgentKey {
 enum Private {
 	Standard(Box<PrivateKey>),
 	Composite(Box<CompositeKey>),
+	CompositeP384(Box<CompositeP384Key>),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -48,6 +50,15 @@ pub fn load(input: &KeyInput) -> Option<AgentKey> {
 			fingerprint: composite::fingerprint(&key.blob),
 			blob: key.blob.clone(),
 			private: Private::Composite(Box::new(key)),
+		});
+	}
+	if algorithm == composite_p384::ALGORITHM {
+		let key = composite_p384::from_opened(&opened)?;
+		return Some(AgentKey {
+			name: input.name.clone(),
+			fingerprint: composite::fingerprint(&key.blob),
+			blob: key.blob.clone(),
+			private: Private::CompositeP384(key),
 		});
 	}
 
@@ -110,6 +121,7 @@ where
 pub fn sign(key: &AgentKey, data: &[u8], flags: u32) -> Result<Vec<u8>, SignError> {
 	let private = match &key.private {
 		Private::Composite(key) => return key.sign(data).ok_or(SignError::Failed),
+		Private::CompositeP384(key) => return key.sign(data).ok_or(SignError::Failed),
 		Private::Standard(private) => &**private,
 	};
 	let signature = match private.key_data() {

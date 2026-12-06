@@ -7,8 +7,10 @@ import { SshKeyError, generateSshKey, parseSshPrivateKey, parseSshPublicKey, ssh
 
 const keygen = Bun.which("ssh-keygen");
 const ssh = Bun.which("ssh");
-const mldsa = ssh !== null && Bun.spawnSync([ssh, "-Q", "key"]).stdout.toString().split("\n").includes("ssh-mldsa44-ed25519");
-const opensshKnows = (algorithm: SshAlgorithm) => algorithm !== "mldsa44-ed25519" || mldsa;
+const supported = new Set(ssh === null ? [] : Bun.spawnSync([ssh, "-Q", "key"]).stdout.toString().split("\n"));
+const mldsa = supported.has("ssh-mldsa44-ed25519");
+const compositeP384 = supported.has("ssh-mldsa87-p384");
+const opensshKnows = (algorithm: SshAlgorithm) => (algorithm === "mldsa44-ed25519" ? mldsa : algorithm === "mldsa87-p384" ? compositeP384 : true);
 const folder = mkdtempSync(join(tmpdir(), "passky-ssh-"));
 
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
@@ -59,7 +61,9 @@ describe.skipIf(!keygen)("SSH keys", () => {
 		expect(run("-y", "-f", path)).toBe(generated.publicKey);
 		const parsed = await parseSshPublicKey(generated.publicKey);
 		expect(run("-l", "-E", "sha256", "-f", path)).toContain(parsed.fingerprint);
-		expect(parsed.bits).toBe({ "mldsa44-ed25519": null, "ecdsa-p521": 521, "ecdsa-p384": 384, "rsa-4096": 4096, "rsa-3072": 3072 }[algorithm]);
+		expect(parsed.bits).toBe(
+			{ "mldsa44-ed25519": null, "mldsa87-p384": null, "ecdsa-p521": 521, "ecdsa-p384": 384, "rsa-4096": 4096, "rsa-3072": 3072 }[algorithm],
+		);
 		expect((await parseSshPrivateKey(generated.privateKey)).comment).toBe(`${algorithm}@laptop`);
 
 		const message = join(folder, `message-${algorithm}`);
@@ -74,9 +78,23 @@ describe.skipIf(!keygen)("SSH keys", () => {
 		expect(verified.exitCode).toBe(0);
 	});
 
+	test.each(sshAlgorithms.filter(opensshKnows))("generated here (%s) are encrypted with the entered passphrase", async (algorithm) => {
+		const passphrase = "correct horse battery staple";
+		const generated = await generateSshKey(`${algorithm}@laptop`, algorithm, passphrase);
+		const path = join(folder, `protected-${algorithm}`);
+		writeFileSync(path, generated.privateKey);
+		chmodSync(path, 0o600);
+
+		expect(await parseSshPrivateKey(generated.privateKey)).toMatchObject({ format: "openssh", encrypted: true });
+		expect(run("-y", "-P", passphrase, "-f", path)).toBe(generated.publicKey);
+		const wrong = Bun.spawnSync([keygen!, "-y", "-P", "wrong passphrase", "-f", path], { stdout: "pipe", stderr: "pipe" });
+		expect(wrong.exitCode).not.toBe(0);
+	});
+
 	test("generated here differ every time", async () => {
 		const first = await generateSshKey("");
 		const second = await generateSshKey("");
+		expect(first.publicKey).toStartWith("ssh-mldsa87-p384 ");
 		expect(first.publicKey).not.toBe(second.publicKey);
 		expect(first.publicKey.split(" ")).toHaveLength(2);
 	});
@@ -88,6 +106,7 @@ describe.skipIf(!keygen)("SSH keys", () => {
 		["ecdsa-384", ["-t", "ecdsa", "-b", "384"], 384],
 		["ecdsa-521", ["-t", "ecdsa", "-b", "521"], 521],
 		...(mldsa ? ([["mldsa44-ed25519", ["-t", "mldsa44-ed25519"], null]] as const) : []),
+		...(compositeP384 ? ([["mldsa87-p384", ["-t", "mldsa87-p384"], null]] as const) : []),
 	] as const)("made by ssh-keygen (%s) are read with the right fingerprint", async (name, args, bits) => {
 		const key = created(name, ...args, "-N", "", "-C", `${name}@example`);
 		const fromPublic = await parseSshPublicKey(key.publicKey);

@@ -3457,7 +3457,7 @@ dependencies = [
 
 [[package]]
 name = "passky"
-version = "10.1.0"
+version = "10.2.0"
 dependencies = [
  "authenticator",
  "base64 0.22.1",
@@ -3470,6 +3470,7 @@ dependencies = [
  "libc",
  "ml-dsa",
  "oo7",
+ "p384",
  "rfd",
  "rsa 0.10.0",
  "serde",

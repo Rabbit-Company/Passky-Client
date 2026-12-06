@@ -20,6 +20,14 @@ export const argon2id = {
 	small: "06fb80ed27de6ec202ddfe204b2eff122d6cebe86c11f68eb8264c6e5ff2fd28",
 };
 
+// OpenBSD reference result published in golang/crypto's bcrypt PBKDF tests.
+export const bcryptPbkdf = {
+	password: "password",
+	salt: "salt",
+	rounds: 12,
+	output: "1ae42c05d487bc02f64921a4ebe4ea93bcacfe135fda99974c06b7b01fae149a",
+};
+
 export const account = {
 	username: "diagnostics",
 	password: "correct horse battery staple",

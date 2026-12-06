@@ -1,5 +1,5 @@
 //! The openssh-key-v1 private key container. Opening it here, instead of in the `ssh-key` crate, lets the agent read
-//! key types that crate does not know (`ssh-mldsa44-ed25519`) and ECDSA scalars it decodes too strictly.
+//! key types that crate does not know (`ssh-mldsa44-ed25519` and `ssh-mldsa87-p384`) and ECDSA scalars it decodes too strictly.
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;

@@ -8,9 +8,11 @@ const targets = ["app", "web", "chromium", "firefox"] as const;
 type Target = (typeof targets)[number];
 
 const args = new Set(process.argv.slice(2));
-const target = (targets.find((name) => args.has(`--${name}`)) ?? "app") as Target;
+const selected = targets.filter((name) => args.has(`--${name}`));
+if (args.has("--all") && (selected.length > 0 || args.has("--source"))) throw new Error("--all cannot be combined with a target or --source");
+if (selected.length > 1) throw new Error("Select one build target or use --all");
+const buildTargets: readonly Target[] = args.has("--all") ? targets : [selected[0] ?? "app"];
 const development = args.has("--watch") || args.has("--dev");
-const output = join("dist", target);
 const argon2id = join("node_modules", "@rabbit-company", "argon2id", "module");
 
 export const contentSecurityPolicy = [
@@ -93,13 +95,12 @@ async function run(command: string[]): Promise<void> {
 	if ((await child.exited) !== 0) throw new Error(`${command.join(" ")} failed`);
 }
 
-async function build(): Promise<void> {
+async function build(target: Target): Promise<void> {
 	const started = performance.now();
+	const output = join("dist", target);
 
 	await rm(output, { recursive: true, force: true });
 	await mkdir(output, { recursive: true });
-	await run([process.execPath, "scripts/icons.ts"]);
-	await run([process.execPath, "scripts/suffixes.ts"]);
 
 	const bundle = await Bun.build({
 		entrypoints: ["src/main.ts"],
@@ -127,12 +128,12 @@ async function build(): Promise<void> {
 	await cp(join(argon2id, "argon2id_wasm_bg.wasm"), join(output, "argon2id_wasm_bg.wasm"));
 
 	if (target === "web") await Bun.write(join(output, "_headers"), webHeaders());
-	if (extensionTargets.has(target)) await buildExtension(target as "chromium" | "firefox");
+	if (extensionTargets.has(target)) await buildExtension(target as "chromium" | "firefox", output);
 
 	console.log(`Built ${target} in ${Math.round(performance.now() - started)} ms`);
 }
 
-async function buildExtension(browser: "chromium" | "firefox"): Promise<void> {
+async function buildExtension(browser: "chromium" | "firefox", output: string): Promise<void> {
 	for (const [entry, name] of [
 		["src/extension/background.ts", "background.js"],
 		["src/extension/passkey-page-entry.ts", "passkey-page.js"],
@@ -167,6 +168,13 @@ async function buildExtension(browser: "chromium" | "firefox"): Promise<void> {
 		);
 }
 
+/** Regenerates shared sources once, then builds each requested client target. */
+async function buildSelected(): Promise<void> {
+	await run([process.execPath, "scripts/icons.ts"]);
+	await run([process.execPath, "scripts/suffixes.ts"]);
+	for (const target of buildTargets) await build(target);
+}
+
 /**
  * Writes dist/Passky_<version>_source.zip for store reviewers (Firefox Add-ons asks for it because the bundles are
  * minified). It is git archive of the v<version> tag, the commit the release workflow builds, or of HEAD when the tag
@@ -192,14 +200,14 @@ async function buildSource(): Promise<void> {
 if (import.meta.main && args.has("--source")) {
 	await buildSource();
 } else if (import.meta.main) {
-	await build();
+	await buildSelected();
 
 	if (args.has("--watch")) {
 		let pending: ReturnType<typeof setTimeout> | undefined;
 		watch("src", { recursive: true }, (_event, file) => {
 			if (file?.includes("icons.generated")) return;
 			clearTimeout(pending);
-			pending = setTimeout(() => build().catch((error) => console.error(error)), 100);
+			pending = setTimeout(() => buildSelected().catch((error) => console.error(error)), 100);
 		});
 	}
 }

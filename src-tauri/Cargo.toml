@@ -1,6 +1,6 @@
 [package]
 name = "passky"
-version = "10.1.0"
+version = "10.2.0"
 description = "Passky password manager"
 authors = ["Rabbit Company <info@rabbit-company.com>"]
 license = "EUPL-1.2"
@@ -51,6 +51,7 @@ rsa = { version = "0.10", features = ["pkcs1v15"] }
 signature = "2"
 ssh-cipher = "0.2"
 ml-dsa = { version = "0.1.2", default-features = false, features = ["zeroize"] }
+p384 = { version = "0.13", default-features = false, features = ["ecdsa"] }
 ed25519-dalek = { version = "2", features = ["zeroize"] }
 getrandom = "0.3"
 zeroize = "1"

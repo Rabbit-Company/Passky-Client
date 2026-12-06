@@ -2,6 +2,8 @@
 mod agent;
 #[cfg(desktop)]
 mod composite;
+#[cfg(desktop)]
+mod composite_p384;
 #[cfg(all(desktop, unix))]
 mod config;
 #[cfg(desktop)]

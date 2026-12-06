@@ -1,0 +1,1 @@
+Newly generated SSH private keys can now be protected with a passphrase. Added composite ML-DSA-87 with ECDSA P-384 SSH keys, selected by default. This key type currently requires an OpenSSH development build where you use it. Key type menus have more room for long names, and toast messages stay visible above dialogs.

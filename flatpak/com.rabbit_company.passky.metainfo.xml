@@ -35,6 +35,16 @@
 	</developer>
 
 	<releases>
+		<release version="10.2.0" date="2026-12-07">
+			<description>
+				<p>New SSH keys can now be protected with a passphrase when you generate them in Passky.</p>
+				<ul>
+					<li>Generate composite ML-DSA-87 with ECDSA P-384 SSH keys and use them with Passky's SSH agent. This key type is selected by default and currently requires an OpenSSH development build.</li>
+					<li>Key type menus have more room for long names, and toast messages stay visible above dialogs.</li>
+					<li>Diagnostics now checks SSH passphrase derivation.</li>
+				</ul>
+			</description>
+		</release>
 		<release version="10.1.0" date="2026-12-05">
 			<description>
 				<p>Save SSO login reminders to remember which provider you use for a site. The vault shows them alongside saved logins, and Android autofill includes them in its suggestions.</p>

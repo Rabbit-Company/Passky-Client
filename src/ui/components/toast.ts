@@ -3,14 +3,26 @@ import { icon } from "../icons.ts";
 
 let region: HTMLElement | null = null;
 
+/** Keeps toasts inside the active modal so its backdrop cannot cover them. */
+export function placeToasts(): void {
+	if (!region?.isConnected) return;
+	const dialogs = document.querySelectorAll<HTMLDialogElement>("dialog[open]");
+	const parent = dialogs[dialogs.length - 1] ?? document.body;
+	if (region.parentElement !== parent) parent.append(region);
+}
+
 function toastRegion(): HTMLElement {
-	if (region?.isConnected) return region;
+	if (region?.isConnected) {
+		placeToasts();
+		return region;
+	}
 
 	region = h("div", {
 		class: "pointer-events-none fixed inset-x-0 bottom-0 z-50 flex flex-col items-center gap-2 p-4 sm:items-end sm:p-6",
 		attrs: { "aria-live": "polite", role: "status" },
 	});
 	document.body.append(region);
+	placeToasts();
 
 	return region;
 }

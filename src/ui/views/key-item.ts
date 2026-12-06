@@ -342,6 +342,7 @@ const keyTypeNames: Record<SshAlgorithm | PgpAlgorithm, string> = {
 	"mldsa87-ed448": "ML-DSA-87 + Ed448",
 	"mldsa65-ed25519": "ML-DSA-65 + Ed25519",
 	"mldsa44-ed25519": "ML-DSA-44 + Ed25519",
+	"mldsa87-p384": "ML-DSA-87 + ECDSA P-384",
 	ed448: "Ed448",
 	"ecdsa-p521": "ECDSA P-521",
 	"ecdsa-p384": "ECDSA P-384",
@@ -356,6 +357,7 @@ function keyTypeLabel(algorithm: SshAlgorithm | PgpAlgorithm): string {
 
 function sshHint(algorithm: SshAlgorithm): string {
 	if (algorithm === "mldsa44-ed25519") return t("sshHintPostQuantum");
+	if (algorithm === "mldsa87-p384") return t("sshHintCompositeP384");
 	return algorithm.startsWith("ecdsa") ? t("sshHintEcdsa") : t("sshHintRsa");
 }
 
@@ -367,7 +369,7 @@ function pgpHint(algorithm: PgpAlgorithm): string {
 const hintClass = "text-sm text-gray-500 dark:text-gray-400";
 const panelClass = "space-y-4 rounded-xl bg-gray-50 p-4 ring-1 ring-gray-900/10 dark:bg-white/5 dark:ring-white/10";
 
-/** Key type picker with a line about compatibility under it. Key types are listed from the most secure to the least. */
+/** Key type picker with a line about compatibility under it. */
 function keyTypeField<T extends SshAlgorithm | PgpAlgorithm>(
 	name: string,
 	algorithms: readonly T[],
@@ -380,6 +382,7 @@ function keyTypeField<T extends SshAlgorithm | PgpAlgorithm>(
 		name,
 		value: algorithms[0]!,
 		choices: algorithms.map((algorithm) => ({ value: algorithm, label: keyTypeLabel(algorithm) })),
+		stacked: true,
 		onChange: (chosen) => {
 			description.textContent = hint(chosen);
 			onChange(chosen);
@@ -388,7 +391,7 @@ function keyTypeField<T extends SshAlgorithm | PgpAlgorithm>(
 	return h("div", { class: "space-y-2" }, field, description);
 }
 
-function sshGenerator(comment: () => string, onGenerated: (key: { privateKey: string; publicKey: string }) => void): HTMLElement {
+function sshGenerator(comment: () => string, passphrase: () => string, onGenerated: (key: { privateKey: string; publicKey: string }) => void): HTMLElement {
 	let algorithm: SshAlgorithm = sshAlgorithms[0];
 	const generate = button({
 		label: t("generate"),
@@ -396,7 +399,7 @@ function sshGenerator(comment: () => string, onGenerated: (key: { privateKey: st
 		onClick: async () => {
 			setBusy(generate, true);
 			try {
-				onGenerated(await generateSshKey(comment(), algorithm));
+				onGenerated(await generateSshKey(comment(), algorithm, passphrase()));
 			} catch (caught) {
 				toast(caught instanceof KeyCheckError ? t("keyCheckFailed") : t("sshKeyGenerateFailed"), "error");
 			}
@@ -563,6 +566,7 @@ export function editKeyItem(
 		label: t("passphrase"),
 		name: "passphrase",
 		value: entry?.password ?? "",
+		hint: kind === "ssh-key" ? t("sshPassphraseHint") : undefined,
 		autocomplete: "off",
 		required: false,
 		showOptional: true,
@@ -602,6 +606,7 @@ export function editKeyItem(
 		kind === "ssh-key" && !entry && canGenerateSshKey()
 			? sshGenerator(
 					() => name.value().trim(),
+					() => passphrase.value(),
 					(generated) => {
 						publicKey.input.value = generated.publicKey;
 						privateKey.input.value = generated.privateKey;
@@ -702,11 +707,12 @@ export function editKeyItem(
 			},
 		},
 		name.root,
+		kind === "ssh-key" ? passphrase.root : null,
 		generator ?? pgpToggle,
 		sshPanel ?? pgpPanel,
 		privateKey.root,
 		publicKey.root,
-		passphrase.root,
+		kind === "pgp-key" ? passphrase.root : null,
 		target.personal ? folder.root : null,
 		message.root,
 		target.personal ? favoriteToggle : null,

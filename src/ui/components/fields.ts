@@ -155,6 +155,7 @@ export function selectField<T extends string | number>(options: {
 	name: string;
 	value: T;
 	choices: { value: T; label: string }[];
+	stacked?: boolean;
 	onChange: (value: T) => void;
 }): HTMLElement {
 	const id = nextId(options.name);
@@ -185,7 +186,7 @@ export function selectField<T extends string | number>(options: {
 
 	return h(
 		"div",
-		{ class: "flex items-center justify-between gap-4" },
+		{ class: options.stacked ? "space-y-1.5" : "flex items-center justify-between gap-4" },
 		h(
 			"label",
 			{
@@ -196,7 +197,7 @@ export function selectField<T extends string | number>(options: {
 		),
 		h(
 			"div",
-			{ class: "grid w-44 shrink-0 grid-cols-1" },
+			{ class: options.stacked ? "grid w-full grid-cols-1" : "grid w-44 shrink-0 grid-cols-1" },
 			select,
 			icon("chevron-down", "pointer-events-none col-start-1 row-start-1 mr-2.5 size-4 self-center justify-self-end text-gray-500 dark:text-gray-400"),
 		),

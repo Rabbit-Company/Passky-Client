@@ -122,6 +122,7 @@ export function keyAlgorithm(summary: KeySummary): string | null {
 		const key = summary.publicKey;
 		if (!key) return null;
 		if (key.type === "ssh-mldsa44-ed25519") return "ML-DSA-44 + Ed25519";
+		if (key.type === "ssh-mldsa87-p384") return "ML-DSA-87 + ECDSA P-384";
 		const name = key.type
 			.replace(/^ssh-|@openssh\.com$/g, "")
 			.replace("ecdsa-sha2-nistp", "ECDSA P-")

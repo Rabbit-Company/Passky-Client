@@ -199,6 +199,9 @@ mod tests {
 		if openssh_supports("ssh-mldsa44-ed25519") {
 			openssh_signs_through_the_agent("mldsa44-ed25519");
 		}
+		if openssh_supports("ssh-mldsa87-p384") {
+			openssh_signs_through_the_agent("mldsa87-p384");
+		}
 	}
 
 	fn openssh_signs_through_the_agent(kind: &str) {

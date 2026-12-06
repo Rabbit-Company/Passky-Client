@@ -6,6 +6,7 @@
       "name": "passky-client",
       "dependencies": {
         "@rabbit-company/argon2id": "^2.2.0",
+        "@rabbit-company/bcrypt-pbkdf": "^1.0.0",
         "@rabbit-company/blake2b": "^2.1.0",
         "@rabbit-company/curve448": "^1.0.0",
         "@rabbit-company/ml-dsa": "^1.0.0",
@@ -71,6 +72,8 @@
     "@parcel/watcher-win32-x64": ["@parcel/watcher-win32-x64@2.6.0", "", { "os": "win32", "cpu": "x64" }, "sha512-cA+/pXV2YkfxlIcXOQ5fSWqAzzPyD78/x5qbK/I0vUkrlYHA8TIz+MXjAbGouguKVSI4bOmkTSJ1/poVSsgt+A=="],
 
     "@rabbit-company/argon2id": ["@rabbit-company/argon2id@2.2.0", "", {}, "sha512-3Cv/1AbiQJbm8MfBLVQ+UX+qc6XUek+CxZNK96qS2O0Sj7KJTP13vUaAeFOXSUrqheU4PNMEYESXueWf+xYwJA=="],
+
+    "@rabbit-company/bcrypt-pbkdf": ["@rabbit-company/bcrypt-pbkdf@1.0.0", "", {}, "sha512-1ChaoDT0pOIKYmCJoAuddJhp4LNZhcnsN0Z7FCo9VUNBmog9aAehswfn2f9zTf2zAbDi9/BOJYJNptrmShn8Eg=="],
 
     "@rabbit-company/blake2b": ["@rabbit-company/blake2b@2.1.0", "", { "peerDependencies": { "typescript": "^5.0.0" } }, "sha512-dxETRoVBMWmJFuJcfo/zF7QlfYAmT733Efwuok5K4bmb/T/Mq8V2HbwM4+N9OiK727ofRv1BPkWsJs2dvgz1DQ=="],
 

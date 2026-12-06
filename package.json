@@ -1,6 +1,6 @@
 {
 	"name": "passky-client",
-	"version": "10.1.0",
+	"version": "10.2.0",
 	"description": "Passky password manager for desktop, mobile, web and browsers",
 	"private": true,
 	"type": "module",
@@ -28,6 +28,7 @@
 	},
 	"dependencies": {
 		"@rabbit-company/argon2id": "^2.2.0",
+		"@rabbit-company/bcrypt-pbkdf": "^1.0.0",
 		"@rabbit-company/blake2b": "^2.1.0",
 		"@rabbit-company/curve448": "^1.0.0",
 		"@rabbit-company/ml-dsa": "^1.0.0",

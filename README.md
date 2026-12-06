@@ -111,6 +111,7 @@ bun run build            # dist/app for Tauri
 bun run build --web      # dist/web for the web vault
 bun run build --chromium # dist/chromium for Chrome and Edge
 bun run build --firefox  # dist/firefox for Firefox
+bun run build --all      # build app, web, Chromium and Firefox
 bun run build --source   # dist/Passky_<version>_source.zip for store reviewers
 bun run tauri dev        # run the desktop app
 ```

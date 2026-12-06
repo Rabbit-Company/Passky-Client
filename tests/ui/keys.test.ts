@@ -130,7 +130,8 @@ describe.skipIf(serverMissing)("SSH keys", () => {
 
 		buttonNamed(dialog, "Generate a new SSH key")!.click();
 		const keyType = dialog.querySelector<HTMLSelectElement>("select[name=ssh-key-type]")!;
-		expect(keyType.value).toBe("mldsa44-ed25519");
+		expect(keyType.value).toBe("mldsa87-p384");
+		expect(keyType.options[0]?.value).toBe("mldsa87-p384");
 		keyType.value = "ecdsa-p384";
 		keyType.dispatchEvent(new Event("change", { bubbles: true }));
 		buttonNamed(dialog, "Generate")!.click();
@@ -154,6 +155,25 @@ describe.skipIf(serverMissing)("SSH keys", () => {
 		expect(root.textContent).toContain("no passphrase");
 		expect(root.textContent).toContain("Hidden until you confirm your master password");
 		expect(root.textContent).not.toContain("OPENSSH PRIVATE KEY");
+	});
+
+	test("encrypt generated private keys when a passphrase is entered", async () => {
+		const owner = await signedIn();
+		const dialog = await addKey("SSH key", { "key-name": "Protected deploy key", passphrase: "my key phrase" });
+		buttonNamed(dialog, "Generate a new SSH key")!.click();
+		const keyType = dialog.querySelector<HTMLSelectElement>("select[name=ssh-key-type]")!;
+		expect(keyType.value).toBe("mldsa87-p384");
+		buttonNamed(dialog, "Generate")!.click();
+		await until(() => dialog.querySelector<HTMLTextAreaElement>("[name=private-key]")!.value.includes("OPENSSH"));
+		expect(dialog.querySelector<HTMLTextAreaElement>("[name=public-key]")!.value).toStartWith("ssh-mldsa87-p384 ");
+		dialog.querySelector("form")!.requestSubmit();
+		await until(() => owner.entries.length === 1);
+		expect(owner.entries[0]!.password).toBe("my key phrase");
+
+		[...root.querySelectorAll<HTMLButtonElement>("ul[role=list] li button")].find((button) => button.textContent?.includes("Protected deploy key"))!.click();
+		await until(() => root.textContent?.includes("SHA256:") === true);
+		expect(metaParts(root)).toContainEqual(["SSH key", "ML-DSA-87 + ECDSA P-384"]);
+		expect(root.textContent).not.toContain("no passphrase");
 	});
 
 	test("show the private key only after the master password", async () => {

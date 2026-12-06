@@ -4,6 +4,7 @@ import { describeError, t } from "../i18n.ts";
 import { icon, type IconName } from "../icons.ts";
 import { button, setBusy } from "./button.ts";
 import { formError } from "./fields.ts";
+import { placeToasts } from "./toast.ts";
 
 export interface DialogHandle {
 	element: HTMLDialogElement;
@@ -23,6 +24,7 @@ export function openDialog(options: { title: string; content: Child; wide?: bool
 			on: {
 				close: () => {
 					release();
+					placeToasts();
 					element.remove();
 					options.onClose?.();
 				},
@@ -53,6 +55,7 @@ export function openDialog(options: { title: string; content: Child; wide?: bool
 
 	document.body.append(element);
 	element.showModal();
+	placeToasts();
 	const release = backLayer(close);
 
 	return { element, close };

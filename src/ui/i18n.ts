@@ -336,6 +336,8 @@ export const en = {
 	publicKey: "Public key",
 	privateKey: "Private key",
 	passphrase: "Passphrase",
+	sshPassphraseHint:
+		"Enter before generating to encrypt the private key. For an existing key, enter its current passphrase. Editing this field does not change the key file.",
 	fingerprint: "Fingerprint",
 	userIds: "User IDs",
 	loadFile: "Load file",
@@ -362,6 +364,7 @@ export const en = {
 	keyType: "Key type",
 	keyTypePostQuantum: "{name}, post-quantum",
 	sshHintPostQuantum: "Stays safe against future quantum computers. Needs OpenSSH 10.6 or newer, and many servers and services do not accept it yet.",
+	sshHintCompositeP384: "Stays safe against future quantum computers. Available in OpenSSH development builds, but not enabled by default yet.",
 	sshHintEcdsa: "Works with OpenSSH and most servers. A few services, such as Azure, accept only RSA. Not safe against future quantum computers.",
 	sshHintRsa: "Works everywhere. Not safe against future quantum computers.",
 	pgpHintPostQuantum: "Stays safe against future quantum computers. A v6 key that Sequoia and other tools following RFC 9980 read. GnuPG can not read it yet.",

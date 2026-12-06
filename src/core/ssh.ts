@@ -1,13 +1,16 @@
 import { fromBigInt, generateEcdsa, generateEd25519, generateMlDsa, generateRsa, toBigInt, type NistCurve, type RsaBits } from "./key-material.ts";
+import { bcryptPbkdf } from "@rabbit-company/bcrypt-pbkdf";
 
 const OPENSSH_MAGIC = "openssh-key-v1\u0000";
 const PRIVATE_BEGIN = "-----BEGIN OPENSSH PRIVATE KEY-----";
 const PRIVATE_END = "-----END OPENSSH PRIVATE KEY-----";
 
 const MLDSA44_ED25519 = "ssh-mldsa44-ed25519";
+const MLDSA87_P384 = "ssh-mldsa87-p384";
 
 const publicKeyTypes = new Set([
 	MLDSA44_ED25519,
+	MLDSA87_P384,
 	"ssh-ed25519",
 	"ssh-rsa",
 	"ssh-dss",
@@ -82,7 +85,7 @@ function writeString(value: Uint8Array | string): Uint8Array {
 	return concat(writeUint32(bytes.length), bytes);
 }
 
-function concat(...parts: Uint8Array[]): Uint8Array {
+function concat(...parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
 	const result = new Uint8Array(parts.reduce((total, part) => total + part.length, 0));
 	let offset = 0;
 	for (const part of parts) {
@@ -112,7 +115,7 @@ function mpintBits(value: Uint8Array): number {
 }
 
 function keyBits(type: string, blob: Uint8Array): number | null {
-	if (type === MLDSA44_ED25519) return null;
+	if (type === MLDSA44_ED25519 || type === MLDSA87_P384) return null;
 	if (type === "ssh-ed25519" || type === "sk-ssh-ed25519@openssh.com") return 256;
 	if (type.includes("nistp256")) return 256;
 	if (type.includes("nistp384")) return 384;
@@ -163,7 +166,15 @@ function privateComment(section: Uint8Array, type: string): string {
 	if (reader.text() !== type) throw new SshKeyError("damaged private key");
 
 	const skip =
-		type === "ssh-ed25519" || type === MLDSA44_ED25519 ? 2 : type === "ssh-rsa" ? 6 : type.startsWith("ecdsa-sha2-") ? 3 : type === "ssh-dss" ? 5 : -1;
+		type === "ssh-ed25519" || type === MLDSA44_ED25519 || type === MLDSA87_P384
+			? 2
+			: type === "ssh-rsa"
+				? 6
+				: type.startsWith("ecdsa-sha2-")
+					? 3
+					: type === "ssh-dss"
+						? 5
+						: -1;
 	if (skip < 0) return "";
 	for (let index = 0; index < skip; index += 1) reader.string();
 
@@ -213,8 +224,8 @@ export function canGenerateSshKey(): boolean {
 	return typeof crypto?.subtle?.generateKey === "function";
 }
 
-/** The key types Passky can generate, from the most secure to the least. */
-export const sshAlgorithms = ["mldsa44-ed25519", "ecdsa-p521", "ecdsa-p384", "rsa-4096", "rsa-3072"] as const;
+/** The key types Passky can generate, ordered by cryptographic strength. */
+export const sshAlgorithms = ["mldsa87-p384", "mldsa44-ed25519", "ecdsa-p521", "ecdsa-p384", "rsa-4096", "rsa-3072"] as const;
 export type SshAlgorithm = (typeof sshAlgorithms)[number];
 
 /** An SSH mpint: big-endian, without leading zeros, with a zero byte in front when the top bit is set. */
@@ -246,6 +257,20 @@ async function compositeParts(): Promise<KeyParts> {
 	};
 }
 
+/** The P-384 point and scalar use SSH string and mpint encodings inside the composite fields. */
+async function compositeP384Parts(): Promise<KeyParts> {
+	const mldsa = await generateMlDsa(87);
+	const ecdsa = await generateEcdsa("P-384");
+	const publicKey = concat(mldsa.publicKey, writeString(ecdsa.publicKey));
+	const secret = concat(mldsa.secret, mpint(toBigInt(ecdsa.secret)));
+	return {
+		type: MLDSA87_P384,
+		publicFields: writeString(publicKey),
+		privateFields: concat(writeString(publicKey), writeString(secret)),
+		wipe: () => [mldsa.secret, ecdsa.secret, secret].forEach((bytes) => bytes.fill(0)),
+	};
+}
+
 async function ecdsaParts(curve: NistCurve): Promise<KeyParts> {
 	const key = await generateEcdsa(curve);
 	const name = curve === "P-384" ? "nistp384" : "nistp521";
@@ -272,6 +297,8 @@ function partsFor(algorithm: SshAlgorithm): Promise<KeyParts> {
 	switch (algorithm) {
 		case "mldsa44-ed25519":
 			return compositeParts();
+		case "mldsa87-p384":
+			return compositeP384Parts();
 		case "ecdsa-p521":
 			return ecdsaParts("P-521");
 		case "ecdsa-p384":
@@ -284,38 +311,72 @@ function partsFor(algorithm: SshAlgorithm): Promise<KeyParts> {
 }
 
 /**
- * Creates a new key pair in the OpenSSH formats: an unencrypted openssh-key-v1 private key and a public key line.
+ * Creates a new key pair in the OpenSSH formats. A passphrase encrypts the private section with AES-256-CTR and
+ * OpenSSH's bcrypt PBKDF. An empty passphrase leaves it unencrypted.
  * The key material is checked before it is returned (see key-material.ts).
  */
-export async function generateSshKey(comment: string, algorithm: SshAlgorithm = sshAlgorithms[0]): Promise<{ privateKey: string; publicKey: string }> {
+export async function generateSshKey(
+	comment: string,
+	algorithm: SshAlgorithm = sshAlgorithms[0],
+	passphrase = "",
+): Promise<{ privateKey: string; publicKey: string }> {
 	const parts = await partsFor(algorithm);
 	const blob = concat(writeString(parts.type), parts.publicFields);
 	const check = crypto.getRandomValues(new Uint8Array(4));
 	let section = concat(check, check, writeString(parts.type), parts.privateFields, writeString(comment));
-	const padding = (8 - (section.length % 8)) % 8;
+	const blockSize = passphrase ? 16 : 8;
+	const padding = blockSize - (section.length % blockSize);
 	section = concat(
 		section,
 		Uint8Array.from({ length: padding }, (_, index) => index + 1),
 	);
+	let body: Uint8Array | undefined;
+	let derived: Uint8Array | undefined;
+	try {
+		let cipher = "none";
+		let kdf = "none";
+		let options = new Uint8Array();
+		if (passphrase) {
+			const salt = crypto.getRandomValues(new Uint8Array(16));
+			const rounds = 32;
+			derived = await bcryptPbkdf(passphrase, salt, rounds, 48);
+			const keyBytes = new Uint8Array(derived.subarray(0, 32));
+			const iv = new Uint8Array(derived.subarray(32));
+			try {
+				const key = await crypto.subtle.importKey("raw", keyBytes, "AES-CTR", false, ["encrypt"]);
+				const encrypted = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-CTR", counter: iv, length: 128 }, key, section));
+				section.fill(0);
+				section = encrypted;
+			} finally {
+				keyBytes.fill(0);
+				iv.fill(0);
+			}
+			cipher = "aes256-ctr";
+			kdf = "bcrypt";
+			options = concat(writeString(salt), writeUint32(rounds));
+		}
 
-	const body = concat(
-		new TextEncoder().encode(OPENSSH_MAGIC),
-		writeString("none"),
-		writeString("none"),
-		writeString(""),
-		writeUint32(1),
-		writeString(blob),
-		writeString(section),
-	);
-	const encoded = toBase64(body)
-		.match(/.{1,70}/g)!
-		.join("\n");
-	parts.wipe();
-	section.fill(0);
-	body.fill(0);
-
-	return {
-		privateKey: `${PRIVATE_BEGIN}\n${encoded}\n${PRIVATE_END}\n`,
-		publicKey: `${parts.type} ${toBase64(blob)}${comment ? ` ${comment}` : ""}`,
-	};
+		body = concat(
+			new TextEncoder().encode(OPENSSH_MAGIC),
+			writeString(cipher),
+			writeString(kdf),
+			writeString(options),
+			writeUint32(1),
+			writeString(blob),
+			writeString(section),
+		);
+		const encoded = toBase64(body)
+			.match(/.{1,70}/g)!
+			.join("\n");
+		return {
+			privateKey: `${PRIVATE_BEGIN}\n${encoded}\n${PRIVATE_END}\n`,
+			publicKey: `${parts.type} ${toBase64(blob)}${comment ? ` ${comment}` : ""}`,
+		};
+	} finally {
+		parts.wipe();
+		parts.privateFields.fill(0);
+		section.fill(0);
+		derived?.fill(0);
+		body?.fill(0);
+	}
 }
