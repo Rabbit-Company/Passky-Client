@@ -148,8 +148,6 @@ jobs:
     env:
       SIGNED: ${{ secrets.ANDROID_KEYSTORE != '' }}
       # Maven Central rate-limits shared GitHub runner IPs and answers 429.
-      # Give Gradle more retries with a longer backoff so it can wait the
-      # throttle out instead of failing during the buildscript phase.
       GRADLE_OPTS: >-
         -Dorg.gradle.internal.repository.max.tentatives=6
         -Dorg.gradle.internal.repository.initial.backoff=5000
@@ -193,28 +191,69 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      # A mirror of Maven Central served by Google, which is not subject to
-      # Maven Central's per-IP throttling. Registered as an additional
-      # repository so Gradle falls back to it when mavenCentral answers 429.
       - name: Add the Maven Central mirror
         run: |
           mkdir -p "$HOME/.gradle/init.d"
           cat > "$HOME/.gradle/init.d/maven-central-mirror.gradle" <<'EOF'
-          def mirrorUrl = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def central = ~/^https:\/\/(repo\.maven\.apache\.org|repo1\.maven\.org)\/maven2\/?/
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def fallback = 'mavenCentralBehindMirror'
 
-          settingsEvaluated { settings ->
-              settings.pluginManagement.repositories {
-                  maven { url = mirrorUrl }
+          def addFallback = { repositories ->
+              repositories.maven {
+                  name = fallback
+                  url = 'https://repo.maven.apache.org/maven2/'
               }
           }
 
-          allprojects {
-              buildscript.repositories {
-                  maven { url = mirrorUrl }
+          def toMirror = { repositories ->
+              def hasFallback = false
+              repositories.all { repository ->
+                  if (repository.name == fallback) {
+                      return
+                  }
+                  if (repository instanceof MavenArtifactRepository) {
+                      def url = repository.url.toString()
+                      if (url =~ central) {
+                          // Change in place so order is preserved.
+                          repository.url = url.replaceFirst(central, mirror)
+                          if (!hasFallback) {
+                              hasFallback = true
+                              addFallback(repositories)
+                          }
+                      }
+                  }
               }
-              repositories {
-                  maven { url = mirrorUrl }
+              // Keep Maven Central last when the build adds a repository later.
+              def last = repositories.findByName(fallback)
+              if (hasFallback && !repositories.last().is(last)) {
+                  repositories.remove(last)
+                  repositories.add(last)
               }
+          }
+
+          beforeSettings { settings ->
+              toMirror(settings.buildscript.repositories)
+              toMirror(settings.pluginManagement.repositories)
+              toMirror(settings.dependencyResolutionManagement.repositories)
+          }
+
+          settingsEvaluated { settings ->
+              // A build without explicit plugin repositories uses the Gradle
+              // Plugin Portal by default. Keep the portal and add the mirror
+              // before it, so the portal still serves plugins it hosts itself.
+              if (settings.pluginManagement.repositories.isEmpty()) {
+                  settings.pluginManagement.repositories { repositories ->
+                      maven { url = mirror }
+                      addFallback(repositories)
+                      gradlePluginPortal()
+                  }
+              }
+          }
+
+          allprojects { project ->
+              toMirror(project.buildscript.repositories)
+              toMirror(project.repositories)
           }
           EOF
 
