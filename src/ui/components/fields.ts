@@ -2,6 +2,9 @@ import { cx, h, replace, type Child } from "../dom.ts";
 import { t } from "../i18n.ts";
 import { icon } from "../icons.ts";
 
+/** A compact field swaps the padding instead of adding to it, because the stylesheet order decides between two paddings, not the class order. */
+const compactInputClass = (compact: boolean | undefined) => (compact ? inputClass.replace(" py-2 ", " py-1.5 ") : inputClass);
+
 export const inputClass =
 	"block w-full rounded-lg bg-white px-3 py-2 text-base text-gray-900 outline-1 -outline-offset-1 outline-gray-300 placeholder:text-gray-400 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 sm:text-sm/6 dark:bg-white/5 dark:text-white dark:outline-white/10 dark:placeholder:text-gray-500 dark:focus:outline-indigo-500 aria-invalid:outline-red-500";
 
@@ -83,7 +86,7 @@ export function textField(options: FieldOptions): Field {
 		required: options.required ?? true,
 		autocomplete: options.autocomplete ?? "off",
 		spellcheck: false,
-		class: cx(inputClass, options.compact && "py-1.5", options.monospace && "font-mono", options.multiline && "min-h-24 resize-y"),
+		class: cx(compactInputClass(options.compact), options.monospace && "font-mono", options.multiline && "min-h-24 resize-y"),
 		attrs: {
 			"aria-describedby": `${id}-hint`,
 			autocapitalize: "off",
@@ -114,7 +117,7 @@ export function passwordField(
 		required: options.required ?? true,
 		autocomplete: options.autocomplete ?? "current-password",
 		spellcheck: false,
-		class: cx(inputClass, "pr-20", options.compact ? "py-1.5" : "font-mono"),
+		class: cx(compactInputClass(options.compact), "pr-20", !options.compact && "font-mono"),
 		attrs: {
 			"aria-describedby": `${id}-hint`,
 			autocapitalize: "off",

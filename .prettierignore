@@ -4,3 +4,4 @@ src-tauri/gen/android/app/src/main/res/raw/privileged_browsers.json
 src-tauri/gen/android/**/build/
 src-tauri/gen/android/.gradle/
 src-tauri/gen/android/app/src/main/assets/
+metadata/com.rabbitcompany.passky.yml

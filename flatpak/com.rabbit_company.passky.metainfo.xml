@@ -35,6 +35,19 @@
 	</developer>
 
 	<releases>
+		<release version="10.3.0" date="2026-12-09">
+			<description>
+				<p>Settings now list your active sessions, with the client, version and last activity of each, and can revoke one or all of them.</p>
+				<ul>
+					<li>With Passky Server 10.2, sessions are bound to your device with a hybrid post-quantum key exchange of X448 and ML-KEM-1024. Every request carries a one-time proof, so a stolen session token is useless on its own.</li>
+					<li>A session revoked from another device asks for your master password again instead of renewing itself.</li>
+					<li>The unlocked vault checks for changes every 30 to 60 seconds and updates the list without downloading the whole vault.</li>
+					<li>Choose a date format and a 12-hour or 24-hour time format in Settings. Item details, passkeys and the error log show times as well as dates.</li>
+					<li>Shared folder members show their role next to their name, and deleting or leaving a folder is a red button at the end of its actions.</li>
+					<li>A clear message appears when the server is briefly unavailable.</li>
+				</ul>
+			</description>
+		</release>
 		<release version="10.2.0" date="2026-12-07">
 			<description>
 				<p>New SSH keys can now be protected with a passphrase when you generate them in Passky.</p>

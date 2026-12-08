@@ -24,6 +24,7 @@ export function showAgentPrompt(agent: SshAgent, prompt: SshAgentPrompt): void {
 	});
 	const deny = button({
 		label: t("agentDeny"),
+		icon: "x-mark",
 		variant: "secondary",
 		onClick: () => answer(false),
 	});

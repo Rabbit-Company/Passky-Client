@@ -121,6 +121,8 @@ describe("readSettings", () => {
 			readSettings(
 				JSON.stringify({
 					theme: "neon",
+					dateFormat: "unknown",
+					timeFormat: "13-hour",
 					autoLockMinutes: 7,
 					websiteIcons: "yes",
 					username: "x".repeat(40),
@@ -133,6 +135,8 @@ describe("readSettings", () => {
 		const settings = {
 			...defaultSettings,
 			theme: "dark",
+			dateFormat: "year-month-day",
+			timeFormat: "24-hour",
 			autoLockMinutes: 15,
 			clipboardClearSeconds: 60,
 			websiteIcons: true,

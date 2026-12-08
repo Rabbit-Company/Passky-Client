@@ -72,6 +72,7 @@ The `latest` tag follows the main branch. To stay on releases, use a version tag
 - **SSH agent:** use your SSH keys from Passky with ssh and Git on Windows, macOS and Linux, and with PuTTY, WinSCP and MobaXterm on Windows, with an approval for every use.
 - **Unlock with biometrics:** fingerprint on Android and Linux, Windows Hello on Windows, Touch ID on macOS.
 - **Strong account protection:** sign in with a second factor from an authenticator app, a YubiKey or a security key, with backup codes for emergencies.
+- **IP bound sessions:** new REST sessions on a current Passky Server use a keyed IP fingerprint. Settings shows active sessions and lets you revoke them.
 - **Verified sharing:** share folders with people you verified by a contact code or QR code, with post-quantum encryption and roles for who can edit.
 - **Password health:** find weak, reused and old passwords.
 - **Easy switching:** import from Bitwarden, 1Password, LastPass, Dashlane, NordPass, Keeper, KeePassXC, Chrome and Firefox, and export at any time.
@@ -168,6 +169,44 @@ bunx tauri android build --debug --apk --target x86_64
 - The vault key and decrypted passwords live in memory only. Settings and the key derivation parameters of upgraded accounts are the only things stored on the device.
 - The Content Security Policy allows scripts only from the app itself. `wasm-unsafe-eval` is needed to compile WebAssembly and does not allow `eval`.
 - The Tauri window can only use the clipboard and open https links through one command. It can not navigate away from the app or open new windows.
+
+## Sessions and vault updates
+
+```mermaid
+sequenceDiagram
+    participant Client as Unlocked client
+    participant Server as Passky Server
+    participant Cache as Shared session store
+    participant DB as Vault database
+    Client->>Server: Sign in with password, optional second factor and X448 + ML-KEM-1024 public key
+    Server->>Cache: Store bearer token and keyed IP fingerprint | cap at 32 sessions
+    opt Account already has 32 sessions
+        Cache->>Cache: Remove oldest session and its token
+    end
+    Server-->>Client: Session token and key exchange ciphertext | 30 minute idle limit | 12 hour maximum
+    loop Every 30 to 60 seconds while open and unlocked
+        Client->>Server: GET /passwords?since=revision&check=1 with bearer token and HMAC-SHA-512 proof
+        Server->>Cache: Verify token, IP and one-time proof | extend idle limit
+        Server->>DB: Read users.vault_index_revision
+        alt Revision unchanged
+            Server-->>Client: unchanged | revision
+        else Revision changed
+            Server-->>Client: Changed revision
+            Client->>Server: GET /passwords
+            Server-->>Client: Encrypted vault and index
+            Client->>Client: Verify and display vault
+        end
+    end
+    alt IP changes or session expires
+        Server-->>Client: Unauthorized
+        Client->>Server: Sign in again with the vault keys | second factor if enabled
+    else Session revoked from another device
+        Server-->>Client: Unauthorized | reason REVOKED
+        Client->>Client: Close the vault | full sign in with master password
+    end
+```
+
+The server stores an HMAC of the client IP for each session, not the IP itself. If no HMAC key is configured, the server generates one at startup and sessions end after a restart. Multiple server instances need the same configured key. Each account can have 32 active REST and legacy sessions. A successful sign-in beyond that limit ends the oldest session. Settings shows client type, version and activity times. These client labels are supplied by the app and are not proof of device identity. On Passky Server 10.2 the session is also bound to a key the app and the server agree on at sign in with a hybrid post-quantum key exchange (X448 and ML-KEM-1024). The key never crosses the network, and every request carries a one-time HMAC-SHA-512 proof made with it, so a copied token is refused. A locked or closed client does not poll. A revoked session is remembered until it would have ended, so its client asks for the master password instead of renewing with the keys it holds. A device that was lost while unlocked still holds those keys, so after revoking it, change the master password too. Older servers continue to work without revision polling or the active sessions screen.
 
 ## License
 

@@ -156,7 +156,7 @@ describe.skipIf(serverMissing)("old passwords", () => {
 
 		[...root.querySelectorAll<HTMLButtonElement>("ul[role=list] li button")].find((button) => button.textContent?.includes("ancient.example"))!.click();
 		await until(() => root.textContent?.includes("Consider changing it.") === true);
-		expect(root.querySelector("article")!.textContent).toContain("Created ");
+		expect(root.querySelector("article")!.textContent).toContain("Created");
 
 		await context.updateSettings({ passwordAgeMonths: 0 });
 		context.show({ name: "main", section: "vault" });

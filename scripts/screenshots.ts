@@ -4,7 +4,7 @@
 // settings are not used. Needs GNOME Shell, python3-gobject, tauri-driver, WebKitWebDriver and Passky Server
 // next to this repository. Writes flatpak/screenshots/*.png for Flathub and docs/images/*.png for the README.
 
-import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Subprocess } from "bun";
@@ -94,7 +94,7 @@ async function seed(url: string): Promise<void> {
 	const rabbit = await account(api, "rabbit.company", "info@rabbit-company.com");
 	const support = await account(api, "passky.support", "support@passky.org");
 
-	const ssh = await protectedSshKey("ziga.zajc@deploy.passky.org", sshPassphrase);
+	const ssh = await generateSshKey("ziga.zajc@deploy.passky.org", undefined, sshPassphrase);
 	const pgp = await generatePgpKey({ name: "Ziga Zajc", email: "info@passky.org", version: 6, expiresInYears: 2, passphrase: "" });
 	const { passkey } = await createPasskey(
 		{ rp: { id: "github.com" }, user: { id: "emlnYS56YWpj", name: "ziga.zajc", displayName: "Ziga Zajc" }, challenge: "c2NyZWVuc2hvdC1jaGFsbGVuZ2U" },
@@ -160,21 +160,6 @@ async function seed(url: string): Promise<void> {
 	await support.session.signOut();
 	await rabbit.session.signOut();
 	await ziga.session.signOut();
-}
-
-/** A new SSH key, protected with a passphrase by ssh-keygen, as a careful person would keep it. */
-async function protectedSshKey(comment: string, passphrase: string): Promise<{ publicKey: string; privateKey: string }> {
-	const key = await generateSshKey(comment);
-	const folder = mkdtempSync(join(tmpdir(), "passky-screenshots-ssh-"));
-	try {
-		const path = join(folder, "key");
-		await Bun.write(path, key.privateKey);
-		chmodSync(path, 0o600);
-		run(["ssh-keygen", "-q", "-p", "-P", "", "-N", passphrase, "-f", path]);
-		return { publicKey: key.publicKey, privateKey: await Bun.file(path).text() };
-	} finally {
-		rmSync(folder, { recursive: true, force: true });
-	}
 }
 
 function secret(): string {
@@ -245,7 +230,7 @@ class App {
 		await this.fill("input[name=server]", url);
 		await this.fill("input[name=username]", "ziga.zajc");
 		await this.fill("input[name=password]", password);
-		await this.driver.click("form button[type=submit]");
+		await this.driver.execute("document.querySelector('form button[type=submit]').click(); return true");
 		await this.driver.waitFor("return !!document.querySelector('aside')", 60_000);
 	}
 
@@ -306,6 +291,26 @@ class App {
 	}
 }
 
+/** The settings page from top to bottom, in as few pictures as it fits in, at most three. */
+async function settingsParts(app: App, url: string, theme: "light" | "dark"): Promise<void> {
+	await app.button("Settings");
+	await app.driver.waitFor(
+		"return [...document.querySelectorAll('section[aria-label=\"Active sessions\"] button')].some((button) => button.textContent.trim() === 'Revoke')",
+	);
+	await Bun.sleep(500);
+	const { viewport, content } = await app.driver.execute<{ viewport: number; content: number }>(
+		"const main = document.querySelector('main'); return { viewport: main.clientHeight, content: main.scrollHeight }",
+	);
+	const parts = Math.ceil(content / viewport);
+	if (parts > 3) throw new Error(`The settings page needs ${parts} pictures at ${readmeSize.width}x${readmeSize.height}.`);
+	const bottom = content - viewport;
+	const positions = parts === 1 ? [0] : parts === 2 ? [0, bottom] : [0, Math.round(bottom / 2), bottom];
+	for (const [index, top] of positions.entries()) {
+		await app.driver.execute("document.querySelector('main').scrollTop = arguments[0]; return true", top);
+		await app.page(`settings-${index + 1}-${theme}`, url);
+	}
+}
+
 async function inside(): Promise<void> {
 	let failed = () => {};
 	const open: App[] = [];
@@ -316,7 +321,7 @@ async function inside(): Promise<void> {
 	const server = await startServer();
 	try {
 		const socket = join(Bun.env.XDG_RUNTIME_DIR ?? "", display);
-		for (let attempt = 0; attempt < 100 && !(await Bun.file(socket).exists()); attempt += 1) await Bun.sleep(100);
+		for (let attempt = 0; attempt < 100 && !existsSync(socket); attempt += 1) await Bun.sleep(100);
 		await Bun.sleep(2000);
 		shell("scale", "2");
 
@@ -346,9 +351,7 @@ async function inside(): Promise<void> {
 			await app.button("Import and export");
 			await Bun.sleep(500);
 			await app.page(`import-export-${theme}`, server.url);
-			await app.button("Settings");
-			await Bun.sleep(500);
-			await app.page(`settings-${theme}`, server.url);
+			await settingsParts(app, server.url, theme);
 			await app.size(compactSize.width, compactSize.height);
 			await app.compactList();
 			await app.page(`compact-${theme}`, server.url);

@@ -21,8 +21,9 @@ import { toast } from "../components/toast.ts";
 import { generatorControls } from "../components/generator-controls.ts";
 import { avatar, strengthMeter } from "../components/visuals.ts";
 import type { Context } from "../context.ts";
+import { formatDate, formatDateTime } from "../dates.ts";
 import { cx, h, replace } from "../dom.ts";
-import { currentLanguage, describeError, passwordCount, t } from "../i18n.ts";
+import { describeError, passwordCount, t } from "../i18n.ts";
 import { icon } from "../icons.ts";
 import { cardFillBlock, currentPage, fillButton, suggestionBlock, suggestions, type CurrentPage } from "./autofill.ts";
 import { editKeyItem, keyAvatar, keyDetail, keyLabel } from "./key-item.ts";
@@ -672,7 +673,7 @@ function entryRow(context: Context, entry: StoredEntry, selected: boolean, onSel
 			{
 				type: "button",
 				title: label,
-				class: "rounded-md p-2 text-gray-400 hover:bg-gray-200 hover:text-gray-900 dark:hover:bg-white/10 dark:hover:text-white",
+				class: "rounded-md p-2 text-gray-500 hover:bg-gray-200 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-white",
 				attrs: { "aria-label": `${label} ${entry.website}` },
 				on: {
 					click: (event) => {
@@ -1010,7 +1011,7 @@ export function entryDetail(context: Context, entry: StoredEntry, current: Curre
 							class: "flex gap-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300",
 						},
 						icon("clock", "size-5 shrink-0"),
-						t("passwordOld", { date: formatDay(entry.passwordChangedAt!) }),
+						t("passwordOld", { date: formatDate(entry.passwordChangedAt!) }),
 					)
 				: null,
 			detailField(context, t("username"), entry.username),
@@ -1055,24 +1056,37 @@ function appsField(entry: StoredEntry, actions: DetailActions): HTMLElement | nu
 	);
 }
 
-export function formatDay(time: string): string {
-	return new Date(time).toLocaleDateString(currentLanguage(), {
-		year: "numeric",
-		month: "short",
-		day: "numeric",
-	});
-}
-
+/** When the item was created and changed, as labelled values in one card like the other fields. */
 export function itemTimes(entry: StoredEntry): HTMLElement | null {
-	const parts = [
-		entry.createdAt ? t("itemCreated", { date: formatDay(entry.createdAt) }) : null,
-		entry.updatedAt && entry.updatedAt !== entry.createdAt ? t("itemUpdated", { date: formatDay(entry.updatedAt) }) : null,
+	const times = [
+		entry.createdAt ? [t("itemCreated"), entry.createdAt] : null,
+		entry.updatedAt && entry.updatedAt !== entry.createdAt ? [t("itemUpdated"), entry.updatedAt] : null,
 		entry.kind === "login" && entry.passwordChangedAt && entry.passwordChangedAt !== entry.createdAt
-			? t("itemPasswordChanged", { date: formatDay(entry.passwordChangedAt) })
+			? [t("itemPasswordChanged"), entry.passwordChangedAt]
 			: null,
-	].filter((part): part is string => part !== null);
+	].filter((time): time is [string, string] => time !== null);
+	if (times.length === 0) return null;
 
-	return parts.length === 0 ? null : metaLine(parts, "px-1 pt-2 text-xs text-gray-400 dark:text-gray-500");
+	// The card's own width decides the layout, because the detail pane is narrow next to the list even in a
+	// wide window: a row per time with the value on the right, or three columns once they fit on one line each.
+	return h(
+		"dl",
+		{
+			class: "@container rounded-xl bg-white px-4 py-3 shadow-xs ring-1 ring-gray-900/10 ring-inset dark:bg-white/5 dark:shadow-none dark:ring-0",
+		},
+		h(
+			"div",
+			{ class: "grid gap-y-2 @lg:grid-cols-3 @lg:gap-x-6" },
+			times.map(([label, time]) =>
+				h(
+					"div",
+					{ class: "flex min-w-0 items-baseline justify-between gap-4 @lg:block" },
+					h("dt", { class: "text-xs font-medium text-gray-500 dark:text-gray-400" }, label),
+					h("dd", { class: "text-right text-sm @lg:mt-1 @lg:text-left" }, formatDateTime(time)),
+				),
+			),
+		),
+	);
 }
 
 export function newItemChoices(context: Context, done: () => void, initialFolder = "", target?: ItemTarget): MenuItem[] {

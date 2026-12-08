@@ -1,7 +1,8 @@
 import { clearErrors, loggedErrors, recentErrors, type LoggedError } from "../../core/error-log.ts";
 import type { Context } from "../context.ts";
+import { formatDateTime } from "../dates.ts";
 import { h } from "../dom.ts";
-import { currentLanguage, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
 import { button } from "./button.ts";
 import { onRepeatedClicks, openDiagnostics } from "./diagnostics.ts";
 import { openDialog, type DialogHandle } from "./dialog.ts";
@@ -14,7 +15,7 @@ function errorRow(entry: LoggedError): HTMLElement {
 	return h(
 		"li",
 		{ class: "py-2", attrs: { "data-error": "" } },
-		metaLine([entry.time.toLocaleTimeString(currentLanguage()), entry.where], "text-xs text-gray-500 dark:text-gray-400"),
+		metaLine([formatDateTime(entry.time), entry.where], "text-xs text-gray-500 dark:text-gray-400"),
 		h("p", { class: "mt-0.5 font-mono text-xs break-words text-red-600 dark:text-red-400" }, entry.message),
 	);
 }

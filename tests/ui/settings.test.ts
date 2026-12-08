@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 
 import { register } from "../../src/core/connect.ts";
+import { readSettings } from "../../src/core/settings.ts";
 import { KdfPins } from "../../src/core/kdf-pins.ts";
 import { memoryStore } from "../../src/platform/storage.ts";
 import { startApp } from "../../src/ui/app.ts";
@@ -56,6 +57,29 @@ beforeEach(async () => {
 });
 
 describe.skipIf(serverMissing)("changing a preference", () => {
+	test("saves the date format and updates its example immediately", async () => {
+		const select = root.querySelector<HTMLSelectElement>("select[name=dateFormat]")!;
+		select.focus();
+		select.value = "year-month-day";
+		select.dispatchEvent(new Event("change", { bubbles: true }));
+
+		await until(() => context.settings.dateFormat === "year-month-day" && root.textContent!.includes("Example: 2026-10-15."));
+		expect(root.querySelector<HTMLSelectElement>("select[name=dateFormat]")!.value).toBe("year-month-day");
+		expect(document.activeElement).toBe(root.querySelector("select[name=dateFormat]"));
+		expect(readSettings(await context.platform.store.get("settings")).dateFormat).toBe("year-month-day");
+	});
+
+	test("saves the time format and shows a 24 hour example", async () => {
+		const select = root.querySelector<HTMLSelectElement>("select[name=timeFormat]")!;
+		select.focus();
+		select.value = "24-hour";
+		select.dispatchEvent(new Event("change", { bubbles: true }));
+
+		await until(() => context.settings.timeFormat === "24-hour" && root.textContent!.includes("Example: 14:43."));
+		expect(document.activeElement).toBe(root.querySelector("select[name=timeFormat]"));
+		expect(readSettings(await context.platform.store.get("settings")).timeFormat).toBe("24-hour");
+	});
+
 	test("redraws only the appearance group and keeps the focus", async () => {
 		const security = section("Security");
 		const select = root.querySelector<HTMLSelectElement>("select[name=autolock]")!;

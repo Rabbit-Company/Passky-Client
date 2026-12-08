@@ -25,8 +25,8 @@ afterAll(async () => {
 
 const metaParts = (scope: ParentNode) =>
 	[...scope.querySelectorAll("p")]
-		.filter((line) => line.querySelector("[aria-hidden=true].w-px"))
-		.map((line) => [...line.children].filter((part) => !part.hasAttribute("aria-hidden")).map((part) => part.textContent));
+		.map((line) => [...line.querySelectorAll(":scope > span > span > .truncate")].map((part) => part.textContent))
+		.filter((parts) => parts.length > 0);
 
 async function until(check: () => boolean, timeout = 10_000): Promise<void> {
 	const started = Date.now();

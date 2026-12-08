@@ -1,8 +1,18 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { DEFAULT_KDF, ErrorCode, PasskyApiError, PasskyServer, deriveKeys, emptyEntry, encryptEntry, type Entry } from "@rabbit-company/passky-api";
+import {
+	DEFAULT_KDF,
+	ErrorCode,
+	PasskyApiError,
+	PasskyServer,
+	PasskySession,
+	deriveKeys,
+	emptyEntry,
+	encryptEntry,
+	type Entry,
+} from "@rabbit-company/passky-api";
 import { generateTOTP } from "@rabbit-company/totp";
 
-import { AccountError, type Account, type SecurityKeys, type SignInResult } from "../src/core/account.ts";
+import { AccountError, sessionRevoked, type Account, type SecurityKeys, type SignInResult } from "../src/core/account.ts";
 import { connect, register, restore, signIn } from "../src/core/connect.ts";
 import { lockedSnapshot, snapshotKeys } from "../src/core/snapshot-lock.ts";
 import { KdfPins } from "../src/core/kdf-pins.ts";
@@ -685,6 +695,29 @@ describe.skipIf(serverMissing)("REST sessions", () => {
 		return { account, username, pins };
 	}
 
+	test("checks vault revisions and manages active sessions", async () => {
+		const { account, username, pins } = await restAccount();
+		const first = account as RestAccount;
+		const second = opened(await signIn(server.url, username, password, { pins, securityKeys: null })) as RestAccount;
+		expect(first["session"].deviceBound).toBe(true);
+		await first.reportClient("linux", "10.2.0");
+		await second.reportClient("android", "10.2.0");
+		expect(await first.checkForChanges()).toBe(false);
+		await second.add(entry("changed.example"));
+		expect(await first.checkForChanges()).toBe(true);
+		expect(first.entries.map((item) => item.website)).toContain("changed.example");
+		const sessions = await first.activeSessions();
+		expect(sessions).toHaveLength(2);
+		const other = sessions!.find((session) => !session.current)!;
+		expect(other.client).toBe("android");
+		await first.revokeSession(other.id);
+		expect(await first.activeSessions()).toHaveLength(1);
+		expect(sessionRevoked(await second.checkForChanges().catch((error: unknown) => error))).toBe(true);
+		await first.revokeAllSessions();
+		await expectCode(first.activeSessions(), "UNAUTHORIZED");
+		expect(sessionRevoked(await first.checkForChanges().catch((error: unknown) => error))).toBe(true);
+	});
+
 	test("only count a new password or key as a password change", async () => {
 		const { account } = await restAccount();
 		await account.import([
@@ -722,7 +755,17 @@ describe.skipIf(serverMissing)("REST sessions", () => {
 		expect(account.entries[0]!.updatedAt).toBe(before.updatedAt);
 	});
 
-	test("renew silently after another device signs out everywhere", async () => {
+	test("renew silently after the session ended", async () => {
+		const { account } = await restAccount();
+		const session = (account as RestAccount)["session"];
+		await account.add(entry("passky.org"));
+		await PasskySession.restore(JSON.parse(JSON.stringify(session.snapshot()))).signOut();
+
+		await account.refresh();
+		expect(account.entries.map((stored) => stored.website)).toEqual(["passky.org"]);
+	});
+
+	test("do not renew after another device signs out everywhere", async () => {
 		const { account, username, pins } = await restAccount();
 		const other = opened(
 			await signIn(server.url, username, password, {
@@ -730,11 +773,9 @@ describe.skipIf(serverMissing)("REST sessions", () => {
 				securityKeys: null,
 			}),
 		);
-		await other.add(entry("passky.org"));
 		await (other as RestAccount)["session"].signOutEverywhere();
 
-		await account.refresh();
-		expect(account.entries.map((stored) => stored.website)).toEqual(["passky.org"]);
+		expect(sessionRevoked(await account.refresh().catch((error: unknown) => error))).toBe(true);
 	});
 
 	test("end on the server when signing out", async () => {

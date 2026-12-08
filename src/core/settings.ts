@@ -4,6 +4,8 @@ import { languages, type Language } from "./languages.ts";
 
 export const themes = ["system", "light", "dark"] as const;
 export const languageOptions = ["system", ...(Object.keys(languages) as Language[])] as const;
+export const dateFormatOptions = ["localized", "year-month-day", "day-month-year-dots", "day-month-year-slashes", "month-day-year"] as const;
+export const timeFormatOptions = ["localized", "24-hour", "12-hour"] as const;
 export const autoLockOptions = [1, 5, 15, 30, 60] as const;
 export const clipboardClearOptions = [15, 30, 60, 120] as const;
 export const passwordAgeOptions = [0, 6, 12, 24] as const;
@@ -11,6 +13,8 @@ export const passwordAgeOptions = [0, 6, 12, 24] as const;
 export interface Settings {
 	theme: (typeof themes)[number];
 	language: (typeof languageOptions)[number];
+	dateFormat: (typeof dateFormatOptions)[number];
+	timeFormat: (typeof timeFormatOptions)[number];
 	autoLockMinutes: (typeof autoLockOptions)[number];
 	clipboardClearSeconds: (typeof clipboardClearOptions)[number];
 	websiteIcons: boolean;
@@ -24,6 +28,8 @@ export interface Settings {
 export const defaultSettings: Settings = {
 	theme: "system",
 	language: "system",
+	dateFormat: "localized",
+	timeFormat: "localized",
 	autoLockMinutes: 5,
 	clipboardClearSeconds: 30,
 	websiteIcons: false,
@@ -67,6 +73,8 @@ export function readSettings(raw: string | null): Settings {
 	return {
 		theme: pick(stored.theme, themes, defaultSettings.theme),
 		language: pick(stored.language, languageOptions, defaultSettings.language),
+		dateFormat: pick(stored.dateFormat, dateFormatOptions, defaultSettings.dateFormat),
+		timeFormat: pick(stored.timeFormat, timeFormatOptions, defaultSettings.timeFormat),
 		autoLockMinutes: pick(stored.autoLockMinutes, autoLockOptions, defaultSettings.autoLockMinutes),
 		clipboardClearSeconds: pick(stored.clipboardClearSeconds, clipboardClearOptions, defaultSettings.clipboardClearSeconds),
 		websiteIcons: typeof stored.websiteIcons === "boolean" ? stored.websiteIcons : defaultSettings.websiteIcons,

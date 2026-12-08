@@ -4,7 +4,8 @@ import type { StoredPasskey } from "../../core/passkey.ts";
 import { button } from "../components/button.ts";
 import type { Context } from "../context.ts";
 import { cx, h } from "../dom.ts";
-import { currentLanguage, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
+import { formatDateTime } from "../dates.ts";
 import { icon } from "../icons.ts";
 import { detailActions, detailBack, detailField, folderLink, type DetailActions } from "./vault.ts";
 
@@ -31,20 +32,9 @@ export function passkeyAvatar(size = "size-10"): HTMLElement {
 	);
 }
 
-function formatDate(value: string): string {
-	const date = new Date(value);
-	return Number.isNaN(date.getTime())
-		? ""
-		: date.toLocaleDateString(currentLanguage(), {
-				year: "numeric",
-				month: "long",
-				day: "numeric",
-			});
-}
-
 export function passkeyDetail(context: Context, entry: StoredEntry, actions: DetailActions): HTMLElement {
 	const passkey = readPasskey(entry.data);
-	const created = passkey ? formatDate(passkey.created) : "";
+	const created = passkey ? formatDateTime(passkey.created) : "";
 
 	return h(
 		"article",

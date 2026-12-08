@@ -54,6 +54,9 @@ function noSecurityKeys(): PasskyApiError {
 export class RestAccount extends Account {
 	readonly capabilities: Capabilities;
 	private sharingClient: SharingClient | null = null;
+	private sessionFeatures: boolean | null = null;
+	private clientInfo: { client: string; version: string } | null = null;
+	private labeledToken = "";
 	/** What the last check of the vault found, with the server's items, while the person has not decided yet. */
 	private problem: { found: VaultProblem; server: StoredEncryptedEntry[]; restorable: StoredEncryptedEntry[] } | null = null;
 
@@ -175,12 +178,83 @@ export class RestAccount extends Account {
 
 	override async renewSession(): Promise<SignInChallenge | null> {
 		const reopen = async () => {
+			if (this.clientInfo) await this.reportClient(this.clientInfo.client, this.clientInfo.version).catch(() => undefined);
 			await this.refresh();
 			return this;
 		};
 		const challenge = await this.session.renew();
 		if (!challenge) return (await reopen(), null);
 		return RestAccount.challenge(challenge, this.server, this.securityKeyDevice, reopen);
+	}
+
+	private async sessionRequest(method: "GET" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<Response> {
+		// Signed with this device's key when the server bound the session to it.
+		const response = await this.session.authorizedFetch(method, path, body);
+		if (response.status === 401) {
+			// Newer servers say when the session was revoked rather than expired.
+			const body = (await response.json().catch(() => null)) as { error?: { details?: unknown } } | null;
+			const details = body?.error?.details;
+			throw new PasskyApiError("UNAUTHORIZED", "Sign in to continue.", 401, details && typeof details === "object" ? (details as Record<string, unknown>) : {});
+		}
+		return response;
+	}
+
+	async reportClient(client: string, version: string): Promise<void> {
+		this.clientInfo = { client, version };
+		const response = await this.sessionRequest("PATCH", "sessions/current", this.clientInfo);
+		if (response.status === 404) {
+			this.sessionFeatures = false;
+			return;
+		}
+		if (!response.ok) throw new PasskyApiError("SERVER_UNREACHABLE", "Server could not label this session.", response.status);
+		this.sessionFeatures = true;
+		this.labeledToken = this.session.snapshot().token;
+	}
+
+	async checkForChanges(): Promise<boolean> {
+		if (this.sessionFeatures === false) return false;
+		if (this.clientInfo && this.labeledToken !== this.session.snapshot().token) await this.reportClient(this.clientInfo.client, this.clientInfo.version);
+		if (this.sessionFeatures === null) {
+			const response = await this.sessionRequest("GET", "sessions");
+			if (response.status === 404) return ((this.sessionFeatures = false), false);
+			if (!response.ok) throw new PasskyApiError("SERVER_UNREACHABLE", "Session check failed.", response.status);
+			this.sessionFeatures = true;
+		}
+		const revision = this.session.vaultRevision;
+		if (revision === 0) {
+			const response = await this.sessionRequest("GET", "sessions");
+			if (!response.ok) throw new PasskyApiError("SERVER_UNREACHABLE", "Session check failed.", response.status);
+			return false;
+		}
+		const response = await this.sessionRequest("GET", `passwords?since=${revision}&check=1`);
+		if (!response.ok) throw new PasskyApiError("SERVER_UNREACHABLE", "Vault check failed.", response.status);
+		const result = (await response.json()) as { unchanged?: boolean; revision?: number };
+		if (result.unchanged === true && result.revision === revision) return false;
+		await this.refresh();
+		return true;
+	}
+
+	async activeSessions(): Promise<
+		{ id: string; client: string; version: string; createdAt: string; lastSeenAt: string; expiresAt: string; current: boolean }[] | null
+	> {
+		if (this.sessionFeatures === false) return null;
+		if (this.clientInfo && this.labeledToken !== this.session.snapshot().token) await this.reportClient(this.clientInfo.client, this.clientInfo.version);
+		const response = await this.sessionRequest("GET", "sessions");
+		if (response.status === 404) return ((this.sessionFeatures = false), null);
+		if (!response.ok) throw new PasskyApiError("SERVER_UNREACHABLE", "Sessions could not be loaded.", response.status);
+		this.sessionFeatures = true;
+		const result = (await response.json()) as { sessions?: unknown };
+		return Array.isArray(result.sessions) ? result.sessions : [];
+	}
+
+	async revokeSession(id: string): Promise<void> {
+		const response = await this.sessionRequest("DELETE", `sessions/${encodeURIComponent(id)}`);
+		if (!response.ok) throw new PasskyApiError("SERVER_UNREACHABLE", "Session could not be revoked.", response.status);
+	}
+
+	async revokeAllSessions(): Promise<void> {
+		const response = await this.sessionRequest("DELETE", "sessions");
+		if (!response.ok) throw new PasskyApiError("SERVER_UNREACHABLE", "Sessions could not be revoked.", response.status);
 	}
 
 	get locked(): boolean {

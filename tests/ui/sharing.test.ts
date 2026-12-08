@@ -125,7 +125,9 @@ test.skipIf(serverMissing)("sets up sharing, verifies a contact, shares a folder
 		role.dispatchEvent(new Event("change", { bubbles: true }));
 	});
 	await until(() => buttonNamed(ana.root, "Manage members") !== undefined);
-	expect(ana.root.textContent).toContain(`${bob.username} (Can edit)`);
+	// Each member chip shows the name and the role as separate parts.
+	const chips = [...ana.root.querySelectorAll("p")].map((line) => [...line.querySelectorAll(".truncate")].map((part) => part.textContent));
+	expect(chips).toContainEqual([bob.username, "Can edit"]);
 
 	expect(await bob.sharing.verifyContact(ana.username, code)).toBe(true);
 	const folder = (await bob.sharing.folders())[0]!;

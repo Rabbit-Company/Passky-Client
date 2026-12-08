@@ -1,6 +1,7 @@
 import { SecretClipboard } from "../core/clipboard.ts";
-import { sessionEnded, type Account, type SignInChallenge } from "../core/account.ts";
+import { sessionEnded, sessionRevoked, type Account, type SignInChallenge } from "../core/account.ts";
 import { restore } from "../core/connect.ts";
+import { RestAccount } from "../core/rest-account.ts";
 import { shareErrors, watchErrors } from "../core/error-log.ts";
 import { readKeyData } from "../core/items.ts";
 import type { AccountSnapshot } from "../core/snapshot.ts";
@@ -8,6 +9,7 @@ import { IdleTimer } from "../core/idle.ts";
 import { KdfPins } from "../core/kdf-pins.ts";
 import { VaultAnchors } from "../core/vault-anchors.ts";
 import { loadSettings, saveSettings } from "../core/settings.ts";
+import { nextPollDelay } from "../core/poll.ts";
 import type { Platform } from "../platform/platform.ts";
 import { clearBackLayers, closeTopLayer } from "./back.ts";
 import { autofillPicker } from "./views/autofill-picker.ts";
@@ -19,6 +21,7 @@ import { narrowQuery, neededHeight, readForm, restoreForm } from "./compact.ts";
 import { toast } from "./components/toast.ts";
 import { watchForUpdates } from "./components/update-prompt.ts";
 import type { Context, Screen, Section } from "./context.ts";
+import { setDateFormat, setTimeFormat } from "./dates.ts";
 import { replace } from "./dom.ts";
 import { resolveLanguage, setLanguage, t } from "./i18n.ts";
 import { lockedView, registerView, renewView, signInView } from "./views/auth.ts";
@@ -64,6 +67,8 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 	shareErrors(platform.errorStore);
 	const settings = await loadSettings(platform.store);
 	setLanguage(resolveLanguage(settings.language));
+	setDateFormat(settings.dateFormat);
+	setTimeFormat(settings.timeFormat);
 	const darkScheme = window.matchMedia("(prefers-color-scheme: dark)");
 	let idle: IdleTimer | null = null;
 
@@ -171,6 +176,15 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 		context.show({ name: "locked" });
 	};
 
+	const clientKind = () => {
+		if (platform.name === "web") return "web";
+		if (platform.name === "extension") return /firefox/i.test(navigator.userAgent) ? "firefox-extension" : "chromium-extension";
+		if (/android/i.test(navigator.userAgent)) return "android";
+		if (/win/i.test(navigator.platform)) return "windows";
+		if (/mac/i.test(navigator.platform)) return "macos";
+		return "linux";
+	};
+
 	const context: Context = {
 		platform,
 		pins: new KdfPins(platform.store),
@@ -183,12 +197,27 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 
 		async updateSettings(changes) {
 			const languageChanged = changes.language !== undefined && changes.language !== context.settings.language;
+			const formatChanged =
+				(changes.dateFormat !== undefined && changes.dateFormat !== context.settings.dateFormat) ||
+				(changes.timeFormat !== undefined && changes.timeFormat !== context.settings.timeFormat);
+			const focusedName = document.activeElement?.getAttribute("name");
+			const formatFocused = formatChanged && (focusedName === "dateFormat" || focusedName === "timeFormat") ? focusedName : null;
+			const scrollTop = formatChanged ? root.querySelector("main")?.scrollTop : undefined;
 			Object.assign(context.settings, changes);
 			await saveSettings(platform.store, context.settings);
 			applyTheme();
-			if (languageChanged) {
-				setLanguage(resolveLanguage(context.settings.language));
+			if (languageChanged) setLanguage(resolveLanguage(context.settings.language));
+			if (formatChanged) {
+				setDateFormat(context.settings.dateFormat);
+				setTimeFormat(context.settings.timeFormat);
+			}
+			if (languageChanged || formatChanged) {
 				context.show(current);
+				if (formatChanged) {
+					const main = root.querySelector("main");
+					if (main && scrollTop !== undefined) main.scrollTop = scrollTop;
+					if (formatFocused) root.querySelector<HTMLElement>(`select[name="${formatFocused}"]`)?.focus();
+				}
 			}
 			idle?.setMinutes(context.settings.autoLockMinutes);
 		},
@@ -196,6 +225,7 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 		setAccount(account) {
 			if (context.account !== account) void context.account?.signOut().catch(() => undefined);
 			context.account = account;
+			if (account instanceof RestAccount && !account.locked) void account.reportClient(clientKind(), version).catch(() => undefined);
 			idle?.stop();
 			idle = account ? new IdleTimer(context.settings.autoLockMinutes, lockForInactivity) : null;
 			if (!account) void context.clipboard.clear();
@@ -249,6 +279,7 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 		unlocked(method) {
 			const account = context.account;
 			if (!account) return;
+			if (account instanceof RestAccount) void account.reportClient(clientKind(), version).catch(() => undefined);
 
 			if (method === "password") void platform.biometrics?.renew(account.snapshot()).catch(() => undefined);
 			const openingSso = pendingSso !== null || pendingLogin !== null;
@@ -282,32 +313,56 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 		},
 	};
 
-	const refreshInBackground = (account: Account) => {
-		void account
-			.refresh()
-			.then(() => {
-				if (context.account === account && current.name === "main" && !document.querySelector("dialog[open]")) context.show(current);
-			})
-			.catch(async (caught) => {
-				if (context.account !== account || !sessionEnded(caught)) return;
-				// The vault is unlocked, so its keys can start a new session. Only a second factor may be missing.
-				let challenge: SignInChallenge | null;
-				try {
-					challenge = await account.renewSession();
-				} catch {
-					if (context.account !== account) return;
-					context.setAccount(null);
-					context.show({ name: "sign-in" });
-					return toast(t("sessionEnded"), "error", 6000);
-				}
-				if (context.account !== account) return;
-				if (challenge) {
-					renewal = challenge;
-					return context.show({ name: "renew" });
-				}
-				if (current.name === "main" && !document.querySelector("dialog[open]")) context.show(current);
-			});
+	const signInAgain = (message: string) => {
+		context.setAccount(null);
+		context.show({ name: "sign-in" });
+		toast(message, "error", 6000);
 	};
+
+	const renewInBackground = async (account: Account, ended: unknown) => {
+		// A revoked session was ended on purpose, so it takes the master password and second factor again.
+		if (sessionRevoked(ended)) return signInAgain(t("sessionRevokedElsewhere"));
+		let challenge: SignInChallenge | null;
+		try {
+			challenge = await account.renewSession();
+		} catch {
+			if (context.account !== account) return;
+			return signInAgain(t("sessionEnded"));
+		}
+		if (context.account !== account) return;
+		if (challenge) {
+			renewal = challenge;
+			return context.show({ name: "renew" });
+		}
+		if (current.name === "main" && !document.querySelector("dialog[open]")) context.show(current);
+	};
+
+	const refreshInBackground = (account: Account) => {
+		void account.refresh().then(
+			() => {
+				if (context.account === account && current.name === "main" && !document.querySelector("dialog[open]")) context.show(current);
+			},
+			(caught) => {
+				if (context.account === account && sessionEnded(caught)) void renewInBackground(account, caught);
+			},
+		);
+	};
+
+	let checking = false;
+	const checkForChanges = async () => {
+		const account = context.account;
+		if (checking || !(account instanceof RestAccount) || account.locked || current.name !== "main") return;
+		checking = true;
+		try {
+			const changed = await account.checkForChanges();
+			if (changed && context.account === account && current.name === "main" && !document.querySelector("dialog[open]")) context.show(current);
+		} catch (caught) {
+			if (context.account === account && sessionEnded(caught)) void renewInBackground(account, caught);
+		} finally {
+			checking = false;
+		}
+	};
+	const pollLater = () => setTimeout(() => void checkForChanges().finally(pollLater), nextPollDelay());
 
 	const relayout = () => {
 		if (current.name === "main" || platform.compactOnly) return;
@@ -368,6 +423,7 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 		document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && persist());
 		setInterval(persist, 15_000);
 	}
+	pollLater();
 
 	watchForUpdates(platform, context.settings);
 

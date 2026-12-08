@@ -3,6 +3,7 @@ import { contactQrUsername, type FolderSummary, type Role, type SharedFolder, ty
 import { imageFrom, readQrImage } from "../../core/qr-image.ts";
 import { button } from "../components/button.ts";
 import { confirmDialog, formDialog } from "../components/dialog.ts";
+import { metaLine } from "../components/meta.ts";
 import { passwordField, selectField, textField } from "../components/fields.ts";
 import { openMenu, type MenuItem } from "../components/menu.ts";
 import { toast } from "../components/toast.ts";
@@ -44,14 +45,11 @@ function warning(text: string): HTMLElement {
 	);
 }
 
-function badge(text: string): HTMLElement {
-	return h(
-		"span",
-		{
-			class: "rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-700 dark:bg-white/10 dark:text-gray-300",
-		},
-		text,
-	);
+/** A member's name with their role after a thin bar. */
+function memberChip(username: string, role: Role): HTMLElement {
+	const line = metaLine([username, roleLabel(role)], "text-gray-500 dark:text-gray-400");
+	line.querySelector(".truncate")?.classList.add("font-medium", "text-gray-900", "dark:text-white");
+	return h("div", { class: "rounded-full bg-gray-100 px-3 py-1 text-xs dark:bg-white/10" }, line);
 }
 
 function heading(title: string, action?: HTMLElement | null): HTMLElement {
@@ -657,6 +655,44 @@ export function sharingView(context: Context): HTMLElement {
 			onClick: () => openMenu(addButton, t("newItem"), newItemChoices(context, saved, "", target())),
 		});
 		addButton.setAttribute("aria-haspopup", "menu");
+		// Deleting or leaving sits at the end of the folder's own buttons, in red, so it is not mistaken for a page link.
+		const ownerAction = owner
+			? button({
+					label: t("deleteFolder"),
+					icon: "trash",
+					variant: "danger-ghost",
+					size: "sm",
+					onClick: () =>
+						confirmDialog({
+							title: t("deleteFolder"),
+							text: t("deleteFolderText", { name: folder.name ?? "" }),
+							confirm: t("deleteFolder"),
+							danger: true,
+							onConfirm: async () => {
+								await failing(sharing.delete(folderId));
+								await remember();
+								await overview();
+							},
+						}),
+				})
+			: button({
+					label: t("leaveFolder"),
+					icon: "arrow-right-start-on-rectangle",
+					variant: "danger-ghost",
+					size: "sm",
+					onClick: () =>
+						confirmDialog({
+							title: t("leaveFolder"),
+							text: t("leaveFolderText", { name: folder.name ?? "" }),
+							confirm: t("leaveFolder"),
+							danger: true,
+							onConfirm: async () => {
+								await failing(sharing.leave(folderId));
+								await remember();
+								await overview();
+							},
+						}),
+				});
 
 		show(
 			h(
@@ -688,23 +724,22 @@ export function sharingView(context: Context): HTMLElement {
 						h("p", { class: "text-sm text-gray-500 dark:text-gray-400" }, t("membersCount", { count: folder.members.length })),
 					),
 				),
-				h("div", { class: "mt-4 flex flex-wrap gap-2" }, ...folder.members.map((member) => badge(`${member.username} (${roleLabel(member.role)})`))),
-				canEdit || owner
-					? h(
-							"div",
-							{ class: "mt-5 flex flex-wrap gap-2" },
-							canEdit ? addButton : null,
-							owner
-								? button({
-										label: t("manageMembers"),
-										icon: "user-group",
-										variant: "secondary",
-										size: "sm",
-										onClick: () => membersDialog(sharing, folder, reload),
-									})
-								: null,
-						)
-					: null,
+				h("div", { class: "mt-4 flex flex-wrap gap-2" }, ...folder.members.map((member) => memberChip(member.username, member.role))),
+				h(
+					"div",
+					{ class: "mt-5 flex flex-wrap items-center gap-2" },
+					canEdit ? addButton : null,
+					owner
+						? button({
+								label: t("manageMembers"),
+								icon: "user-group",
+								variant: "secondary",
+								size: "sm",
+								onClick: () => membersDialog(sharing, folder, reload),
+							})
+						: null,
+					h("div", { class: "ml-auto" }, ownerAction),
+				),
 				canEdit ? null : muted(t("viewOnly")),
 				folder.damaged.length > 0 ? warning(t("damagedItems", { count: folder.damaged.length })) : null,
 				h(
@@ -721,45 +756,6 @@ export function sharingView(context: Context): HTMLElement {
 								...folder.entries.map(itemRow),
 							),
 				),
-			),
-			h(
-				"div",
-				{ class: "flex justify-end" },
-				owner
-					? button({
-							label: t("deleteFolder"),
-							variant: "ghost",
-							size: "sm",
-							onClick: () =>
-								confirmDialog({
-									title: t("deleteFolder"),
-									text: t("deleteFolderText", { name: folder.name ?? "" }),
-									confirm: t("deleteFolder"),
-									danger: true,
-									onConfirm: async () => {
-										await failing(sharing.delete(folderId));
-										await remember();
-										await overview();
-									},
-								}),
-						})
-					: button({
-							label: t("leaveFolder"),
-							variant: "ghost",
-							size: "sm",
-							onClick: () =>
-								confirmDialog({
-									title: t("leaveFolder"),
-									text: t("leaveFolderText", { name: folder.name ?? "" }),
-									confirm: t("leaveFolder"),
-									danger: true,
-									onConfirm: async () => {
-										await failing(sharing.leave(folderId));
-										await remember();
-										await overview();
-									},
-								}),
-						}),
 			),
 		);
 		header.hidden = true;

@@ -16,7 +16,7 @@ import { testPlatform } from "./support.ts";
 
 const fast = { memory: 19_456, iterations: 2, parallelism: 1 };
 const password = "correct horse battery staple";
-const leavesTheVault = new Set(["Lock", "Sign out"]);
+const leavesTheVault = new Set(["Lock", "Sign out", "Revoke", "Revoke all sessions"]);
 const sections = ["vault", "generator", "transfer", "settings"] as const;
 
 setDefaultTimeout(240_000);
@@ -321,6 +321,41 @@ for (const layout of ["wide", "compact"] as const) {
 }
 
 describe.skipIf(serverMissing)("leaving the vault", () => {
+	test("revokes the current session from settings", async () => {
+		await start();
+		context.show({ name: "main", section: "settings" });
+		let revoke: HTMLButtonElement | undefined;
+		for (let attempt = 0; attempt < 100 && !revoke; attempt += 1) {
+			revoke = [...root.querySelectorAll<HTMLButtonElement>("button")].find((button) => label(button) === "Revoke");
+			if (!revoke) await Bun.sleep(20);
+		}
+		expect(revoke).toBeDefined();
+		revoke!.click();
+		for (let attempt = 0; attempt < 100 && context.account; attempt += 1) await Bun.sleep(20);
+		expect(context.account).toBeNull();
+		expect(root.querySelector("input[name=username]")).not.toBeNull();
+		expect(problems).toEqual([]);
+	});
+
+	test("revokes every session from settings", async () => {
+		await start();
+		context.show({ name: "main", section: "settings" });
+		let revoke: HTMLButtonElement | undefined;
+		for (let attempt = 0; attempt < 100 && !revoke; attempt += 1) {
+			revoke = [...root.querySelectorAll<HTMLButtonElement>("button")].find((button) => label(button) === "Revoke all sessions");
+			if (!revoke) await Bun.sleep(20);
+		}
+		expect(revoke).toBeDefined();
+		revoke!.click();
+		const confirm = [...document.querySelectorAll<HTMLButtonElement>("dialog[open] button")].find((button) => label(button) === "Revoke all sessions");
+		expect(confirm).toBeDefined();
+		confirm!.click();
+		for (let attempt = 0; attempt < 100 && context.account; attempt += 1) await Bun.sleep(20);
+		expect(context.account).toBeNull();
+		expect(root.querySelector("input[name=username]")).not.toBeNull();
+		expect(problems).toEqual([]);
+	});
+
 	test("locks and unlocks again", async () => {
 		await start();
 		[...root.querySelectorAll<HTMLButtonElement>("button")].find((button) => label(button) === "Lock")!.click();

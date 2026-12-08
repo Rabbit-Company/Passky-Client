@@ -1,7 +1,7 @@
 import { cx, h } from "../dom.ts";
 import { icon, type IconName } from "../icons.ts";
 
-export type ButtonVariant = "primary" | "soft" | "secondary" | "danger" | "ghost";
+export type ButtonVariant = "primary" | "soft" | "secondary" | "danger" | "ghost" | "danger-ghost";
 
 export interface ButtonOptions {
 	label: string;
@@ -22,6 +22,7 @@ const variants: Record<ButtonVariant, string> = {
 		"bg-white text-gray-900 shadow-xs ring-1 ring-gray-300 ring-inset hover:bg-gray-50 dark:bg-white/5 dark:text-white dark:ring-white/10 dark:hover:bg-white/10",
 	danger: "bg-red-600 text-white shadow-xs hover:bg-red-500 dark:bg-red-500 dark:hover:bg-red-400",
 	ghost: "text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white",
+	"danger-ghost": "text-red-600 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-500/10 dark:hover:text-red-300",
 };
 
 const sizes = {

@@ -21,6 +21,9 @@ export function sessionEnded(error: unknown): boolean {
 	return (error instanceof PasskyApiError && error.status === 401) || (error instanceof AccountError && error.code === ErrorCode.INVALID_TOKEN);
 }
 
+/** The server revoked the session, from another device or after a master password change, so it must not be renewed. */
+export { sessionRevoked } from "@rabbit-company/passky-api";
+
 export class AccountError extends Error {
 	constructor(readonly code: ErrorCode) {
 		super(new PasskyError(code).message);

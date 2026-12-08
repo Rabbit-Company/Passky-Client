@@ -44,8 +44,8 @@ const menuItem = (label: string) =>
 const openDialog = () => document.querySelector<HTMLDialogElement>("dialog[open]")!;
 const metaParts = (scope: ParentNode) =>
 	[...scope.querySelectorAll("p")]
-		.filter((line) => line.querySelector("[aria-hidden=true].w-px"))
-		.map((line) => [...line.children].filter((part) => !part.hasAttribute("aria-hidden")).map((part) => part.textContent));
+		.map((line) => [...line.querySelectorAll(":scope > span > span > .truncate")].map((part) => part.textContent))
+		.filter((parts) => parts.length > 0);
 
 function set(scope: ParentNode, selector: string, value: string): void {
 	const input = scope.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)!;

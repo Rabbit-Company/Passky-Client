@@ -1,4 +1,5 @@
 import type { SecurityKeyInfo } from "../../core/account.ts";
+import { RestAccount } from "../../core/rest-account.ts";
 import type {
 	AppAutofill,
 	BackgroundClipboard,
@@ -20,14 +21,18 @@ import { toast } from "../components/toast.ts";
 import { showUpdate } from "../components/update-prompt.ts";
 import { qrCode, strengthMeter, strengthOf } from "../components/visuals.ts";
 import type { Context } from "../context.ts";
+import { formatDate, formatDateTime, formatTime } from "../dates.ts";
 import { cx, h, replace, type Child } from "../dom.ts";
-import { currentLanguage, describeError, languages, passwordCount, plural, t, type Language } from "../i18n.ts";
+import { describeError, languages, passwordCount, plural, t, type Language } from "../i18n.ts";
 import { icon, type IconName } from "../icons.ts";
 import { openLegal } from "../legal.ts";
 import { pageHeader } from "./shell.ts";
 import { premiumStoreUrl } from "../../core/premium-store.ts";
 
 type Tone = "normal" | "danger";
+
+/** The moment the date and time format examples show, in the afternoon so 12 and 24 hour times differ. */
+const formatSample = new Date(2026, 9, 15, 14, 43);
 
 function group(title: string, tone: Tone, ...rows: Child[]): HTMLElement {
 	return h(
@@ -62,7 +67,7 @@ function row(
 	options: {
 		icon: IconName;
 		title: string;
-		description?: string | null;
+		description?: Child;
 		action?: HTMLElement | null;
 		tone?: Tone;
 	},
@@ -453,17 +458,6 @@ function nameDialog(title: string, confirm: string, value: string, onConfirm: (n
 		onConfirm: () => failing(onConfirm(name.value().trim())),
 	});
 	queueMicrotask(() => name.input.select());
-}
-
-function formatDate(date: string): string {
-	const parsed = new Date(`${date}T00:00:00`);
-	return Number.isNaN(parsed.getTime())
-		? date
-		: parsed.toLocaleDateString(currentLanguage(), {
-				year: "numeric",
-				month: "short",
-				day: "numeric",
-			});
 }
 
 function securityKeyItem(context: Context, key: SecurityKeyInfo, rerender: () => void): HTMLElement {
@@ -975,7 +969,7 @@ function preferencesSection(context: Context): HTMLElement {
 			action: themeSwitch(context, (theme) => update({ theme })),
 		}),
 		row({
-			icon: "globe-alt",
+			icon: "language",
 			title: t("language"),
 			action: compactSelect(
 				t("language"),
@@ -986,7 +980,41 @@ function preferencesSection(context: Context): HTMLElement {
 			),
 		}),
 		row({
+			icon: "calendar-days",
+			title: t("dateFormat"),
+			description: t("dateFormatExample", { value: formatDate(formatSample) }),
+			action: compactSelect(
+				t("dateFormat"),
+				"dateFormat",
+				context.settings.dateFormat,
+				[
+					{ value: "localized", label: t("dateFormatLocal") },
+					{ value: "year-month-day", label: "YYYY-MM-DD" },
+					{ value: "day-month-year-dots", label: "DD.MM.YYYY" },
+					{ value: "day-month-year-slashes", label: "DD/MM/YYYY" },
+					{ value: "month-day-year", label: "MM/DD/YYYY" },
+				],
+				(dateFormat) => void context.updateSettings({ dateFormat }),
+			),
+		}),
+		row({
 			icon: "clock",
+			title: t("timeFormat"),
+			description: t("timeFormatExample", { value: formatTime(formatSample) }),
+			action: compactSelect(
+				t("timeFormat"),
+				"timeFormat",
+				context.settings.timeFormat,
+				[
+					{ value: "localized", label: t("dateFormatLocal") },
+					{ value: "24-hour", label: t("timeFormat24") },
+					{ value: "12-hour", label: t("timeFormat12") },
+				],
+				(timeFormat) => void context.updateSettings({ timeFormat }),
+			),
+		}),
+		row({
+			icon: "lock-closed",
 			title: t("autoLock"),
 			action: compactSelect(
 				t("autoLock"),
@@ -1015,7 +1043,7 @@ function preferencesSection(context: Context): HTMLElement {
 		}),
 		context.platform.backgroundClipboard ? backgroundClipboardRow(context.platform.backgroundClipboard) : null,
 		row({
-			icon: "clock",
+			icon: "arrow-path",
 			title: t("passwordAge"),
 			description: t("passwordAgeText"),
 			action: compactSelect(
@@ -1064,14 +1092,32 @@ function accountSection(context: Context, rerender: () => void): HTMLElement {
 		maxLength: 29,
 		compact: true,
 	});
-	const redeem = small(t("redeem"), async () => {
-		try {
-			await context.account!.redeemLicense(license.value().trim());
-			rerender();
-		} catch (caught) {
-			license.setError(describeError(caught));
-		}
-	});
+	// A medium button is as tall as the compact field next to it, and Enter in the field redeems too.
+	const redeem = button({ label: t("redeem"), type: "submit", variant: "secondary" });
+	const redeemForm = h(
+		"form",
+		{
+			class: "flex items-start gap-2",
+			attrs: { novalidate: true },
+			on: {
+				submit: async (event: Event) => {
+					event.preventDefault();
+					license.setError(null);
+					setBusy(redeem, true);
+					try {
+						await context.account!.redeemLicense(license.value().trim());
+						rerender();
+					} catch (caught) {
+						license.setError(describeError(caught));
+					} finally {
+						setBusy(redeem, false);
+					}
+				},
+			},
+		},
+		h("div", { class: "min-w-0 flex-1" }, license.root),
+		redeem,
+	);
 
 	return group(
 		t("account"),
@@ -1079,13 +1125,10 @@ function accountSection(context: Context, rerender: () => void): HTMLElement {
 		row({
 			icon: "star",
 			title: plan,
-			description: premium ? t("premiumUntil", { date: profile.premiumExpires! }) : t("premiumText"),
+			description: premium ? t("premiumUntil", { date: formatDate(profile.premiumExpires!) }) : t("premiumText"),
 			action: store ? small(premium ? t("renew") : t("buyPremium"), () => void context.platform.openUrl(store).catch(() => undefined)) : null,
 		}),
-		row(
-			{ icon: "ticket", title: t("license") },
-			h("div", { class: "flex items-start gap-2" }, h("div", { class: "min-w-0 flex-1" }, license.root), h("div", { class: "pt-0.5" }, redeem)),
-		),
+		row({ icon: "ticket", title: t("license") }, redeemForm),
 	);
 }
 
@@ -1269,6 +1312,83 @@ function updatesSection(context: Context): HTMLElement | null {
 	);
 }
 
+function sessionsSection(context: Context): HTMLElement | null {
+	const account = context.account;
+	if (!(account instanceof RestAccount)) return null;
+
+	// The rows sit in their own list inside the card, so they get the card's dividers here.
+	const holder = h("div", { class: "divide-y divide-gray-200 dark:divide-white/5" });
+	const section = group(t("activeSessions"), "normal", holder);
+	section.querySelector("h2")!.after(h("p", { class: "px-1 text-xs text-gray-500 dark:text-gray-400" }, t("activeSessionsText")));
+	const names: Record<string, string> = {
+		web: t("sessionWeb"),
+		"chromium-extension": t("sessionChromium"),
+		"firefox-extension": t("sessionFirefox"),
+		android: t("sessionAndroid"),
+		windows: t("sessionWindows"),
+		linux: t("sessionLinux"),
+		macos: t("sessionMacos"),
+	};
+	const load = async () => {
+		try {
+			const sessions = await account.activeSessions();
+			if (!section.isConnected) return;
+			if (sessions === null) return (section.hidden = true);
+			replace(
+				holder,
+				...(sessions.length === 0
+					? [row({ icon: "computer-desktop", title: t("sessionsEmpty") })]
+					: sessions.map((session) =>
+							row({
+								icon: "computer-desktop",
+								title: `${names[session.client] ?? t("sessionUnknown")}${session.version ? ` ${session.version}` : ""}${session.current ? ` (${t("sessionCurrent")})` : ""}`,
+								description: [
+									t("sessionCreated", { time: formatDateTime(session.createdAt) }),
+									h("br"),
+									t("sessionLastSeen", { time: formatDateTime(session.lastSeenAt) }),
+								],
+								action: small(t("sessionRevoke"), async () => {
+									try {
+										await account.revokeSession(session.id);
+										toast(t("sessionRevoked"));
+										if (session.current) {
+											context.setAccount(null);
+											context.show({ name: "sign-in" });
+										} else await load();
+									} catch (caught) {
+										toast(describeError(caught), "error");
+									}
+								}),
+							}),
+						)),
+				row({
+					icon: "arrow-right-start-on-rectangle",
+					title: t("sessionsRevokeAll"),
+					description: t("sessionsRevokeAllText"),
+					action: small(t("sessionsRevokeAll"), () => {
+						confirmDialog({
+							title: t("sessionsRevokeAll"),
+							text: `${t("sessionsRevokeAllText")} ${t("sessionsRevokeAllStolen")}`,
+							confirm: t("sessionsRevokeAll"),
+							onConfirm: async () => {
+								await account.revokeAllSessions();
+								context.setAccount(null);
+								context.show({ name: "sign-in" });
+							},
+						});
+					}),
+				}),
+			);
+		} catch {
+			if (section.isConnected)
+				replace(holder, row({ icon: "exclamation-triangle", title: t("sessionsFailed"), action: small(t("sessionsRetry"), () => void load()) }));
+		}
+	};
+	replace(holder, row({ icon: "clock", title: t("sessionsLoading") }));
+	void load();
+	return section;
+}
+
 function dangerSection(context: Context): HTMLElement {
 	const account = context.account!;
 
@@ -1348,6 +1468,7 @@ export function settingsView(context: Context): HTMLElement {
 			pageHeader(t("settings")),
 			accountCard(context),
 			securitySection(context, render),
+			sessionsSection(context),
 			agentSection(context),
 			preferencesSection(context),
 			accountSection(context, render),
