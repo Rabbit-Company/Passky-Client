@@ -1,15 +1,18 @@
 import PasswordEntropy from "@rabbit-company/password-entropy";
 import { QRCode } from "@rabbit-company/qrcode";
 
-import { hostname, initials } from "../../core/website.ts";
+import { iconHost, initials } from "../../core/website.ts";
 import { h, svg } from "../dom.ts";
 import { t, type MessageKey } from "../i18n.ts";
 
 const avatarColors = ["bg-indigo-500", "bg-sky-500", "bg-emerald-500", "bg-amber-500", "bg-rose-500", "bg-violet-500", "bg-teal-500", "bg-orange-500"];
 
-export function avatar(website: string, withIcon: boolean, size = "size-10"): HTMLElement {
-	const letter = initials(website);
-	const color = avatarColors[[...website].reduce((sum, character) => sum + character.charCodeAt(0), 0) % avatarColors.length];
+/** An item's icon from its website, or a colored letter. A login's name, when it has one, picks the letter and color. */
+export function avatar(website: string, withIcon: boolean, size = "size-10", name = ""): HTMLElement {
+	const label = name.trim();
+	const letter = label ? ([...label][0] ?? "?").toUpperCase() : initials(website);
+	const seed = label || website;
+	const color = avatarColors[[...seed].reduce((sum, character) => sum + character.charCodeAt(0), 0) % avatarColors.length];
 	const fallback = h(
 		"span",
 		{
@@ -18,7 +21,7 @@ export function avatar(website: string, withIcon: boolean, size = "size-10"): HT
 		},
 		letter,
 	);
-	const host = hostname(website);
+	const host = iconHost(website);
 
 	if (!withIcon || !host) return fallback;
 

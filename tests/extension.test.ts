@@ -39,7 +39,7 @@ afterAll(() => {
 function fakeApi(
 	tab: { id?: number; url?: string } | null = {
 		id: 7,
-		url: "https://github.com/login",
+		url: "https://burrowgate.org/login",
 	},
 ) {
 	return fakeExtension(tab);
@@ -93,13 +93,13 @@ describe("the extension platform", () => {
 		const fake = fakeApi();
 		const tab = await extensionPlatform(fake.api).currentTab();
 
-		expect(tab!.url).toBe("https://github.com/login");
-		expect(await tab!.fill("alice", "s3cret", "github.com")).toBe("filled");
+		expect(tab!.url).toBe("https://burrowgate.org/login");
+		expect(await tab!.fill("alice", "s3cret", "burrowgate.org")).toBe("filled");
 		expect(fake.injected).toEqual([
 			{
 				target: { tabId: 7 },
 				func: fillCredentials,
-				args: ["alice", "s3cret", "github.com", ""],
+				args: ["alice", "s3cret", "burrowgate.org", ""],
 			},
 		]);
 	});
@@ -167,16 +167,16 @@ describe("SSO detection in the extension", () => {
 		link.href = "https://github.com/login/oauth/authorize?client_id=abc";
 		expect(providerFrom(link)).toBe("GitHub");
 		const form = document.createElement("form");
-		form.action = "https://auth.planetscale.com/auth/github";
+		form.action = "https://auth.rabbitpay.net/auth/github";
 		const github = document.createElement("button");
 		github.type = "submit";
 		github.textContent = "GitHub";
 		form.append(github);
 		expect(providerFrom(github)).toBe("GitHub");
-		form.action = "https://auth.planetscale.com/profile";
+		form.action = "https://auth.rabbitpay.net/profile";
 		expect(providerFrom(github)).toBe("");
 		const sso = document.createElement("a");
-		sso.href = "https://auth.planetscale.com/sso";
+		sso.href = "https://auth.rabbitpay.net/sso";
 		sso.textContent = "Single sign-on";
 		expect(providerFrom(sso)).toBe("SSO");
 		const linkedin = document.createElement("a");
@@ -332,13 +332,13 @@ describe("SSO detection in the extension", () => {
 
 	test("remembers ignored sites and lets the user allow offers again", async () => {
 		const fake = fakeApi();
-		fake.setSender({ id: "passky-id", tab: { id: 9, url: "https://auth.planetscale.com/sign-in" } });
+		fake.setSender({ id: "passky-id", tab: { id: 9, url: "https://auth.rabbitpay.net/sign-in" } });
 		ssoSaveBroker(fake.api);
 		expect(await fake.api.runtime.sendMessage({ type: SSO_IGNORE })).toBe(true);
-		expect(fake.local.get(SSO_IGNORED_KEY)).toEqual(["planetscale.com"]);
+		expect(fake.local.get(SSO_IGNORED_KEY)).toEqual(["rabbitpay.net"]);
 		const detection = extensionPlatform(fake.api).ssoDetection!;
-		expect(await detection.ignoredSites()).toEqual(["planetscale.com"]);
-		await detection.forgetSite("planetscale.com");
+		expect(await detection.ignoredSites()).toEqual(["rabbitpay.net"]);
+		await detection.forgetSite("rabbitpay.net");
 		expect(await detection.ignoredSites()).toEqual([]);
 	});
 
@@ -365,16 +365,16 @@ describe("SSO detection in the extension", () => {
 	test("recognizes a provider return on a sibling site after external authentication", async () => {
 		const fake = fakeApi();
 		ssoSaveBroker(fake.api);
-		fake.setSender({ id: "passky-id", tab: { id: 9, url: "https://auth.planetscale.com/sign-in" } });
+		fake.setSender({ id: "passky-id", tab: { id: 9, url: "https://auth.rabbitpay.net/sign-in" } });
 		expect(await fake.api.runtime.sendMessage({ type: SSO_START, provider: "GitHub" })).toBe(true);
 		fake.setSender({ id: "passky-id", tab: { id: 9, url: "https://github.com/login/oauth/authorize" } });
 		expect(await fake.api.runtime.sendMessage({ type: SSO_RETURN })).toBeNull();
-		fake.setSender({ id: "passky-id", tab: { id: 9, url: "https://app.planetscale.com/" } });
+		fake.setSender({ id: "passky-id", tab: { id: 9, url: "https://app.rabbitpay.net/" } });
 		expect(await fake.api.runtime.sendMessage({ type: SSO_RETURN })).toBe("GitHub");
 		expect(await fake.api.runtime.sendMessage({ type: SSO_RETURN })).toBeNull();
 		expect(await fake.api.runtime.sendMessage({ type: SSO_SAVE, provider: "GitHub" })).toBe(true);
 		const id = new URL(fake.opened[0]!).searchParams.get("sso")!;
-		expect(await readSsoOffer(fake.api, id)).toEqual({ website: "planetscale.com", provider: "GitHub" });
+		expect(await readSsoOffer(fake.api, id)).toEqual({ website: "rabbitpay.net", provider: "GitHub" });
 	});
 
 	test("does not treat separate public suffix tenants as one SSO site", async () => {

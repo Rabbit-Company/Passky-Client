@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { hostname, initials, normalizeWebsite, websiteUrl } from "../src/core/website.ts";
+import { hostname, iconHost, initials, normalizeWebsite, websiteUrl } from "../src/core/website.ts";
 
 describe("normalizeWebsite", () => {
 	test.each([
@@ -17,7 +17,7 @@ describe("normalizeWebsite", () => {
 describe("hostname", () => {
 	test.each([
 		["passky.org", "passky.org"],
-		["https://accounts.google.com/signin?x=1", "accounts.google.com"],
+		["https://vault.passky.org/signin?x=1", "vault.passky.org"],
 		["Example.COM:8443/path", "example.com"],
 		["192.168.1.1", "192.168.1.1"],
 	])("finds the host in %p", (input, expected) => {
@@ -41,8 +41,43 @@ describe("websiteUrl", () => {
 describe("initials", () => {
 	test("uses the first letter of the name", () => {
 		expect(initials("www.passky.org")).toBe("P");
-		expect(initials("accounts.google.com")).toBe("G");
+		expect(initials("accounts.passky.org")).toBe("P");
 		expect(initials("My-Bank")).toBe("M");
 		expect(initials("")).toBe("?");
+	});
+});
+
+describe("iconHost", () => {
+	test.each([
+		["https://vault.passky.org/signin", "vault.passky.org"],
+		["passky.org", "passky.org"],
+		["bbc.co.uk", "bbc.co.uk"],
+		["example.office", "example.office"],
+		["user.github.io", "user.github.io"],
+	])("%p asks about %p", (input, expected) => {
+		expect(iconHost(input)).toBe(expected);
+	});
+
+	test.each([
+		"google",
+		"localhost",
+		"192.168.1.1",
+		"http://[fd00::1]/",
+		"nas.lan",
+		"printer.router",
+		"intranet.corp",
+		"server.home",
+		"nas.local",
+		"router.home.arpa",
+		"1.168.192.in-addr.arpa",
+		"duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion",
+		"app.internal",
+		"site.test",
+		"www.example",
+		"thing.invalid",
+		"service.alt",
+		"",
+	])("%p stays on this device", (input) => {
+		expect(iconHost(input)).toBeNull();
 	});
 });

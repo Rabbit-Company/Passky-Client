@@ -159,7 +159,7 @@ describe.skipIf(!enabled)("Passky in the Tauri webview", () => {
 	test("organises a password in a folder with a live two factor code", async () => {
 		await addLogin();
 		await driver.waitFor("return !!document.querySelector('dialog[open] select[name=folder-choice]')");
-		await fill("dialog[open] input[name=website]", "github.com");
+		await fill("dialog[open] input[name=website]", "burrowgate.org");
 		await fill("dialog[open] input[name=entry-username]", "octocat");
 		await fill("dialog[open] input[name=entry-password]", "Secret-Password-2!");
 		await driver.execute(
@@ -353,7 +353,7 @@ describe.skipIf(!enabled)("Passky in the Tauri webview", () => {
 			await call("security_key_authenticate", {
 				server: "https://eu.passky.org",
 				options: {
-					rpId: "google.com",
+					rpId: "example.com",
 					challenge,
 					allowCredentials: [{ type: "public-key", id: "AQID" }],
 				},

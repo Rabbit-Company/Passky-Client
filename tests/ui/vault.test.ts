@@ -83,13 +83,13 @@ beforeEach(async () => {
 	);
 	await account.import([
 		emptyEntry({
-			website: "github.com",
+			website: "burrowgate.org",
 			username: "octocat",
 			password: "Secret-1",
 			folder: "Work",
 		}),
 		emptyEntry({
-			website: "mail.google.com",
+			website: "mail.rabbit-company.com",
 			username: "me",
 			password: "Secret-2",
 		}),
@@ -121,25 +121,25 @@ describe.skipIf(serverMissing)("folders in the vault", () => {
 	});
 
 	test("move a password by dropping it on a folder", async () => {
-		const row = [...root.querySelectorAll("ul[role=list] > li")].find((item) => item.textContent?.includes("mail.google.com"))!;
+		const row = [...root.querySelectorAll("ul[role=list] > li")].find((item) => item.textContent?.includes("mail.rabbit-company.com"))!;
 
 		drag(row, chip("Work"));
 
-		await until(() => account.entries.find((entry) => entry.website === "mail.google.com")?.folder === "Work");
+		await until(() => account.entries.find((entry) => entry.website === "mail.rabbit-company.com")?.folder === "Work");
 		await until(() => chip("Work")?.textContent === "Work2");
 	});
 
 	test("mark a favorite by dropping it on Favorites and take it out of a folder by dropping it on All", async () => {
-		await account.setFavorite(account.entries.find((entry) => entry.website === "github.com")!.id, true);
+		await account.setFavorite(account.entries.find((entry) => entry.website === "burrowgate.org")!.id, true);
 		context.show({ name: "main", section: "vault" });
 
-		const mail = () => [...root.querySelectorAll("ul[role=list] > li")].find((item) => item.textContent?.includes("mail.google.com"))!;
+		const mail = () => [...root.querySelectorAll("ul[role=list] > li")].find((item) => item.textContent?.includes("mail.rabbit-company.com"))!;
 		drag(mail(), chip("Favorites"));
-		await until(() => account.entries.find((entry) => entry.website === "mail.google.com")?.favorite === true);
+		await until(() => account.entries.find((entry) => entry.website === "mail.rabbit-company.com")?.favorite === true);
 
-		const github = () => [...root.querySelectorAll("ul[role=list] > li")].find((item) => item.textContent?.includes("github.com"))!;
+		const github = () => [...root.querySelectorAll("ul[role=list] > li")].find((item) => item.textContent?.includes("burrowgate.org"))!;
 		drag(github(), chip("All"));
-		await until(() => account.entries.find((entry) => entry.website === "github.com")?.folder === "");
+		await until(() => account.entries.find((entry) => entry.website === "burrowgate.org")?.folder === "");
 	});
 
 	test("ignore drops that are not passwords", () => {
@@ -153,7 +153,7 @@ describe.skipIf(serverMissing)("folders in the vault", () => {
 	});
 
 	test("move a password with the move to folder dialog", async () => {
-		[...root.querySelectorAll<HTMLButtonElement>("ul[role=list] li button")].find((candidate) => candidate.textContent?.includes("mail.google.com"))!.click();
+		[...root.querySelectorAll<HTMLButtonElement>("ul[role=list] li button")].find((candidate) => candidate.textContent?.includes("mail.rabbit-company.com"))!.click();
 		root.querySelector<HTMLButtonElement>("button[aria-label='Move to folder']")!.click();
 
 		const dialog = openDialog();
@@ -163,7 +163,7 @@ describe.skipIf(serverMissing)("folders in the vault", () => {
 		dialog.querySelector<HTMLInputElement>("input[name=folder]")!.value = "Personal";
 		dialog.querySelector("form")!.requestSubmit();
 
-		await until(() => account.entries.find((entry) => entry.website === "mail.google.com")?.folder === "Personal");
+		await until(() => account.entries.find((entry) => entry.website === "mail.rabbit-company.com")?.folder === "Personal");
 	});
 });
 
@@ -241,7 +241,7 @@ describe.skipIf(serverMissing)("the password form", () => {
 
 		expect(options).toEqual(["No folder", "Work", "New folder..."]);
 
-		dialog.querySelector<HTMLInputElement>("input[name=website]")!.value = "nlb.si";
+		dialog.querySelector<HTMLInputElement>("input[name=website]")!.value = "uptime-monitor.org";
 		dialog.querySelector<HTMLInputElement>("input[name=entry-username]")!.value = "ziga";
 		dialog.querySelector<HTMLInputElement>("input[name=entry-password]")!.value = "Bank-Secret-1";
 		const select = dialog.querySelector<HTMLSelectElement>("select[name=folder-choice]")!;
@@ -249,8 +249,8 @@ describe.skipIf(serverMissing)("the password form", () => {
 		select.dispatchEvent(new Event("change"));
 		dialog.querySelector("form")!.requestSubmit();
 
-		await until(() => account.entries.some((entry) => entry.website === "nlb.si"));
-		expect(account.entries.find((entry) => entry.website === "nlb.si")?.folder).toBe("Work");
+		await until(() => account.entries.some((entry) => entry.website === "uptime-monitor.org"));
+		expect(account.entries.find((entry) => entry.website === "uptime-monitor.org")?.folder).toBe("Work");
 	});
 
 	test("explains a password that is too long once encrypted and saves one that fits", async () => {
@@ -377,7 +377,7 @@ describe.skipIf(serverMissing)("the password generator", () => {
 
 describe.skipIf(serverMissing)("a vault that does not match its index", () => {
 	test("shows a notice, restores the hidden item from this device and protects the vault again", async () => {
-		const hidden = account.entries.find((item) => item.website === "mail.google.com")!;
+		const hidden = account.entries.find((item) => item.website === "mail.rabbit-company.com")!;
 		const originalFetch = globalThis.fetch;
 		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 			const response = await originalFetch(input, init);
@@ -400,7 +400,7 @@ describe.skipIf(serverMissing)("a vault that does not match its index", () => {
 			openDialog().querySelector<HTMLButtonElement>("[type=submit]")!.click();
 			await until(() => root.querySelector("[data-vault-problem]") === null);
 			expect(account.vaultProblem).toBeNull();
-			expect(account.entries.map((item) => item.website)).toEqual(["github.com", "mail.google.com"]);
+			expect(account.entries.map((item) => item.website)).toEqual(["burrowgate.org", "mail.rabbit-company.com"]);
 		} finally {
 			globalThis.fetch = originalFetch;
 		}

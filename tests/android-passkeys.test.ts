@@ -153,7 +153,7 @@ describe("passkeys for verified Android apps", () => {
 
 	test("must name the same site the app was verified for and no public suffix", () => {
 		expect(callerRpId({ origin: appOrigin, rpId: "example.com" }, "EXAMPLE.com")).toBe("example.com");
-		expect(() => callerRpId({ origin: appOrigin, rpId: "example.com" }, "other.com")).toThrow();
+		expect(() => callerRpId({ origin: appOrigin, rpId: "example.com" }, "example.net")).toThrow();
 		expect(() => callerRpId({ origin: appOrigin, rpId: "github.io" }, undefined)).toThrow();
 		expect(() => callerRpId({ origin: appOrigin, rpId: "10.0.0.1" }, undefined)).toThrow();
 	});

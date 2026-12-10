@@ -104,6 +104,7 @@ describe("files from other password managers", () => {
 				password: "ImportedSecret-56841!",
 				message: "extra",
 				folder: "Example",
+				data: JSON.stringify({ name: "note-56841" }),
 			}),
 		]);
 	});
@@ -112,6 +113,41 @@ describe("files from other password managers", () => {
 		const csv = "url,username,password,extra,name\n,me,Secret-1,,Home Wifi\n";
 
 		expect(importEntries("lastpass", csv).entries[0]?.website).toBe("Home-Wifi");
+	});
+
+	test("keeps a login's name when it says more than the website", () => {
+		const csv = [
+			"url,username,password,extra,name",
+			"http://125.100.10.1:3333,admin,Secret-1,,Home NAS",
+			"https://vault.passky.org,work@example.com,Secret-2,,Passky",
+			"https://vault.passky.org,me@example.com,Secret-3,,Passky personal",
+			"https://www.passky.org/,me,Secret-4,,passky.org",
+			"https://mail.example,me,Secret-5,,  Mail  ",
+		].join("\n");
+
+		expect(importEntries("lastpass", csv).entries.map((entry) => [entry.website, entry.data])).toEqual([
+			["125.100.10.1:3333", JSON.stringify({ name: "Home NAS" })],
+			["vault.passky.org", ""],
+			["vault.passky.org", JSON.stringify({ name: "Passky personal" })],
+			["passky.org", ""],
+			["mail.example", ""],
+		]);
+	});
+
+	test("keeps the name next to Android apps a Passky export already holds", () => {
+		const file = JSON.stringify({
+			encrypted: false,
+			passwords: [{ website: "10.0.0.1", username: "me", password: "Secret-1", data: JSON.stringify({ apps: ["com.example.app"], name: "Router" }) }],
+		});
+
+		expect(importEntries("passky", file).entries[0]!.data).toBe(JSON.stringify({ apps: ["com.example.app"], name: "Router" }));
+	});
+
+	test("exports a login's name as the title", () => {
+		const entry = emptyEntry({ website: "10.0.0.1", username: "me", password: "Secret-1", data: JSON.stringify({ name: "Router" }) });
+
+		expect(exportEntries("keepassxc", [entry]).content).toContain("Root,Router,me,Secret-1,10.0.0.1,,");
+		expect(importEntries("keepassxc", exportEntries("keepassxc", [entry]).content).entries[0]!.data).toBe(JSON.stringify({ name: "Router" }));
 	});
 
 	test("Chromium and Firefox", () => {
@@ -145,6 +181,7 @@ describe("files from other password managers", () => {
 				username: "me",
 				password: "Secret-1",
 				message: "a note",
+				data: JSON.stringify({ name: "Passkyy" }),
 			}),
 		]);
 	});
@@ -504,7 +541,7 @@ describe("Bitwarden JSON exports", () => {
 					login: {
 						username: "octocat",
 						password: "Secret-1",
-						uris: [{ uri: "https://github.com" }],
+						uris: [{ uri: "https://burrowgate.org" }],
 						passwordRevisionDate: "2021-07-07T07:07:07.000Z",
 					},
 				},
@@ -512,7 +549,7 @@ describe("Bitwarden JSON exports", () => {
 		});
 
 		expect(importEntries("bitwarden", file).entries[0]).toMatchObject({
-			website: "github.com",
+			website: "burrowgate.org",
 			createdAt: "2018-06-01T08:00:00.000Z",
 			updatedAt: "2023-01-01T08:00:00.000Z",
 			passwordChangedAt: "2021-07-07T07:07:07.000Z",
@@ -530,8 +567,8 @@ describe("Bitwarden JSON exports", () => {
 					login: {
 						username: "octocat",
 						password: "Secret-1",
-						uris: [{ uri: "https://github.com" }],
-						fido2Credentials: [await bitwardenPasskey("github.com")],
+						uris: [{ uri: "https://burrowgate.org" }],
+						fido2Credentials: [await bitwardenPasskey("burrowgate.org")],
 					},
 				},
 				{
@@ -552,7 +589,7 @@ describe("Bitwarden JSON exports", () => {
 						password: null,
 						fido2Credentials: [
 							{
-								...(await bitwardenPasskey("other.com")),
+								...(await bitwardenPasskey("example.net")),
 								keyAlgorithm: "EdDSA",
 								keyCurve: "Ed25519",
 							},
@@ -563,12 +600,12 @@ describe("Bitwarden JSON exports", () => {
 		});
 
 		const { entries, skipped } = importEntries("bitwarden", file);
-		expect(entries.map((entry) => `${entry.kind} ${entry.website}`)).toEqual(["login github.com", "passkey github.com", "passkey example.com"]);
+		expect(entries.map((entry) => `${entry.kind} ${entry.website}`)).toEqual(["login burrowgate.org", "passkey burrowgate.org", "passkey example.com"]);
 		expect(skipped).toHaveLength(1);
 
 		const passkey = JSON.parse(entries[1]!.data);
 		expect(passkey).toMatchObject({
-			rpId: "github.com",
+			rpId: "burrowgate.org",
 			credentialId: "ixydLk86S1ydbn-AkaKzxA",
 			userHandle: "dXNlci1oYW5kbGU",
 			userName: "octocat",

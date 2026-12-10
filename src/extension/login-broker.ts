@@ -1,5 +1,6 @@
 import { restore } from "../core/connect.ts";
 import { siteDomain } from "../core/site-domain.ts";
+import { loginName } from "../core/login-name.ts";
 import { matchesPage, readPage } from "../core/site-match.ts";
 import { snapshotKeys } from "../core/snapshot-lock.ts";
 import { otpCode, parseOtp } from "../core/totp.ts";
@@ -101,7 +102,8 @@ export function loginBroker(api: ExtensionApi): void {
 				const vault = await account();
 				if (!vault) return request.type === LOGIN_GET ? [] : false;
 				const entries = vault.entries.filter((entry) => entry.kind === "login" && matchesPage(entry.website, page));
-				if (request.type === LOGIN_GET) return entries.map((entry) => ({ id: entry.id, username: entry.username, website: entry.website }));
+				if (request.type === LOGIN_GET)
+					return entries.map((entry) => ({ id: entry.id, username: entry.username, website: entry.website, name: loginName(entry) }));
 				const entry = entries.find((item) => item.id === request.id);
 				const host = entry ? hostname(entry.website) : null;
 				if (!entry || !host) return false;

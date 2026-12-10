@@ -130,7 +130,7 @@ describe.skipIf(!enabled)("Passky on Android", () => {
 		);
 		await account.add(
 			emptyEntry({
-				website: "github.com",
+				website: "burrowgate.org",
 				username: "ana",
 				password: "Android-Test-Pass-1",
 			}),
@@ -174,12 +174,12 @@ describe.skipIf(!enabled)("Passky on Android", () => {
 
 		await sleep(1500);
 		await page.evaluate(`document.querySelector("dialog[open] form")?.requestSubmit()`);
-		await page.waitFor(`document.body.textContent.includes("github.com")`, 60_000);
+		await page.waitFor(`document.body.textContent.includes("burrowgate.org")`, 60_000);
 	});
 
 	test("goes back from an item and a page, then leaves the app", async () => {
 		const page = passky;
-		await page.evaluate(`[...document.querySelectorAll("ul[role=list] li button")].find((b) => b.textContent.includes("github.com")).click()`);
+		await page.evaluate(`[...document.querySelectorAll("ul[role=list] li button")].find((b) => b.textContent.includes("burrowgate.org")).click()`);
 		await page.waitFor(`document.querySelector("article h2")`);
 		shell("input keyevent KEYCODE_BACK");
 		await page.waitFor(`!document.querySelector("article h2")`);
@@ -225,8 +225,8 @@ describe.skipIf(!enabled)("Passky on Android", () => {
 		await touchWhenAsked();
 
 		const page = await openPasskyPage();
-		await page.waitFor(`[...document.querySelectorAll("li button")].some((b) => b.textContent.includes("github.com"))`);
-		await page.evaluate(`[...document.querySelectorAll("li button")].find((b) => b.textContent.includes("github.com")).click()`);
+		await page.waitFor(`[...document.querySelectorAll("li button")].some((b) => b.textContent.includes("burrowgate.org"))`);
+		await page.evaluate(`[...document.querySelectorAll("li button")].find((b) => b.textContent.includes("burrowgate.org")).click()`);
 
 		await waitForReport("login", (report) => report.username === "ana" && report.password === "Android-Test-Pass-1");
 	});

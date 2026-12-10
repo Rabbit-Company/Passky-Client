@@ -12,7 +12,7 @@ export const LOGIN_CLEAR = "passky-login-clear";
 export const LOGIN_OFFER_PREFIX = "passky-login-offer-";
 const USERNAME = "passky-login-username";
 
-type Suggestion = { id: number; username: string; website: string };
+type Suggestion = { id: number; username: string; website: string; name?: string };
 type Offer = { username: string; website: string };
 
 function loginInput(input: HTMLInputElement): boolean {
@@ -198,7 +198,7 @@ export function installLoginAssistant(api: ExtensionApi = extensionApi()): () =>
 			name.className = "name";
 			name.textContent = item.username || item.website;
 			const site = document.createElement("small");
-			site.textContent = item.website;
+			site.textContent = typeof item.name === "string" && item.name ? item.name : item.website;
 			copy.append(name, site);
 			const arrow = document.createElement("span");
 			arrow.className = "arrow";

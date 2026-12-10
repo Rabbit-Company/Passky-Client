@@ -2,6 +2,7 @@ import type { EntryKind, StoredEntry } from "@rabbit-company/passky-api";
 import PasswordEntropy from "@rabbit-company/password-entropy";
 
 import { readNote } from "./cards.ts";
+import { loginName } from "./login-name.ts";
 import { isSsoEntry, ssoProvider } from "./sso.ts";
 
 export const WEAK_PASSWORD_BITS = 60;
@@ -36,6 +37,7 @@ export function fold(text: string): string {
 
 function score(entry: StoredEntry, terms: string[]): number {
 	const website = fold(entry.website);
+	const name = fold(loginName(entry));
 	const username = fold(entry.username);
 	const message = fold(
 		isSsoEntry(entry) ? `${entry.message} ${ssoProvider(entry.data)}` : entry.kind === "note" ? `${entry.message} ${readNote(entry.data)}` : entry.message,
@@ -44,8 +46,8 @@ function score(entry: StoredEntry, terms: string[]): number {
 	let total = 0;
 
 	for (const term of terms) {
-		if (website.startsWith(term) || website.includes(`.${term}`)) total += 4;
-		else if (website.includes(term)) total += 3;
+		if (website.startsWith(term) || website.includes(`.${term}`) || name.startsWith(term) || name.includes(` ${term}`)) total += 4;
+		else if (website.includes(term) || name.includes(term)) total += 3;
 		else if (username.includes(term)) total += 2;
 		else if (folder.includes(term) || message.includes(term)) total += 1;
 		else return 0;

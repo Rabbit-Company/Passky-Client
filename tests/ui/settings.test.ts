@@ -107,7 +107,7 @@ describe.skipIf(serverMissing)("changing a preference", () => {
 
 describe.skipIf(serverMissing)("ignored sign-in sites", () => {
 	test("shows blocked sites and lets the user allow offers again", async () => {
-		let sites = ["planetscale.com"];
+		let sites = ["rabbitpay.net"];
 		context.platform.ssoDetection = {
 			enabled: async () => true,
 			enable: async () => true,
@@ -118,9 +118,9 @@ describe.skipIf(serverMissing)("ignored sign-in sites", () => {
 			},
 		};
 		context.show({ name: "main", section: "settings" });
-		await until(() => root.textContent?.includes("planetscale.com") === true);
-		root.querySelector<HTMLButtonElement>('[aria-label="Allow offers again planetscale.com"]')!.click();
-		await until(() => root.textContent?.includes("planetscale.com") === false);
+		await until(() => root.textContent?.includes("rabbitpay.net") === true);
+		root.querySelector<HTMLButtonElement>('[aria-label="Allow offers again rabbitpay.net"]')!.click();
+		await until(() => root.textContent?.includes("rabbitpay.net") === false);
 		expect(sites).toEqual([]);
 	});
 });

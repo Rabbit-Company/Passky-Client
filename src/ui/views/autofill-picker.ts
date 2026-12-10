@@ -1,11 +1,13 @@
 import { emptyEntry, type StoredEntry } from "@rabbit-company/passky-api";
 
 import { browserPackages, loginApps, rememberableApp, withLoginApps } from "../../core/login-apps.ts";
+import { entryTitle, loginName } from "../../core/login-name.ts";
 import { matchesPage, readPage } from "../../core/site-match.ts";
 import { isSsoEntry, ssoProvider } from "../../core/sso.ts";
 import type { AutofillRequest } from "../../platform/platform.ts";
 import { backLayer } from "../back.ts";
 import { confirmDialog } from "../components/dialog.ts";
+import { metaLine } from "../components/meta.ts";
 import { toast } from "../components/toast.ts";
 import { avatar } from "../components/visuals.ts";
 import type { Context } from "../context.ts";
@@ -70,7 +72,7 @@ export function autofillPicker(context: Context, request: AutofillRequest): HTML
 		if (app && !loginApps(entry.data).includes(app)) {
 			confirmDialog({
 				title: t("autofillConfirmTitle"),
-				text: t("autofillConfirmText", { app, website: entry.website }),
+				text: t("autofillConfirmText", { app, website: entryTitle(entry) }),
 				confirm: t("fill"),
 				icon: "device-phone-mobile",
 				onConfirm: () => fill(entry),
@@ -92,16 +94,18 @@ export function autofillPicker(context: Context, request: AutofillRequest): HTML
 						"flex min-h-18 w-full items-center gap-3.5 px-4 py-3 text-left transition-colors hover:bg-indigo-50/70 active:bg-indigo-100/70 dark:hover:bg-white/5 dark:active:bg-white/10",
 					on: { click: () => choose(entry) },
 				},
-				avatar(entry.website, context.settings.websiteIcons, "size-11"),
+				avatar(entry.website, context.settings.websiteIcons, "size-11", loginName(entry)),
 				h(
 					"div",
 					{ class: "min-w-0 flex-1" },
-					h("p", { class: "truncate text-sm font-semibold text-gray-900 dark:text-white" }, entry.website),
-					h(
-						"p",
-						{ class: "mt-1 truncate text-xs text-gray-500 dark:text-gray-400" },
-						isSsoEntry(entry) ? t("signInWith", { provider: ssoProvider(entry.data) }) : entry.username,
-					),
+					h("p", { class: "truncate text-sm font-semibold text-gray-900 dark:text-white" }, entryTitle(entry)),
+					loginName(entry)
+						? metaLine([entry.website, entry.username], "mt-1 flex-nowrap text-xs text-gray-500 dark:text-gray-400")
+						: h(
+								"p",
+								{ class: "mt-1 truncate text-xs text-gray-500 dark:text-gray-400" },
+								isSsoEntry(entry) ? t("signInWith", { provider: ssoProvider(entry.data) }) : entry.username,
+							),
 				),
 				icon(isSsoEntry(entry) ? "information-circle" : "chevron-right", "size-5 shrink-0 text-gray-400 dark:text-gray-500"),
 			),
@@ -110,7 +114,7 @@ export function autofillPicker(context: Context, request: AutofillRequest): HTML
 	const render = () => {
 		const query = search.value.trim().toLowerCase();
 		const shown = query
-			? logins.filter((entry) => `${entry.website} ${entry.username}`.toLowerCase().includes(query))
+			? logins.filter((entry) => `${loginName(entry)} ${entry.website} ${entry.username}`.toLowerCase().includes(query))
 			: matching.length > 0
 				? matching
 				: logins;

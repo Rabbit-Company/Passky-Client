@@ -31,7 +31,8 @@ export function rememberableApp(value: string | null): value is string {
 	return value !== null && isAppPackage(value) && !browserPackages.has(value);
 }
 
-function parsed(data: string): Record<string, unknown> {
+/** The JSON object a login keeps in its `data` field, or an empty object when there is none. */
+export function loginData(data: string): Record<string, unknown> {
 	try {
 		const value = JSON.parse(data) as unknown;
 		return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
@@ -41,12 +42,12 @@ function parsed(data: string): Record<string, unknown> {
 }
 
 export function loginApps(data: string): string[] {
-	const apps = parsed(data).apps;
+	const apps = loginData(data).apps;
 	return Array.isArray(apps) ? apps.filter((app): app is string => typeof app === "string" && isAppPackage(app)) : [];
 }
 
 export function withLoginApps(data: string, apps: string[]): string {
-	const { apps: _old, ...rest } = parsed(data);
+	const { apps: _old, ...rest } = loginData(data);
 	const unique = [...new Set(apps.filter(isAppPackage))];
 	const next = unique.length > 0 ? { ...rest, apps: unique } : rest;
 	return Object.keys(next).length > 0 ? JSON.stringify(next) : "";

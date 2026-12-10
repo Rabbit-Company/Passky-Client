@@ -119,19 +119,19 @@ describe.skipIf(serverMissing)("a login", () => {
 		buttonNamed(root, "Add password")!.click();
 		[...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((item) => label(item) === "Login")!.click();
 		await submitDialog((dialog) => {
-			type(dialog, "[name=website]", "github.com");
+			type(dialog, "[name=website]", "burrowgate.org");
 			type(dialog, "[name=entry-username]", "ana");
 			type(dialog, "[name=entry-password]", "First-Password-1");
 		});
 		await until(() => account.entries.length === 1);
 		expect((await fromServer()).entries[0]).toMatchObject({
-			website: "github.com",
+			website: "burrowgate.org",
 			username: "ana",
 			password: "First-Password-1",
 		});
 
-		await until(() => rowNamed("github.com") !== undefined);
-		rowNamed("github.com")!.click();
+		await until(() => rowNamed("burrowgate.org") !== undefined);
+		rowNamed("burrowgate.org")!.click();
 		await until(() => buttonNamed(root, "Edit password") !== undefined);
 		const changedBefore = account.entries[0]!.passwordChangedAt;
 		await Bun.sleep(5);
@@ -167,7 +167,7 @@ describe.skipIf(serverMissing)("every kind of item", () => {
 		);
 		const saved = [
 			emptyEntry({
-				website: "github.com",
+				website: "burrowgate.org",
 				username: "ana",
 				password: "Pass-1",
 				otp: "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP",
@@ -295,13 +295,13 @@ describe.skipIf(serverMissing)("moving a vault", () => {
 		test(`${exporter} export imports back with the same logins`, async () => {
 			const logins = [
 				emptyEntry({
-					website: "github.com",
+					website: "burrowgate.org",
 					username: "ana@example.com",
 					password: 'P@ss,word;"quoted"',
 					message: "line one\nline two",
 				}),
 				emptyEntry({
-					website: "gitlab.com",
+					website: "uptime-monitor.org",
 					username: "ana",
 					password: "Second-Pass-2",
 				}),
@@ -347,7 +347,7 @@ describe.skipIf(serverMissing)("the account", () => {
 	test("changes its master password from settings and keeps every item", async () => {
 		await account.add(
 			emptyEntry({
-				website: "github.com",
+				website: "burrowgate.org",
 				username: "ana",
 				password: "Keep-Me-1",
 			}),

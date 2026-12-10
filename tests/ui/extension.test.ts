@@ -58,12 +58,12 @@ async function account(): Promise<Account> {
 	);
 	await created.import([
 		emptyEntry({
-			website: "github.com",
+			website: "burrowgate.org",
 			username: "octocat",
 			password: "Secret-1",
 		}),
 		emptyEntry({
-			website: "mail.google.com",
+			website: "mail.rabbit-company.com",
 			username: "me",
 			password: "Secret-2",
 		}),
@@ -97,26 +97,26 @@ describe.skipIf(serverMissing)("the extension popup", () => {
 		const owner = await account();
 		const platform = testPlatform({
 			name: "extension",
-			currentTab: async () => ({ url: "https://auth.planetscale.com/sign-in", fill: async () => "no-fields" }),
+			currentTab: async () => ({ url: "https://auth.rabbitpay.net/sign-in", fill: async () => "no-fields" }),
 		});
 		const context = await startApp(document.createElement("div"), platform, "10.0.0");
 		context.setAccount(owner);
 		editEntry(context, null, () => undefined);
-		await until(() => document.querySelector<HTMLInputElement>('dialog[open] input[name="website"]')?.value === "auth.planetscale.com");
-		expect(document.querySelector<HTMLInputElement>('dialog[open] input[name="website"]')?.value).toBe("auth.planetscale.com");
+		await until(() => document.querySelector<HTMLInputElement>('dialog[open] input[name="website"]')?.value === "auth.rabbitpay.net");
+		expect(document.querySelector<HTMLInputElement>('dialog[open] input[name="website"]')?.value).toBe("auth.rabbitpay.net");
 	});
 
 	test("prefills a new SSO reminder with the current website", async () => {
 		const owner = await account();
 		const platform = testPlatform({
 			name: "extension",
-			currentTab: async () => ({ url: "https://auth.planetscale.com/sign-in", fill: async () => "no-fields" }),
+			currentTab: async () => ({ url: "https://auth.rabbitpay.net/sign-in", fill: async () => "no-fields" }),
 		});
 		const context = await startApp(document.createElement("div"), platform, "10.0.0");
 		context.setAccount(owner);
 		editSso(context, null, () => undefined);
-		await until(() => document.querySelector<HTMLInputElement>('dialog[open] input[name="sso-website"]')?.value === "auth.planetscale.com");
-		expect(document.querySelector<HTMLInputElement>('dialog[open] input[name="sso-website"]')?.value).toBe("auth.planetscale.com");
+		await until(() => document.querySelector<HTMLInputElement>('dialog[open] input[name="sso-website"]')?.value === "auth.rabbitpay.net");
+		expect(document.querySelector<HTMLInputElement>('dialog[open] input[name="sso-website"]')?.value).toBe("auth.rabbitpay.net");
 	});
 
 	test("reopens straight into the vault while the session lasts", async () => {
@@ -134,7 +134,7 @@ describe.skipIf(serverMissing)("the extension popup", () => {
 		expect(JSON.stringify(session.value)).not.toContain("Secret-1");
 
 		const root = await open(testPlatform({ name: "extension", session }));
-		await until(() => root.textContent?.includes("github.com") === true);
+		await until(() => root.textContent?.includes("burrowgate.org") === true);
 		expect(root.querySelector("input[name=password]")).toBeNull();
 	});
 
@@ -145,12 +145,12 @@ describe.skipIf(serverMissing)("the extension popup", () => {
 
 		const root = await open(testPlatform({ name: "extension", session }));
 		expect(root.querySelector("input[name=password]")).not.toBeNull();
-		expect(root.textContent).not.toContain("github.com");
+		expect(root.textContent).not.toContain("burrowgate.org");
 
 		const input = root.querySelector<HTMLInputElement>("input[name=password]")!;
 		input.value = password;
 		root.querySelector("form")!.requestSubmit();
-		await until(() => root.textContent?.includes("github.com") === true);
+		await until(() => root.textContent?.includes("burrowgate.org") === true);
 	});
 
 	test("forgets the session on sign out", async () => {
@@ -187,21 +187,21 @@ describe.skipIf(serverMissing)("the extension popup", () => {
 			const root = document.createElement("div");
 			document.body.replaceChildren(root);
 			const tab = {
-				url: "https://github.com/login",
+				url: "https://burrowgate.org/login",
 				fill: async (...args: string[]) => (fills.push(args), "filled" as FillOutcome),
 			};
 			const context = await startApp(root, testPlatform({ name: "extension", currentTab: async () => tab }), "10.0.0");
 			context.setAccount(owner);
 			context.show({ name: "main", section: "vault" });
 
-			await until(() => root.textContent?.includes("Suggested for github.com") === true);
-			const block = root.querySelector("section[aria-label='Suggested for github.com']")!;
+			await until(() => root.textContent?.includes("Suggested for burrowgate.org") === true);
+			const block = root.querySelector("section[aria-label='Suggested for burrowgate.org']")!;
 			expect(block.textContent).toContain("octocat");
-			expect(block.textContent).not.toContain("mail.google.com");
+			expect(block.textContent).not.toContain("mail.rabbit-company.com");
 
-			buttonNamed(block, "Fill github.com")!.click();
+			buttonNamed(block, "Fill burrowgate.org")!.click();
 			await until(() => closed === 1);
-			expect(fills).toEqual([["octocat", "Secret-1", "github.com", ""]]);
+			expect(fills).toEqual([["octocat", "Secret-1", "burrowgate.org", ""]]);
 		} finally {
 			window.close = originalClose;
 		}
@@ -209,27 +209,27 @@ describe.skipIf(serverMissing)("the extension popup", () => {
 
 	test("reminds which provider to use on the open page without offering password fill", async () => {
 		const owner = await account();
-		await owner.import([emptyEntry({ website: "spotify.com", username: "me@example.com", kind: "note", data: ssoData("Google") })]);
+		await owner.import([emptyEntry({ website: "passky.org", username: "me@example.com", kind: "note", data: ssoData("Google") })]);
 		const root = document.createElement("div");
 		document.body.replaceChildren(root);
 		const context = await startApp(
 			root,
-			testPlatform({ name: "extension", currentTab: async () => ({ url: "https://spotify.com/login", fill: async () => "failed" as FillOutcome }) }),
+			testPlatform({ name: "extension", currentTab: async () => ({ url: "https://passky.org/login", fill: async () => "failed" as FillOutcome }) }),
 			"10.0.0",
 		);
 		context.setAccount(owner);
 		context.show({ name: "main", section: "vault" });
-		await until(() => root.textContent?.includes("Suggested for spotify.com") === true);
-		const block = root.querySelector("section[aria-label='Suggested for spotify.com']")!;
+		await until(() => root.textContent?.includes("Suggested for passky.org") === true);
+		const block = root.querySelector("section[aria-label='Suggested for passky.org']")!;
 		expect(block.textContent).toContain("Sign in with Google");
-		expect(buttonNamed(block, "Fill spotify.com")).toBeUndefined();
+		expect(buttonNamed(block, "Fill passky.org")).toBeUndefined();
 	});
 
 	test("fills the password and copies the code when the page has no code field", async () => {
 		const owner = await account();
 		await owner.import([
 			emptyEntry({
-				website: "gitlab.com",
+				website: "uptime-monitor.org",
 				username: "tanuki",
 				password: "Secret-3",
 				otp: "JBSWY3DPEHPK3PXP",
@@ -246,21 +246,21 @@ describe.skipIf(serverMissing)("the extension popup", () => {
 			const root = document.createElement("div");
 			document.body.replaceChildren(root);
 			const tab = {
-				url: "https://gitlab.com/users/sign_in",
+				url: "https://uptime-monitor.org/users/sign_in",
 				fill: async (...args: string[]) => (fills.push(args), "filled" as FillOutcome),
 			};
 			const context = await startApp(root, testPlatform({ name: "extension", currentTab: async () => tab }), "10.0.0");
 			context.setAccount(owner);
 			context.show({ name: "main", section: "vault" });
 
-			await until(() => buttonNamed(root, "Fill gitlab.com") !== undefined);
-			buttonNamed(root, "Fill gitlab.com")!.click();
+			await until(() => buttonNamed(root, "Fill uptime-monitor.org") !== undefined);
+			buttonNamed(root, "Fill uptime-monitor.org")!.click();
 			await until(() => fills.length === 1);
 
 			const { code } = await otpCode(parseOtp("JBSWY3DPEHPK3PXP")!);
 			await until(() => copied.length === 1);
 			expect(copied[0]).toBe(fills[0]![3]);
-			expect(fills[0]!.slice(0, 3)).toEqual(["tanuki", "Secret-3", "gitlab.com"]);
+			expect(fills[0]!.slice(0, 3)).toEqual(["tanuki", "Secret-3", "uptime-monitor.org"]);
 			expect(fills[0]![3]).toMatch(/^\d{6}$/);
 			expect([code, (await otpCode(parseOtp("JBSWY3DPEHPK3PXP")!, Date.now() - 30_000)).code]).toContain(fills[0]![3]!);
 		} finally {
@@ -278,7 +278,7 @@ describe.skipIf(serverMissing)("the extension popup", () => {
 			testPlatform({
 				name: "extension",
 				currentTab: async () => ({
-					url: "http://github.com/login",
+					url: "http://burrowgate.org/login",
 					fill: async () => "filled" as FillOutcome,
 				}),
 			}),
@@ -287,9 +287,9 @@ describe.skipIf(serverMissing)("the extension popup", () => {
 		context.setAccount(owner);
 		context.show({ name: "main", section: "vault" });
 
-		await until(() => root.textContent?.includes("Suggested for github.com") === true);
+		await until(() => root.textContent?.includes("Suggested for burrowgate.org") === true);
 		expect(root.textContent).toContain("only fills passwords on secure (https) pages");
-		expect(buttonNamed(root, "Fill github.com")).toBeUndefined();
+		expect(buttonNamed(root, "Fill burrowgate.org")).toBeUndefined();
 	});
 
 	test("uses the compact layout and keeps every field labelled", async () => {

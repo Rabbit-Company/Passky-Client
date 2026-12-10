@@ -24,10 +24,10 @@ const stored = (id: number, website: string, username = "me", message = "", fold
 
 describe("searchEntries", () => {
 	const entries = [
-		stored(1, "github.com", "octocat"),
-		stored(2, "mail.google.com", "me@gmail.com"),
+		stored(1, "burrowgate.org", "octocat"),
+		stored(2, "mail.rabbit-company.com", "me@example.com"),
 		stored(3, "Škoda.si", "driver"),
-		stored(4, "bank.example", "me", "github recovery codes"),
+		stored(4, "bank.example", "me", "burrowgate recovery codes"),
 	];
 
 	test("returns everything for an empty query", () => {
@@ -35,9 +35,9 @@ describe("searchEntries", () => {
 	});
 
 	test("ranks website matches before usernames and notes", () => {
-		expect(searchEntries(entries, "git").map((entry) => entry.id)).toEqual([1, 4]);
-		expect(searchEntries(entries, "google").map((entry) => entry.id)).toEqual([2]);
-		expect(searchEntries(entries, "gmail").map((entry) => entry.id)).toEqual([2]);
+		expect(searchEntries(entries, "burrow").map((entry) => entry.id)).toEqual([1, 4]);
+		expect(searchEntries(entries, "rabbit").map((entry) => entry.id)).toEqual([2]);
+		expect(searchEntries(entries, "me@example").map((entry) => entry.id)).toEqual([2]);
 	});
 
 	test("ignores case and accents", () => {
@@ -45,8 +45,8 @@ describe("searchEntries", () => {
 	});
 
 	test("needs every term to match", () => {
-		expect(searchEntries(entries, "github octocat").map((entry) => entry.id)).toEqual([1]);
-		expect(searchEntries(entries, "github nobody")).toEqual([]);
+		expect(searchEntries(entries, "burrowgate octocat").map((entry) => entry.id)).toEqual([1]);
+		expect(searchEntries(entries, "burrowgate nobody")).toEqual([]);
 	});
 });
 

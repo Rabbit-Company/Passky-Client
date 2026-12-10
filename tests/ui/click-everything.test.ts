@@ -162,7 +162,7 @@ async function seed(owner: Account): Promise<void> {
 
 	const items = [
 		emptyEntry({
-			website: "github.com",
+			website: "burrowgate.org",
 			username: "ana",
 			password: "Weak",
 			otp: "otpauth://totp/GitHub:ana?secret=JBSWY3DPEHPK3PXP",
@@ -171,7 +171,7 @@ async function seed(owner: Account): Promise<void> {
 			message: "Main account",
 		}),
 		emptyEntry({
-			website: "gitlab.com",
+			website: "uptime-monitor.org",
 			username: "ana",
 			password: "Weak",
 			folder: "Work",
@@ -280,7 +280,7 @@ afterEach(() => {
 	closeEverything();
 });
 
-const items = ["github.com", "Deploy key", "Ana Tester", "example.com", "Home", "Travel card"];
+const items = ["burrowgate.org", "Deploy key", "Ana Tester", "example.com", "Home", "Travel card"];
 
 for (const layout of ["wide", "compact"] as const) {
 	describe.skipIf(serverMissing)(`every button in the ${layout} layout`, () => {
@@ -289,7 +289,7 @@ for (const layout of ["wide", "compact"] as const) {
 				? {
 						name: "extension" as const,
 						currentTab: async () => ({
-							url: "https://github.com/login",
+							url: "https://burrowgate.org/login",
 							fill: async () => "filled" as FillOutcome,
 							hasCardFields: async () => true,
 							fillCard: async () => "filled" as FillOutcome,

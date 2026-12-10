@@ -133,7 +133,7 @@ describe("choosing which passkeys a site may use", () => {
 		expect(rpIdFor("http://localhost:3000", undefined)).toBe("localhost");
 
 		for (const [pageOrigin, rpId] of [
-			["https://example.com", "other.com"],
+			["https://example.com", "example.net"],
 			["https://example.com", "com"],
 			["https://notexample.com", "example.com"],
 			["http://example.com", "example.com"],
@@ -149,7 +149,7 @@ describe("choosing which passkeys a site may use", () => {
 		const other = { ...created.passkey, credentialId: "other-id" };
 		const foreign = {
 			...created.passkey,
-			rpId: "another.com",
+			rpId: "example.org",
 			credentialId: "foreign-id",
 		};
 		const all = [created.passkey, other, foreign];

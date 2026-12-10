@@ -2,6 +2,7 @@ import type { Entry } from "@rabbit-company/passky-api";
 
 import { exportBackup, exportEntries, type ExportFormat } from "../../core/exporters.ts";
 import { ImportError, importFile, readBackupFile, type ImportFormat } from "../../core/importers.ts";
+import { planImport } from "../../core/import-plan.ts";
 import { confirmDialog } from "../components/dialog.ts";
 import { toast } from "../components/toast.ts";
 import type { Context } from "../context.ts";
@@ -147,15 +148,34 @@ async function restoreBackup(context: Context, content: string): Promise<void> {
 async function confirmImport(context: Context, entries: Entry[], skipped: number, manager: string): Promise<void> {
 	if (entries.length === 0) return toast(t("importNothing"), "error");
 
+	const account = context.account!;
+	const plan = planImport(account.entries, entries, account.capabilities.itemTypes);
+	if (plan.add.length === 0 && plan.names.length === 0) return toast(t("importNothingNew"));
+
 	confirmDialog({
 		title: t("importFrom", { manager }),
-		text: `${passwordCount(entries.length)}.${skipped > 0 ? ` ${t("importSkipped", { count: skipped })}` : ""}`,
+		text: [
+			`${passwordCount(plan.add.length)}.`,
+			plan.names.length > 0 ? t("importNames", { count: plan.names.length }) : "",
+			plan.duplicates > 0 ? t("importDuplicates", { count: plan.duplicates }) : "",
+			skipped > 0 ? t("importSkipped", { count: skipped }) : "",
+		]
+			.filter(Boolean)
+			.join(" "),
 		confirm: t("importTitle"),
 		icon: "arrow-down-tray",
 		onConfirm: async () => {
 			try {
-				const summary = await context.account!.import(entries);
-				toast(t("imported", { count: summary.imported }));
+				const summary = plan.add.length > 0 ? await account.import(plan.add) : { imported: 0 };
+				await account.nameLogins(plan.names);
+				toast(
+					[
+						summary.imported > 0 || plan.names.length === 0 ? t("imported", { count: summary.imported }) : "",
+						plan.names.length > 0 ? t("importedNames", { count: plan.names.length }) : "",
+					]
+						.filter(Boolean)
+						.join(" "),
+				);
 			} catch (caught) {
 				throw new Error(describeError(caught));
 			}

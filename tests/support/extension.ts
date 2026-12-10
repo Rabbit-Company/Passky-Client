@@ -41,7 +41,7 @@ export function portPair(name: string, sender: ExtensionPort["sender"]): [Extens
 	return [end(near, far), end(far, near, sender)];
 }
 
-export function fakeExtension(tab: ExtensionTab | null = { id: 7, url: "https://github.com/login" }) {
+export function fakeExtension(tab: ExtensionTab | null = { id: 7, url: "https://burrowgate.org/login" }) {
 	const local = new Map<string, unknown>();
 	const session = new Map<string, unknown>();
 	const alarms = new Map<string, number>();

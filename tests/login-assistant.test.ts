@@ -38,15 +38,15 @@ describe.skipIf(serverMissing)("browser login assistance", () => {
 			{ memory: 19_456, iterations: 2, parallelism: 1 },
 		);
 		const snapshot = account.snapshot();
-		await account.import([emptyEntry({ website: "auth.planetscale.com", kind: "note", data: ssoData("GitHub") })]);
+		await account.import([emptyEntry({ website: "auth.rabbitpay.net", kind: "note", data: ssoData("GitHub") })]);
 		const fake = fakeExtension();
 		fake.session.set(SESSION_KEY, { snapshot, lockAt: Date.now() + 60_000 });
-		fake.setSender({ id: "passky-id", url: "https://auth.planetscale.com/sign-in", tab: { id: 8, url: "https://auth.planetscale.com/sign-in" } });
+		fake.setSender({ id: "passky-id", url: "https://auth.rabbitpay.net/sign-in", tab: { id: 8, url: "https://auth.rabbitpay.net/sign-in" } });
 		ssoSaveBroker(fake.api);
 		expect(await fake.api.runtime.sendMessage({ type: SSO_EXISTS, provider: "GitHub" })).toBe(true);
 		expect(await fake.api.runtime.sendMessage({ type: SSO_EXISTS, provider: "Google" })).toBe(false);
 		expect(await fake.api.runtime.sendMessage({ type: SSO_START, provider: "GitHub" })).toBe(true);
-		fake.setSender({ id: "passky-id", url: "https://app.planetscale.com/", tab: { id: 8, url: "https://app.planetscale.com/" } });
+		fake.setSender({ id: "passky-id", url: "https://app.rabbitpay.net/", tab: { id: 8, url: "https://app.rabbitpay.net/" } });
 		expect(await fake.api.runtime.sendMessage({ type: SSO_RETURN })).toBe("GitHub");
 		expect(await fake.api.runtime.sendMessage({ type: SSO_EXISTS, provider: "GitHub" })).toBe(true);
 		expect(await fake.api.runtime.sendMessage({ type: SSO_SAVE, provider: "GitHub" })).toBe(true);
@@ -139,7 +139,7 @@ describe.skipIf(serverMissing)("browser login assistance", () => {
 });
 
 test("site preferences include sibling hosts without crossing public suffixes", () => {
-	expect(siteDomain("auth.planetscale.com")).toBe("planetscale.com");
+	expect(siteDomain("auth.rabbitpay.net")).toBe("rabbitpay.net");
 	expect(siteDomain("login.example.co.uk")).toBe("example.co.uk");
 	expect(siteDomain("alice.github.io")).toBe("alice.github.io");
 });

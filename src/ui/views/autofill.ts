@@ -3,6 +3,7 @@ import type { StoredEntry } from "@rabbit-company/passky-api";
 import { matchesPage, readPage, type Page } from "../../core/site-match.ts";
 import { otpCode, parseOtp } from "../../core/totp.ts";
 import { hostname } from "../../core/website.ts";
+import { entryTitle, loginName } from "../../core/login-name.ts";
 import { isSsoEntry, ssoProvider } from "../../core/sso.ts";
 import type { BrowserTab } from "../../platform/platform.ts";
 import { button, setBusy } from "../components/button.ts";
@@ -63,7 +64,7 @@ export function fillButton(current: CurrentPage, entry: StoredEntry, options: { 
 			setBusy(element, false);
 		},
 	});
-	element.setAttribute("aria-label", t("fillFor", { website: entry.website }));
+	element.setAttribute("aria-label", t("fillFor", { website: entryTitle(entry) }));
 
 	return element;
 }
@@ -100,11 +101,11 @@ export function suggestionBlock(context: Context, current: CurrentPage, matches:
 							class: "flex min-w-0 flex-1 items-center gap-3 text-left",
 							on: { click: () => select(entry.id) },
 						},
-						avatar(entry.website, context.settings.websiteIcons, "size-8"),
+						avatar(entry.website, context.settings.websiteIcons, "size-8", loginName(entry)),
 						h(
 							"div",
 							{ class: "min-w-0" },
-							h("p", { class: "truncate text-sm font-semibold" }, entry.website),
+							h("p", { class: "truncate text-sm font-semibold" }, entryTitle(entry)),
 							h(
 								"p",
 								{ class: "truncate text-xs text-gray-500 dark:text-gray-400" },

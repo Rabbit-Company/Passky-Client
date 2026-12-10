@@ -87,7 +87,7 @@ describe("filling a card", () => {
 
 	test("refuses other sites and pages without https", () => {
 		page(`<input autocomplete="cc-number">`);
-		expect(fillCardFields(card, "other.com")).toBe("wrong-page");
+		expect(fillCardFields(card, "example.net")).toBe("wrong-page");
 
 		visit("http://shop.example.com/checkout");
 		page(`<input autocomplete="cc-number">`);

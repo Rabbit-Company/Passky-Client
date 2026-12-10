@@ -236,7 +236,7 @@ describe.skipIf(serverMissing)("SSH keys", () => {
 		const owner = await signedIn();
 		const key = await generateSshKey("");
 		await owner.add({
-			website: "github.com",
+			website: "burrowgate.org",
 			username: "",
 			password: "",
 			message: "",
@@ -254,7 +254,7 @@ describe.skipIf(serverMissing)("SSH keys", () => {
 			testPlatform({
 				name: "extension",
 				currentTab: async () => ({
-					url: "https://github.com/login",
+					url: "https://burrowgate.org/login",
 					fill: async () => "filled" as FillOutcome,
 				}),
 			}),

@@ -34,8 +34,8 @@ afterAll(() => visit("https://app.passky.test/"));
 
 describe("matching pages", () => {
 	test("reads only web pages and knows which are secure", () => {
-		expect(readPage("https://www.GitHub.com/login?next=/")).toMatchObject({
-			host: "github.com",
+		expect(readPage("https://www.BurrowGate.org/login?next=/")).toMatchObject({
+			host: "burrowgate.org",
 			secure: true,
 		});
 		expect(readPage("http://example.com/")).toMatchObject({
@@ -53,19 +53,19 @@ describe("matching pages", () => {
 	test("match the saved site and its subdomains only", () => {
 		const page = (url: string) => readPage(url)!;
 
-		expect(matchesPage("github.com", page("https://github.com/login"))).toBe(true);
-		expect(matchesPage("https://www.github.com/", page("https://github.com/login"))).toBe(true);
-		expect(matchesPage("google.com", page("https://accounts.google.com/"))).toBe(true);
-		expect(matchesPage("accounts.google.com", page("https://accounts.google.com/"))).toBe(true);
+		expect(matchesPage("burrowgate.org", page("https://burrowgate.org/login"))).toBe(true);
+		expect(matchesPage("https://www.burrowgate.org/", page("https://burrowgate.org/login"))).toBe(true);
+		expect(matchesPage("passky.org", page("https://vault.passky.org/"))).toBe(true);
+		expect(matchesPage("vault.passky.org", page("https://vault.passky.org/"))).toBe(true);
 
-		expect(matchesPage("accounts.google.com", page("https://mail.google.com/"))).toBe(false);
-		expect(matchesPage("github.com", page("https://github.com.evil.example/"))).toBe(false);
-		expect(matchesPage("github.com", page("https://evilgithub.com/"))).toBe(false);
-		expect(matchesPage("com", page("https://github.com/"))).toBe(false);
+		expect(matchesPage("vault.passky.org", page("https://mail.rabbit-company.com/"))).toBe(false);
+		expect(matchesPage("burrowgate.org", page("https://burrowgate.org.evil.example/"))).toBe(false);
+		expect(matchesPage("burrowgate.org", page("https://evilburrowgate.org/"))).toBe(false);
+		expect(matchesPage("com", page("https://burrowgate.org/"))).toBe(false);
 		expect(matchesPage("github.io", page("https://alice.github.io/"))).toBe(false);
 		expect(matchesPage("co.uk", page("https://example.co.uk/"))).toBe(false);
 		expect(matchesPage("0.0.1", page("https://127.0.0.1/"))).toBe(false);
-		expect(matchesPage("My bank", page("https://mybank.com/"))).toBe(false);
+		expect(matchesPage("My bank", page("https://rabbitpay.net/"))).toBe(false);
 	});
 });
 
@@ -258,7 +258,7 @@ describe("filling a page", () => {
 describe("filling from the popup", () => {
 	const entry = {
 		...emptyEntry({
-			website: "gitlab.com",
+			website: "uptime-monitor.org",
 			username: "tanuki",
 			password: "Secret-3",
 			otp: "JBSWY3DPEHPK3PXP",
@@ -266,13 +266,13 @@ describe("filling from the popup", () => {
 		id: 1,
 	};
 	const current = (outcome: FillOutcome) => ({
-		page: readPage("https://gitlab.com/users/sign_in")!,
-		tab: { url: "https://gitlab.com/users/sign_in", fill: async () => outcome },
+		page: readPage("https://uptime-monitor.org/users/sign_in")!,
+		tab: { url: "https://uptime-monitor.org/users/sign_in", fill: async () => outcome },
 	});
 
 	test("binds a subdomain fill to the open page", async () => {
 		const hosts: string[] = [];
-		const url = "https://accounts.gitlab.com/users/sign_in";
+		const url = "https://accounts.uptime-monitor.org/users/sign_in";
 		await fillEntry(
 			{
 				page: readPage(url)!,
@@ -287,7 +287,7 @@ describe("filling from the popup", () => {
 			{ ...entry, otp: "" },
 			() => undefined,
 		);
-		expect(hosts).toEqual(["accounts.gitlab.com"]);
+		expect(hosts).toEqual(["accounts.uptime-monitor.org"]);
 	});
 
 	test("copies the code only when the page had no field for it", async () => {

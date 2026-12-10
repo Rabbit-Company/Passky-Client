@@ -48,15 +48,15 @@ describe.skipIf(serverMissing)("passkey items", () => {
 		);
 		const { passkey } = await createPasskey(
 			{
-				rp: { id: "github.com" },
+				rp: { id: "burrowgate.org" },
 				user: { id: "dXNlcg", name: "octocat" },
 				challenge: "Y2hhbGxlbmdlLWNoYWxsZW5nZQ",
 			},
-			"https://github.com",
+			"https://burrowgate.org",
 		);
 		await account.add(
 			emptyEntry({
-				website: "github.com",
+				website: "burrowgate.org",
 				username: "octocat",
 				kind: "passkey",
 				data: JSON.stringify(passkey),
@@ -82,7 +82,7 @@ describe.skipIf(serverMissing)("passkey items", () => {
 		chip.click();
 		await until(() => root.querySelectorAll("ul[role=list] > li").length === 1);
 
-		[...root.querySelectorAll<HTMLButtonElement>("ul[role=list] li button")].find((button) => button.textContent?.includes("github.com"))!.click();
+		[...root.querySelectorAll<HTMLButtonElement>("ul[role=list] li button")].find((button) => button.textContent?.includes("burrowgate.org"))!.click();
 		await until(() => root.textContent?.includes("The private key stays encrypted in your vault") === true);
 		const article = root.querySelector("article")!;
 		expect(article.textContent).toContain("octocat");

@@ -7,6 +7,7 @@ import { imageFrom, readQrImage } from "../../core/qr-image.ts";
 import { otpCode, otpSuggestion, parseOtp } from "../../core/totp.ts";
 import { websiteUrl } from "../../core/website.ts";
 import { loginApps, withLoginApps } from "../../core/login-apps.ts";
+import { entryTitle, LOGIN_NAME_MAX, loginName, withLoginName } from "../../core/login-name.ts";
 import { backLayer } from "../back.ts";
 import { button, setBusy } from "../components/button.ts";
 import { confirmDialog, openDialog } from "../components/dialog.ts";
@@ -33,7 +34,7 @@ import { readKeyData, type KeyKind } from "../../core/items.ts";
 import { isSsoEntry, ssoProvider } from "../../core/sso.ts";
 import { editSso, ssoDetail } from "./sso-item.ts";
 
-type FormField = "website" | "username" | "password" | "message" | "folder" | "otp";
+type FormField = "name" | "website" | "username" | "password" | "message" | "folder" | "otp";
 
 const entryType = "application/x-passky-entry";
 
@@ -44,6 +45,7 @@ const entryErrors: Record<number, FormField> = {
 	1006: "message",
 	1012: "folder",
 	1013: "otp",
+	1015: "name",
 	300: "website",
 	301: "username",
 	302: "password",
@@ -191,10 +193,13 @@ export function vaultView(context: Context): HTMLElement {
 	wide.addEventListener("change", layout);
 
 	const refresh = () => {
-		if (selectedId !== null && !account.entries.some((entry) => entry.id === selectedId)) selectedId = null;
+		const gone = selectedId !== null && !account.entries.some((entry) => entry.id === selectedId);
 		if (filter.kind === "folder" && !account.folders.some((folder) => folder.name === (filter as { name: string }).name)) filter = { kind: "all" };
 		if (filter.kind === "favorites" && !account.entries.some((entry) => entry.favorite)) filter = { kind: "all" };
 		if (filter.kind === "type" && filterEntries(account.entries, filter).length === 0) filter = { kind: "all" };
+		// An item that is gone, such as one just deleted, closes its detail like the back button, so a narrow window
+		// shows the list again instead of the empty detail pane.
+		if (gone) return select(null);
 		renderList();
 		renderDetail();
 	};
@@ -651,7 +656,7 @@ export function itemAvatar(context: Context, entry: Entry, size = "size-10"): HT
 	if (entry.kind === "note") return noteAvatar(size);
 	if (entry.kind === "card") return cardAvatar(size);
 	if (isKeyItem(entry.kind)) return keyAvatar(entry.kind, size);
-	return avatar(entry.website, context.settings.websiteIcons, size);
+	return avatar(entry.website, context.settings.websiteIcons, size, loginName(entry));
 }
 
 export function itemSubtitle(entry: Entry): string {
@@ -663,9 +668,17 @@ export function itemSubtitle(entry: Entry): string {
 	return entry.username;
 }
 
+/** The line under an item's title. A named login shows its website there, so the address is never hidden. */
+export function itemSubline(entry: Entry, className: string): HTMLElement {
+	if (entry.kind === "passkey") return metaLine([t("passkey"), entry.username], cx("flex-nowrap", className));
+	if (loginName(entry)) return metaLine([entry.website, entry.username], cx("flex-nowrap", className));
+	return h("p", { class: cx("truncate", className) }, itemSubtitle(entry));
+}
+
 function entryRow(context: Context, entry: StoredEntry, selected: boolean, onSelect: () => void): HTMLElement {
 	const passkey = entry.kind === "passkey";
 	const keyItem = isKeyItem(entry.kind);
+	const title = entryTitle(entry);
 	const publicKey = keyItem ? readKeyData(entry.data).publicKey.trim() : "";
 	const quick = (label: string, iconName: "user" | "key" | "clipboard-document", value: string, field: string) =>
 		h(
@@ -674,7 +687,7 @@ function entryRow(context: Context, entry: StoredEntry, selected: boolean, onSel
 				type: "button",
 				title: label,
 				class: "rounded-md p-2 text-gray-500 hover:bg-gray-200 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-white",
-				attrs: { "aria-label": `${label} ${entry.website}` },
+				attrs: { "aria-label": `${label} ${title}` },
 				on: {
 					click: (event) => {
 						event.stopPropagation();
@@ -712,13 +725,11 @@ function entryRow(context: Context, entry: StoredEntry, selected: boolean, onSel
 				h(
 					"p",
 					{ class: "flex items-center gap-1.5 text-sm font-semibold" },
-					h("span", { class: "truncate" }, entry.website),
+					h("span", { class: "truncate" }, title),
 					entry.favorite ? icon("star", "size-3.5 shrink-0 fill-amber-400 text-amber-400") : null,
 					entry.otp ? icon("clock", "size-3.5 shrink-0 text-gray-400") : null,
 				),
-				passkey
-					? metaLine([t("passkey"), entry.username], "flex-nowrap text-sm text-gray-500 dark:text-gray-400")
-					: h("p", { class: "truncate text-sm text-gray-500 dark:text-gray-400" }, itemSubtitle(entry)),
+				itemSubline(entry, "text-sm text-gray-500 dark:text-gray-400"),
 			),
 		),
 		h(
@@ -962,6 +973,7 @@ export function entryDetail(context: Context, entry: StoredEntry, current: Curre
 	if (entry.kind !== "login") return keyDetail(context, entry, actions);
 
 	const url = websiteUrl(entry.website);
+	const name = loginName(entry);
 
 	return h(
 		"article",
@@ -973,11 +985,11 @@ export function entryDetail(context: Context, entry: StoredEntry, current: Curre
 			h(
 				"div",
 				{ class: "flex min-w-0 grow basis-[max-content] items-center gap-4" },
-				avatar(entry.website, context.settings.websiteIcons, "size-14"),
+				avatar(entry.website, context.settings.websiteIcons, "size-14", name),
 				h(
 					"div",
 					{ class: "min-w-0 flex-1 [&>:not(h2)]:w-0 [&>:not(h2)]:min-w-full" },
-					h("h2", { class: "truncate text-xl font-bold tracking-tight" }, entry.website),
+					h("h2", { class: "truncate text-xl font-bold tracking-tight" }, name || entry.website),
 					h(
 						"div",
 						{
@@ -1014,6 +1026,7 @@ export function entryDetail(context: Context, entry: StoredEntry, current: Curre
 						t("passwordOld", { date: formatDate(entry.passwordChangedAt!) }),
 					)
 				: null,
+			name ? detailField(context, t("website"), entry.website) : null,
 			detailField(context, t("username"), entry.username),
 			detailField(context, t("password"), entry.password, { secret: true }),
 			entry.otp ? otpPanel(context, entry.otp) : null,
@@ -1156,6 +1169,15 @@ export function editEntry(
 	const extended = account.supportsEntryFields;
 	const personal = extended && target.personal;
 	const meter = strengthMeter();
+	const named = account.capabilities.itemTypes;
+	const name = textField({
+		label: t("loginName"),
+		name: "login-name",
+		value: entry ? loginName(entry) : "",
+		hint: t("loginNameHint"),
+		required: false,
+		maxLength: LOGIN_NAME_MAX,
+	});
 	const website = textField({
 		label: t("website"),
 		name: "website",
@@ -1257,7 +1279,7 @@ export function editEntry(
 	});
 	const error = formError();
 	const save = button({ label: t("save"), type: "submit" });
-	const fields: Record<FormField, { setError(message: string | null): void }> = { website, username, password, message, folder, otp };
+	const fields: Record<FormField, { setError(message: string | null): void }> = { name, website, username, password, message, folder, otp };
 	let dialog: ReturnType<typeof openDialog>;
 
 	let generatorOptions = { ...context.settings.generator };
@@ -1316,6 +1338,7 @@ export function editEntry(
 						folder: extended ? folder.value().trim() : (entry?.folder ?? ""),
 						favorite: extended ? favorite : (entry?.favorite ?? false),
 						otp: extended ? otp.value().trim() : (entry?.otp ?? ""),
+						data: named ? withLoginName(entry?.data ?? "", name.value()) : (entry?.data ?? ""),
 					});
 					delete (value as Partial<StoredEntry>).id;
 					Object.values(fields).forEach((field) => field.setError(null));
@@ -1339,6 +1362,7 @@ export function editEntry(
 				},
 			},
 		},
+		named ? name.root : null,
 		website.root,
 		username.root,
 		h("div", { class: "space-y-2" }, password.root, meter.root, generatorPanel),
@@ -1469,7 +1493,7 @@ function chooseFolder(context: Context, entry: StoredEntry, done: () => void): v
 
 	confirmDialog({
 		title: t("moveToFolder"),
-		text: entry.website,
+		text: entryTitle(entry),
 		confirm: t("moveToFolder"),
 		icon: "folder",
 		extra: picker.root,
@@ -1547,7 +1571,7 @@ function removeFolder(context: Context, folder: string, done: () => void): void 
 function removeEntry(context: Context, entry: StoredEntry, done: () => void): void {
 	confirmDialog({
 		title: t(isSsoEntry(entry) ? "deleteSsoTitle" : "deleteEntryTitle"),
-		text: t("deleteEntryText", { website: entry.website }),
+		text: t("deleteEntryText", { website: entryTitle(entry) }),
 		confirm: t("delete"),
 		danger: true,
 		icon: "trash",

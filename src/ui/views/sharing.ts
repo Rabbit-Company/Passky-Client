@@ -13,7 +13,8 @@ import { h, replace } from "../dom.ts";
 import { describeError, t } from "../i18n.ts";
 import { icon } from "../icons.ts";
 import { card, pageHeader } from "./shell.ts";
-import { editEntry, entryDetail, itemAvatar, itemSubtitle, newItemChoices, type ItemTarget } from "./vault.ts";
+import { editEntry, entryDetail, itemAvatar, itemSubline, newItemChoices, type ItemTarget } from "./vault.ts";
+import { entryTitle } from "../../core/login-name.ts";
 
 type Invite = Exclude<Role, "owner">;
 
@@ -538,7 +539,7 @@ export function sharingView(context: Context): HTMLElement {
 		const remove = (item: SharedItem) =>
 			confirmDialog({
 				title: t("delete"),
-				text: item.entry.website,
+				text: entryTitle(item.entry),
 				confirm: t("delete"),
 				danger: true,
 				onConfirm: async () => {
@@ -617,14 +618,8 @@ export function sharingView(context: Context): HTMLElement {
 					h(
 						"div",
 						{ class: "min-w-0 flex-1" },
-						h("p", { class: "truncate text-sm font-semibold" }, item.entry.website),
-						h(
-							"p",
-							{
-								class: "mt-0.5 truncate text-xs text-gray-500 dark:text-gray-400",
-							},
-							itemSubtitle(item.entry),
-						),
+						h("p", { class: "truncate text-sm font-semibold" }, entryTitle(item.entry)),
+						itemSubline(item.entry, "mt-0.5 text-xs text-gray-500 dark:text-gray-400"),
 						h(
 							"p",
 							{

@@ -6,7 +6,7 @@ import type { Context } from "../../src/ui/context.ts";
 import { testPlatform } from "./support.ts";
 
 function picker(request: { domain: string | null; package: string | null; label?: string }, options: { itemTypes?: boolean; apps?: string[] } = {}) {
-	const entries = ["github.com", "gitlab.com", "example.com"].map(
+	const entries = ["burrowgate.org", "uptime-monitor.org", "example.com"].map(
 		(website, index) =>
 			({
 				...emptyEntry({
@@ -55,30 +55,30 @@ function picker(request: { domain: string | null; package: string | null; label?
 describe("the autofill picker", () => {
 	test("shows only the logins of the site that asked and fills the chosen one", async () => {
 		const { filled, updated, names, pick } = picker({
-			domain: "github.com",
+			domain: "burrowgate.org",
 			package: "com.android.chrome",
 		});
-		expect(names()).toEqual(["github.com"]);
-		await pick("github.com");
+		expect(names()).toEqual(["burrowgate.org"]);
+		await pick("burrowgate.org");
 		expect(filled).toEqual([["user0", "Pass-0"]]);
 		expect(updated).toEqual([]);
 	});
 
 	test("ignores a website that another app shows inside itself", async () => {
 		const { root, names, pick, approve, filled, updated } = picker({
-			domain: "github.com",
+			domain: "burrowgate.org",
 			package: "com.example.reader",
 		});
 
-		expect(names()).toEqual(["github.com", "gitlab.com", "example.com"]);
+		expect(names()).toEqual(["burrowgate.org", "uptime-monitor.org", "example.com"]);
 		expect(root.querySelector("header")!.textContent).toContain("com.example.reader");
-		expect(root.querySelector("header")!.textContent).not.toContain("github.com");
+		expect(root.querySelector("header")!.textContent).not.toContain("burrowgate.org");
 		expect(root.textContent).toContain("Passky will remember your choice.");
 
-		await pick("github.com");
+		await pick("burrowgate.org");
 		expect(filled).toEqual([]);
 		expect(document.querySelector("dialog[open]")!.textContent).toContain("com.example.reader");
-		expect(document.querySelector("dialog[open]")!.textContent).toContain("github.com");
+		expect(document.querySelector("dialog[open]")!.textContent).toContain("burrowgate.org");
 		await approve();
 		expect(JSON.parse(updated[0]!.value.data)).toEqual({
 			apps: ["com.example.reader"],
@@ -87,40 +87,40 @@ describe("the autofill picker", () => {
 	});
 
 	test("matches an app by its remembered logins even when it shows another website", () => {
-		const { names } = picker({ domain: "github.com", package: "com.example.app" }, { apps: ["com.example.app"] });
+		const { names } = picker({ domain: "burrowgate.org", package: "com.example.app" }, { apps: ["com.example.app"] });
 		expect(names()).toEqual(["example.com"]);
 	});
 
 	test("shows every login with search when an app asks for the first time", () => {
 		const { root, names } = picker({
 			domain: null,
-			package: "com.github.android",
+			package: "org.burrowgate.android",
 			label: "GitHub",
 		});
-		expect(names()).toEqual(["github.com", "gitlab.com", "example.com"]);
+		expect(names()).toEqual(["burrowgate.org", "uptime-monitor.org", "example.com"]);
 		expect(root.querySelector("header")!.textContent).toContain("GitHub");
-		expect(root.querySelector("header")!.textContent).toContain("com.github.android");
+		expect(root.querySelector("header")!.textContent).toContain("org.burrowgate.android");
 		expect(root.textContent).toContain("Passky will remember your choice.");
 
 		const search = root.querySelector<HTMLInputElement>("input[type=search]")!;
-		search.value = "lab";
+		search.value = "uptime";
 		search.dispatchEvent(new Event("input"));
-		expect(names()).toEqual(["gitlab.com"]);
+		expect(names()).toEqual(["uptime-monitor.org"]);
 	});
 
 	test("remembers the app on the chosen login before filling", async () => {
 		const { filled, updated, pick, approve } = picker({
 			domain: null,
-			package: "com.github.android",
+			package: "org.burrowgate.android",
 		});
-		await pick("gitlab.com");
+		await pick("uptime-monitor.org");
 		expect(filled).toEqual([]);
 		await approve();
 
 		expect(updated).toHaveLength(1);
 		expect(updated[0]!.id).toBe(2);
 		expect(JSON.parse(updated[0]!.value.data)).toEqual({
-			apps: ["com.github.android"],
+			apps: ["org.burrowgate.android"],
 		});
 		expect((updated[0]!.value as Partial<StoredEntry>).id).toBeUndefined();
 		expect(filled).toEqual([["user1", "Pass-1"]]);
@@ -136,11 +136,11 @@ describe("the autofill picker", () => {
 
 	test("never remembers a browser or saves on servers without item types", async () => {
 		const browser = picker({ domain: null, package: "com.android.chrome" });
-		await browser.pick("github.com");
+		await browser.pick("burrowgate.org");
 		expect(browser.updated).toEqual([]);
 
-		const legacy = picker({ domain: null, package: "com.github.android" }, { itemTypes: false });
-		await legacy.pick("github.com");
+		const legacy = picker({ domain: null, package: "org.burrowgate.android" }, { itemTypes: false });
+		await legacy.pick("burrowgate.org");
 		await legacy.approve();
 		expect(legacy.updated).toEqual([]);
 		expect(legacy.filled).toEqual([["user0", "Pass-0"]]);
@@ -148,7 +148,7 @@ describe("the autofill picker", () => {
 
 	test("cancelling an app fill keeps the password private", async () => {
 		const chosen = picker({ domain: null, package: "com.example.reader" });
-		await chosen.pick("github.com");
+		await chosen.pick("burrowgate.org");
 		document.querySelector<HTMLDialogElement>("dialog[open]")!.close();
 		expect(chosen.filled).toEqual([]);
 		expect(chosen.updated).toEqual([]);

@@ -5,6 +5,7 @@ import type { StoredPasskey } from "./passkey.ts";
 import { cardData, noteData } from "./cards.ts";
 import { parseCsv } from "./csv.ts";
 import { isZip, readZipEntry } from "./zip.ts";
+import { cleanLoginName, nameRepeatsWebsite, withLoginName } from "./login-name.ts";
 import { normalizeWebsite } from "./website.ts";
 
 export const importFormats = ["passky", "bitwarden", "lastpass", "chromium", "firefox", "onepassword", "dashlane", "nordpass", "keepassxc", "keeper"] as const;
@@ -201,6 +202,8 @@ function collect(records: ImportRecord[], firstRowNumber: number): ImportResult 
 		const keyItem = record.kind !== undefined && record.kind !== "login";
 		const name = record.website?.trim() || record.title?.trim() || "";
 		const website = keyItem ? name : normalizeWebsite(name);
+		const title = cleanLoginName(record.title ?? "");
+		const named = !keyItem && !!record.website?.trim() && !!title && !nameRepeatsWebsite(title, website);
 
 		if (!website || (!keyItem && (record.username === undefined || record.password === undefined))) {
 			result.skipped.push({ row, reason: "missing-fields" });
@@ -216,7 +219,7 @@ function collect(records: ImportRecord[], firstRowNumber: number): ImportResult 
 			favorite: isTrue(record.favorite),
 			otp: (record.otp ?? "").trim(),
 			kind: record.kind ?? "login",
-			data: record.data ?? "",
+			data: named ? withLoginName(record.data ?? "", title) : (record.data ?? ""),
 		});
 		const entry = { ...fields, ...record.times };
 

@@ -64,8 +64,8 @@ const exportData = {
 							},
 							overview: {
 								title: "GitHub",
-								url: "https://github.com/login",
-								urls: [{ label: "", url: "https://github.com/login" }],
+								url: "https://burrowgate.org/login",
+								urls: [{ label: "", url: "https://burrowgate.org/login" }],
 								tags: ["Code"],
 							},
 						},
@@ -160,7 +160,7 @@ describe.skipIf(!zip)("1Password .1pux files", () => {
 			}),
 		);
 
-		expect(entries.map((entry) => `${entry.kind} ${entry.website}`)).toEqual(["login github.com/login", "note Note", "ssh-key Deploy key"]);
+		expect(entries.map((entry) => `${entry.kind} ${entry.website}`)).toEqual(["login burrowgate.org/login", "note Note", "ssh-key Deploy key"]);
 		expect(skipped).toHaveLength(1);
 		expect(JSON.parse(entries[1]!.data)).toEqual({ text: "Just a note" });
 
@@ -254,10 +254,10 @@ describe.skipIf(!zip)("1Password .1pux files", () => {
 	});
 
 	test("still read 1Password CSV files", async () => {
-		const csv = "Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\nGitHub,https://github.com,ana,Secret-1,,true,false,,\n";
+		const csv = "Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\nGitHub,https://burrowgate.org,ana,Secret-1,,true,false,,\n";
 		const { entries } = await importFile("onepassword", new Blob([csv]));
 		expect(entries[0]).toMatchObject({
-			website: "github.com",
+			website: "burrowgate.org",
 			username: "ana",
 			password: "Secret-1",
 		});

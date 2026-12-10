@@ -75,7 +75,7 @@ The `latest` tag follows the main branch. To stay on releases, use a version tag
 - **IP bound sessions:** new REST sessions on a current Passky Server use a keyed IP fingerprint. Settings shows active sessions and lets you revoke them.
 - **Verified sharing:** share folders with people you verified by a contact code or QR code, with post-quantum encryption and roles for who can edit.
 - **Password health:** find weak, reused and old passwords.
-- **Easy switching:** import from Bitwarden, 1Password, LastPass, Dashlane, NordPass, Keeper, KeePassXC, Chrome and Firefox, and export at any time.
+- **Easy switching:** import from Bitwarden, 1Password, LastPass, Dashlane, NordPass, Keeper, KeePassXC, Chrome and Firefox, and export at any time. Imports keep the names you gave your logins and skip items you already have.
 
 <table>
   <tr>

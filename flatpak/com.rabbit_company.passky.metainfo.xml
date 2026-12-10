@@ -35,6 +35,20 @@
 	</developer>
 
 	<releases>
+		<release version="10.4.0" date="2026-12-10">
+			<description>
+				<p>Logins can now have a name, shown in the list in place of the website.</p>
+				<ul>
+					<li>The website still shows under the name, so you always see where a login signs in. Names are searchable and show in the browser extension's login suggestions.</li>
+					<li>Importing from another password manager keeps the titles you gave your logins there.</li>
+					<li>Importing the same file again no longer doubles your vault. Items you already have are left out, and logins without a name get the name from the file.</li>
+					<li>Exports to other password managers use the name as the title.</li>
+					<li>Website icons are no longer requested for IP addresses, local network names such as nas.lan or router.home.arpa, or .onion addresses.</li>
+					<li>The browser extension stays signed in when another Passky window shows the sign-in screen.</li>
+					<li>Deleting an item in the narrow layout goes back to the list.</li>
+				</ul>
+			</description>
+		</release>
 		<release version="10.3.0" date="2026-12-09">
 			<description>
 				<p>Settings now list your active sessions, with the client, version and last activity of each, and can revoke one or all of them.</p>

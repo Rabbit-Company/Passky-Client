@@ -5,6 +5,7 @@ import { selectField } from "../components/fields.ts";
 import { toast } from "../components/toast.ts";
 import type { Context } from "../context.ts";
 import { describeError, t } from "../i18n.ts";
+import { entryTitle } from "../../core/login-name.ts";
 
 function writable(folder: FolderSummary): folder is FolderSummary & { name: string } {
 	return folder.accepted && folder.problem === null && folder.role !== "viewer" && folder.name !== null;
@@ -40,7 +41,7 @@ export async function shareEntry(context: Context, entry: StoredEntry): Promise<
 
 	formDialog({
 		title: t("shareItemTitle"),
-		text: t("shareItemText", { name: entry.website }),
+		text: t("shareItemText", { name: entryTitle(entry) }),
 		confirm: t("share"),
 		fields: [
 			selectField({

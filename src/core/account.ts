@@ -16,6 +16,7 @@ import type { KdfPins } from "./kdf-pins.ts";
 import type { VaultAnchors } from "./vault-anchors.ts";
 import type { KeyValueStore } from "../platform/storage.ts";
 import type { AccountSnapshot } from "./snapshot.ts";
+import { entryTitle, withLoginName } from "./login-name.ts";
 
 export function sessionEnded(error: unknown): boolean {
 	return (error instanceof PasskyApiError && error.status === 401) || (error instanceof AccountError && error.code === ErrorCode.INVALID_TOKEN);
@@ -114,7 +115,7 @@ export interface VaultProblem {
 export type EntryChange = { id: number } & Partial<Entry>;
 
 export function sortEntries(entries: StoredEntry[]): StoredEntry[] {
-	return entries.sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.website.localeCompare(b.website, undefined, { sensitivity: "base" }));
+	return entries.sort((a, b) => Number(b.favorite) - Number(a.favorite) || entryTitle(a).localeCompare(entryTitle(b), undefined, { sensitivity: "base" }));
 }
 
 export abstract class Account {
@@ -220,6 +221,12 @@ export abstract class Account {
 	async moveToFolder(id: number, folder: string): Promise<void> {
 		if (this.find(id).folder === folder) return;
 		await this.changeEntries([{ id, folder }]);
+	}
+
+	/** Gives logins a name, keeping everything else their data holds. */
+	async nameLogins(names: readonly { id: number; name: string }[]): Promise<void> {
+		const changes = names.map(({ id, name }) => ({ id, data: withLoginName(this.find(id).data, name) }));
+		if (changes.length > 0) await this.changeEntries(changes);
 	}
 
 	async renameFolder(from: string, to: string): Promise<void> {

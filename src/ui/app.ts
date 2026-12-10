@@ -2,7 +2,7 @@ import { SecretClipboard } from "../core/clipboard.ts";
 import { sessionEnded, sessionRevoked, type Account, type SignInChallenge } from "../core/account.ts";
 import { restore } from "../core/connect.ts";
 import { RestAccount } from "../core/rest-account.ts";
-import { shareErrors, watchErrors } from "../core/error-log.ts";
+import { recordError, shareErrors, watchErrors } from "../core/error-log.ts";
 import { readKeyData } from "../core/items.ts";
 import type { AccountSnapshot } from "../core/snapshot.ts";
 import { IdleTimer } from "../core/idle.ts";
@@ -113,6 +113,9 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 		replace(root, authViews[name](context));
 	};
 	let savedAt = 0;
+	// The saved session is shared by every window of the extension, so only a window that held the account may clear it.
+	let ownsSession = false;
+	let reportedForeignClear = false;
 	let agentKeys = "[]";
 
 	let passkeySites = "";
@@ -158,7 +161,27 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 
 		savedAt = Date.now();
 		const account = context.account;
-		if (!account) return void store.clear().catch(() => undefined);
+		if (!account) {
+			if (ownsSession) {
+				ownsSession = false;
+				return void store.clear().catch(() => undefined);
+			}
+			if (!reportedForeignClear) {
+				const screen = current.name;
+				void store
+					.load()
+					.then((saved) => {
+						if (!saved || reportedForeignClear) return;
+						reportedForeignClear = true;
+						recordError(new Error(`A window without an account (${location.search || "popup"}, ${screen}) left another window's saved session alone`), {
+							where: "Saving the session",
+						});
+					})
+					.catch(() => undefined);
+			}
+			return;
+		}
+		ownsSession = true;
 		void store.save(account.snapshot(), Date.now() + context.settings.autoLockMinutes * 60_000).catch(() => undefined);
 	};
 
@@ -438,14 +461,15 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 }
 
 async function restoreSession(platform: Platform) {
-	const stored = await platform.session?.load().catch(() => null);
+	const stored = await platform.session?.load().catch((caught: unknown) => (recordError(caught, { where: "Loading the saved session" }), null));
 	if (!stored) return null;
 
 	try {
 		const account = await restore(stored.snapshot as AccountSnapshot, platform.securityKeys, new VaultAnchors(platform.store));
 		if (stored.lockAt <= Date.now()) account.lock();
 		return account;
-	} catch {
+	} catch (caught) {
+		recordError(caught, { where: "Restoring the saved session" });
 		await platform.session?.clear().catch(() => undefined);
 		return null;
 	}

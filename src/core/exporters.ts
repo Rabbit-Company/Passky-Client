@@ -1,6 +1,7 @@
 import type { EncryptedEntry, Entry, EntryTimes } from "@rabbit-company/passky-api";
 
 import { toCsv } from "./csv.ts";
+import { entryTitle } from "./login-name.ts";
 
 export const exportFormats = ["passky", "passky-backup", "bitwarden", "lastpass", "keepassxc", "nordpass", "keeper", "dashlane"] as const;
 
@@ -23,7 +24,7 @@ const csvLayouts: Record<"bitwarden" | "lastpass" | "keepassxc" | "nordpass" | "
 			entry.folder,
 			entry.favorite ? "1" : "",
 			"login",
-			entry.website,
+			entryTitle(entry),
 			entry.message,
 			"",
 			"0",
@@ -35,23 +36,31 @@ const csvLayouts: Record<"bitwarden" | "lastpass" | "keepassxc" | "nordpass" | "
 	},
 	lastpass: {
 		header: ["url", "username", "password", "totp", "extra", "name", "grouping", "fav"],
-		row: (entry) => [entry.website, entry.username, entry.password, entry.otp, entry.message, entry.website, entry.folder, flag(entry)],
+		row: (entry) => [entry.website, entry.username, entry.password, entry.otp, entry.message, entryTitle(entry), entry.folder, flag(entry)],
 	},
 	keepassxc: {
 		header: ["Group", "Title", "Username", "Password", "URL", "Notes", "TOTP"],
-		row: (entry) => [entry.folder ? `Root/${entry.folder}` : "Root", entry.website, entry.username, entry.password, entry.website, entry.message, entry.otp],
+		row: (entry) => [
+			entry.folder ? `Root/${entry.folder}` : "Root",
+			entryTitle(entry),
+			entry.username,
+			entry.password,
+			entry.website,
+			entry.message,
+			entry.otp,
+		],
 	},
 	nordpass: {
 		header: ["name", "url", "username", "password", "note", "folder"],
-		row: (entry) => [entry.website, entry.website, entry.username, entry.password, entry.message, entry.folder],
+		row: (entry) => [entryTitle(entry), entry.website, entry.username, entry.password, entry.message, entry.folder],
 	},
 	keeper: {
 		header: ["Folder", "Title", "Login", "Password", "Website Address", "Notes"],
-		row: (entry) => [entry.folder, entry.website, entry.username, entry.password, entry.website, entry.message],
+		row: (entry) => [entry.folder, entryTitle(entry), entry.username, entry.password, entry.website, entry.message],
 	},
 	dashlane: {
 		header: ["username", "title", "password", "note", "url", "category", "otpUrl"],
-		row: (entry) => [entry.username, entry.website, entry.password, entry.message, entry.website, entry.folder, entry.otp],
+		row: (entry) => [entry.username, entryTitle(entry), entry.password, entry.message, entry.website, entry.folder, entry.otp],
 	},
 };
 

@@ -37,11 +37,11 @@ test.skipIf(serverMissing)("remembered Android apps are listed on the login and 
 	const account = await register(server.url, "loginapps1", "loginapps1@example.com", password, options(), fast);
 	await account.add(
 		emptyEntry({
-			website: "github.com",
+			website: "burrowgate.org",
 			username: "ana",
 			password: "Secret-1",
 			data: JSON.stringify({
-				apps: ["com.github.android", "org.example.app"],
+				apps: ["org.burrowgate.android", "org.example.app"],
 			}),
 		}),
 	);
@@ -51,17 +51,17 @@ test.skipIf(serverMissing)("remembered Android apps are listed on the login and 
 	const context = await startApp(root, testPlatform(), "10.0.0");
 	context.setAccount(account);
 	context.show({ name: "main", section: "vault" });
-	await until(() => [...root.querySelectorAll("ul[role=list] li button")].some((row) => row.textContent?.includes("github.com")));
-	[...root.querySelectorAll<HTMLButtonElement>("ul[role=list] li button")].find((row) => row.textContent?.includes("github.com"))!.click();
+	await until(() => [...root.querySelectorAll("ul[role=list] li button")].some((row) => row.textContent?.includes("burrowgate.org")));
+	[...root.querySelectorAll<HTMLButtonElement>("ul[role=list] li button")].find((row) => row.textContent?.includes("burrowgate.org"))!.click();
 
 	await until(() => root.textContent?.includes("Android apps") === true);
-	expect(root.textContent).toContain("com.github.android");
-	root.querySelector<HTMLButtonElement>("button[aria-label='Forget com.github.android']")!.click();
+	expect(root.textContent).toContain("org.burrowgate.android");
+	root.querySelector<HTMLButtonElement>("button[aria-label='Forget org.burrowgate.android']")!.click();
 
 	await until(() => JSON.parse(account.entries[0]!.data).apps.length === 1);
 	const fresh = (await signIn(server.url, "loginapps1", password, options())).account!;
 	expect(JSON.parse(fresh.entries[0]!.data)).toEqual({
 		apps: ["org.example.app"],
 	});
-	await until(() => !root.textContent?.includes("com.github.android"));
+	await until(() => !root.textContent?.includes("org.burrowgate.android"));
 });

@@ -151,7 +151,7 @@ async function signedIn(): Promise<Account> {
 	);
 	await account.add(
 		emptyEntry({
-			website: "github.com",
+			website: "burrowgate.org",
 			username: "octocat",
 			password: "Secret-1",
 		}),
@@ -197,7 +197,7 @@ describe.skipIf(serverMissing)("the lock screen", () => {
 		await until(() => root.textContent?.includes("Touch the fingerprint sensor.") === true);
 
 		await fake.touch();
-		await until(() => root.textContent?.includes("github.com") === true);
+		await until(() => root.textContent?.includes("burrowgate.org") === true);
 		expect(account.locked).toBe(false);
 		expect(fake.calls).toContain("unlock");
 		expect(fake.calls).not.toContain("renew");
@@ -361,7 +361,7 @@ describe.skipIf(serverMissing)("the lock screen", () => {
 		expect(root.textContent).toContain("fingeruser");
 
 		await fake.touch();
-		await until(() => root.textContent?.includes("github.com") === true);
+		await until(() => root.textContent?.includes("burrowgate.org") === true);
 	});
 
 	test("signs out when the server session has ended", async () => {

@@ -1,0 +1,1 @@
+Logins can now have a name, shown in the list in place of the website. Imports keep the titles from your other password manager, and importing the same file twice no longer doubles your vault. Website icons are no longer requested for IP addresses or local network names. Deleting an item goes straight back to the list.

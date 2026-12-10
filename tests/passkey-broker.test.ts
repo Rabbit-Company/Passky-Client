@@ -5,18 +5,18 @@ import { PASSKEY_SITES_KEY, POPUP_PORT, REQUEST_PORT, WINDOW_PORT, type PasskeyA
 import type { ExtensionPort } from "../src/platform/extension-api.ts";
 import { fakeExtension } from "./support/extension.ts";
 
-const page = { url: "https://github.com/login", frameId: 0, tab: { id: 7 } };
+const page = { url: "https://burrowgate.org/login", frameId: 0, tab: { id: 7 } };
 const extensionPage = {
 	url: "chrome-extension://passky-id/index.html?view=passkey",
 };
 const getRequest = {
 	kind: "get",
-	options: { rpId: "github.com", challenge: "Y2hhbGxlbmdlLWNoYWxsZW5nZQ" },
+	options: { rpId: "burrowgate.org", challenge: "Y2hhbGxlbmdlLWNoYWxsZW5nZQ" },
 };
 const createRequest = {
 	kind: "create",
 	options: {
-		rp: { id: "github.com", name: "GitHub" },
+		rp: { id: "burrowgate.org", name: "GitHub" },
 		user: { id: "dXNlcg", name: "octocat" },
 		challenge: "Y2hhbGxlbmdlLWNoYWxsZW5nZQ",
 		pubKeyCredParams: [{ type: "public-key", alg: -7 }],
@@ -33,12 +33,12 @@ function answers(port: ExtensionPort): PasskeyAnswer[] {
 	return received;
 }
 
-function setup(sites: string[] = ["github.com"]) {
+function setup(sites: string[] = ["burrowgate.org"]) {
 	const fake = fakeExtension();
 	fake.session.set(PASSKEY_SITES_KEY, sites);
 	passkeyBroker(fake.api);
 
-	const ask = (request: unknown, sender: ExtensionPort["sender"] = page, origin = "https://github.com") => {
+	const ask = (request: unknown, sender: ExtensionPort["sender"] = page, origin = "https://burrowgate.org") => {
 		const port = fake.connectFrom(REQUEST_PORT, sender);
 		const received = answers(port);
 		port.postMessage({ request, origin });
@@ -61,7 +61,7 @@ function setup(sites: string[] = ["github.com"]) {
 
 describe("the passkey broker", () => {
 	test("lets the browser handle sign-ins on sites without a Passky passkey", async () => {
-		const { fake, ask } = setup(["gitlab.com"]);
+		const { fake, ask } = setup(["uptime-monitor.org"]);
 		const { received } = ask(getRequest);
 		await settle();
 
@@ -76,7 +76,7 @@ describe("the passkey broker", () => {
 		expect(fake.windows.size).toBe(1);
 
 		const window = await openWindow();
-		expect(window.received).toEqual([{ type: "request", request: getRequest, origin: "https://github.com" }]);
+		expect(window.received).toEqual([{ type: "request", request: getRequest, origin: "https://burrowgate.org" }]);
 
 		const response = {
 			id: "abc",
@@ -118,9 +118,9 @@ describe("the passkey broker", () => {
 		const framed = ask(getRequest, { ...page, frameId: 3 });
 		const foreign = ask({
 			...getRequest,
-			options: { ...getRequest.options, rpId: "gitlab.com" },
+			options: { ...getRequest.options, rpId: "uptime-monitor.org" },
 		});
-		const plain = ask(getRequest, { ...page, url: "http://github.com/login" }, "http://github.com");
+		const plain = ask(getRequest, { ...page, url: "http://burrowgate.org/login" }, "http://burrowgate.org");
 		const broken = ask({ kind: "get", options: { challenge: 42 } });
 		await settle();
 
@@ -135,7 +135,7 @@ describe("the passkey broker", () => {
 
 		const requestId = new URL([...fake.windows.values()][0]!).searchParams.get("request")!;
 		const impostor = fake.connectFrom(WINDOW_PORT, {
-			url: "https://github.com/login",
+			url: "https://burrowgate.org/login",
 			frameId: 0,
 			tab: { id: 7 },
 		});
@@ -188,7 +188,7 @@ describe("passkey autofill requests", () => {
 
 		const shown = await askPopup(fake, 7);
 		expect(shown.received[0]!.waiting).toMatchObject({
-			origin: "https://github.com",
+			origin: "https://burrowgate.org",
 		});
 
 		const response = {
@@ -219,7 +219,7 @@ describe("passkey autofill requests", () => {
 		});
 		expect(() => impostor.postMessage({ type: "waiting", tabId: 7 })).toThrow("disconnected");
 
-		const other = setup(["gitlab.com"]);
+		const other = setup(["uptime-monitor.org"]);
 		const declined = other.ask(conditional);
 		await settle();
 		expect(declined.received).toEqual([{ status: "fallback" }]);
