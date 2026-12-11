@@ -48,7 +48,8 @@ async function inflate(data: Uint8Array<ArrayBuffer>, expected: number): Promise
 	return result;
 }
 
-export async function readZipEntry(bytes: Uint8Array<ArrayBuffer>, wanted: string): Promise<Uint8Array | null> {
+/** The first file in the zip that `wanted` names, or that it accepts when it is a test on the file's path. */
+export async function readZipEntry(bytes: Uint8Array<ArrayBuffer>, wanted: string | ((name: string) => boolean)): Promise<Uint8Array | null> {
 	if (bytes.length < 22) throw new ZipError("not-zip");
 	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
@@ -77,7 +78,7 @@ export async function readZipEntry(bytes: Uint8Array<ArrayBuffer>, wanted: strin
 		const localOffset = view.getUint32(offset + 42, true);
 		const name = new TextDecoder().decode(bytes.subarray(offset + 46, offset + 46 + nameLength));
 		offset += 46 + nameLength + extraLength + commentLength;
-		if (name !== wanted) continue;
+		if (typeof wanted === "string" ? name !== wanted : !wanted(name)) continue;
 
 		if (flags & 0x1) throw new ZipError("unsupported");
 		if (size > MAX_ZIP_ENTRY || compressedSize === 0xffffffff || size === 0xffffffff) throw new ZipError("too-large");

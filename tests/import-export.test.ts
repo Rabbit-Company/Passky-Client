@@ -89,6 +89,7 @@ describe("files from other password managers", () => {
 				username: "me",
 				password: "Secret-1",
 				message: "my note",
+				data: JSON.stringify({ name: "Passky" }),
 			}),
 		]);
 	});
@@ -115,7 +116,7 @@ describe("files from other password managers", () => {
 		expect(importEntries("lastpass", csv).entries[0]?.website).toBe("Home-Wifi");
 	});
 
-	test("keeps a login's name when it says more than the website", () => {
+	test("keeps a login's name unless it is the website written again", () => {
 		const csv = [
 			"url,username,password,extra,name",
 			"http://125.100.10.1:3333,admin,Secret-1,,Home NAS",
@@ -127,10 +128,10 @@ describe("files from other password managers", () => {
 
 		expect(importEntries("lastpass", csv).entries.map((entry) => [entry.website, entry.data])).toEqual([
 			["125.100.10.1:3333", JSON.stringify({ name: "Home NAS" })],
-			["vault.passky.org", ""],
+			["vault.passky.org", JSON.stringify({ name: "Passky" })],
 			["vault.passky.org", JSON.stringify({ name: "Passky personal" })],
 			["passky.org", ""],
-			["mail.example", ""],
+			["mail.example", JSON.stringify({ name: "Mail" })],
 		]);
 	});
 
@@ -195,6 +196,7 @@ describe("files from other password managers", () => {
 				username: "me",
 				password: "Secret-1",
 				message: "a note",
+				data: JSON.stringify({ name: "Passky" }),
 			}),
 		]);
 	});
@@ -228,6 +230,7 @@ describe("files from other password managers", () => {
 				username: "me",
 				password: "Secret-1",
 				message: "item note",
+				data: JSON.stringify({ name: "Passky" }),
 			}),
 			emptyEntry({
 				website: "No-uri",
@@ -378,8 +381,9 @@ describe("SSH and PGP key items", () => {
 		expect(entries).toEqual([sshKey, login]);
 	});
 
-	test("are left out of exports for other password managers", () => {
-		for (const format of ["bitwarden", "lastpass", "keepassxc", "nordpass", "keeper", "dashlane"] as const) {
+	test("are left out of exports for password managers that can not hold them", () => {
+		// Bitwarden holds SSH keys, but only with their private key.
+		for (const format of ["bitwarden", "keepassxc", "nordpass", "keeper", "dashlane"] as const) {
 			const content = exportEntries(format, [sshKey, login]).content;
 			expect(content).toContain("passky.org");
 			expect(content).not.toContain("GitHub deploy key");

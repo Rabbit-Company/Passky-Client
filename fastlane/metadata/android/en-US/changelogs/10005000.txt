@@ -1,0 +1,1 @@
+Import from Proton Pass, Apple Passwords, Enpass, KeePass, Kaspersky, RoboForm or any other CSV file. Imports now bring cards, notes and SSH keys, along with one-time codes, favorites and dates. Proton Pass export is new, and Bitwarden exports are now JSON so cards, notes, SSH keys and passkeys come along. Login names that only partly match the website are kept.

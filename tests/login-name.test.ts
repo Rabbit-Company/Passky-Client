@@ -41,13 +41,20 @@ describe("the name of a login", () => {
 		expect(entryTitle(stored(2, "passky.org"))).toBe("passky.org");
 	});
 
-	test("is left out when it only repeats the website", () => {
-		expect(nameRepeatsWebsite("Passky", "vault.passky.org")).toBe(true);
-		expect(nameRepeatsWebsite("www.Passky.org", "passky.org")).toBe(true);
-		expect(nameRepeatsWebsite("BBC", "bbc.co.uk")).toBe(true);
-		expect(nameRepeatsWebsite("Passky personal", "vault.passky.org")).toBe(false);
+	test("is left out only when it is the website written again", () => {
+		expect(nameRepeatsWebsite("passky.org", "passky.org")).toBe(true);
+		expect(nameRepeatsWebsite("https://www.Passky.org/", "passky.org")).toBe(true);
+		expect(nameRepeatsWebsite("vault.passky.org", "https://vault.passky.org/login")).toBe(true);
+		expect(nameRepeatsWebsite("125.100.10.1:3333", "http://125.100.10.1:3333")).toBe(true);
+		expect(nameRepeatsWebsite(" ", "passky.org")).toBe(true);
+	});
+
+	test("is kept when it only shares a word with the website", () => {
+		expect(nameRepeatsWebsite("Passky", "vault.passky.org")).toBe(false);
+		expect(nameRepeatsWebsite("Nextcloud", "https://nextcloud.example.com")).toBe(false);
+		expect(nameRepeatsWebsite("Proxmox", "https://proxmox.local:8006")).toBe(false);
+		expect(nameRepeatsWebsite("🏠", "http://10.0.0.1")).toBe(false);
 		expect(nameRepeatsWebsite("Home NAS", "125.100.10.1:3333")).toBe(false);
-		expect(nameRepeatsWebsite("125", "125.100.10.1:3333")).toBe(false);
 	});
 
 	test("is searched and sorted on", () => {

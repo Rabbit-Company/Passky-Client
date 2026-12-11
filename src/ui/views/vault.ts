@@ -633,11 +633,8 @@ function emptyState(context: Context, refresh: () => void): HTMLElement {
 		h("p", { class: "mt-1 max-w-xs text-sm text-gray-500 dark:text-gray-400" }, t("emptyVaultText")),
 		h(
 			"div",
-			{ class: "mt-6 flex gap-3" },
+			{ class: "mt-6 flex flex-wrap justify-center gap-3" },
 			button({ label: t("addPassword"), icon: "plus", onClick: () => editEntry(context, null, refresh) }),
-			context.account!.capabilities.itemTypes
-				? button({ label: t("addSso"), icon: "globe-alt", variant: "secondary", onClick: () => editSso(context, null, refresh) })
-				: null,
 			button({
 				label: t("transfer"),
 				icon: "arrow-down-tray",

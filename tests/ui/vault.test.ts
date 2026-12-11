@@ -153,7 +153,9 @@ describe.skipIf(serverMissing)("folders in the vault", () => {
 	});
 
 	test("move a password with the move to folder dialog", async () => {
-		[...root.querySelectorAll<HTMLButtonElement>("ul[role=list] li button")].find((candidate) => candidate.textContent?.includes("mail.rabbit-company.com"))!.click();
+		[...root.querySelectorAll<HTMLButtonElement>("ul[role=list] li button")]
+			.find((candidate) => candidate.textContent?.includes("mail.rabbit-company.com"))!
+			.click();
 		root.querySelector<HTMLButtonElement>("button[aria-label='Move to folder']")!.click();
 
 		const dialog = openDialog();

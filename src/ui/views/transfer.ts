@@ -19,22 +19,32 @@ const managers: Record<ImportFormat, { name: string; logo: string; accept: strin
 	},
 	bitwarden: {
 		name: "Bitwarden",
-		logo: "assets/managers/bitwarden.png",
+		logo: "assets/managers/bitwarden.svg",
 		accept: ".json,.csv",
+	},
+	protonpass: {
+		name: "Proton Pass",
+		logo: "assets/managers/protonpass.svg",
+		accept: ".zip,.json,.csv",
+	},
+	apple: {
+		name: "Apple Passwords",
+		logo: "assets/managers/apple-passwords.svg",
+		accept: ".csv,text/csv",
 	},
 	lastpass: {
 		name: "LastPass",
-		logo: "assets/managers/lastpass.png",
+		logo: "assets/managers/lastpass.svg",
 		accept: ".csv,text/csv",
 	},
 	chromium: {
-		name: "Chrome",
-		logo: "assets/managers/chromium.png",
+		name: "Chrome, Edge, Brave",
+		logo: "assets/managers/chrome.svg",
 		accept: ".csv,text/csv",
 	},
 	firefox: {
 		name: "Firefox",
-		logo: "assets/managers/firefox.png",
+		logo: "assets/managers/firefox.svg",
 		accept: ".csv,text/csv",
 	},
 	onepassword: {
@@ -44,27 +54,70 @@ const managers: Record<ImportFormat, { name: string; logo: string; accept: strin
 	},
 	dashlane: {
 		name: "Dashlane",
-		logo: "assets/managers/dashlane.png",
-		accept: ".csv,text/csv",
+		logo: "assets/managers/dashlane.svg",
+		accept: ".zip,.csv,text/csv",
 	},
 	nordpass: {
 		name: "NordPass",
-		logo: "assets/managers/nordpass.png",
+		logo: "assets/managers/nordpass.svg",
 		accept: ".csv,text/csv",
+	},
+	enpass: {
+		name: "Enpass",
+		logo: "assets/managers/enpass.svg",
+		accept: ".json,.csv",
 	},
 	keepassxc: {
 		name: "KeePassXC",
 		logo: "assets/managers/keepassxc.svg",
 		accept: ".csv,text/csv",
 	},
+	keepass: {
+		name: "KeePass",
+		logo: "assets/managers/keepass.svg",
+		accept: ".xml,text/xml,application/xml",
+	},
 	keeper: {
 		name: "Keeper",
-		logo: "assets/managers/keeper.png",
+		logo: "assets/managers/keeper.svg",
+		accept: ".json,.csv,text/csv",
+	},
+	kaspersky: {
+		name: "Kaspersky",
+		logo: "assets/managers/kaspersky.svg",
+		accept: ".txt,text/plain",
+	},
+	roboform: {
+		name: "RoboForm",
+		logo: "assets/managers/roboform.svg",
+		accept: ".csv,text/csv",
+	},
+	csv: {
+		name: "",
+		logo: "assets/managers/csv.svg",
 		accept: ".csv,text/csv",
 	},
 };
 
-const exportManagers: Exclude<ExportFormat, "passky-backup">[] = ["passky", "bitwarden", "lastpass", "keepassxc", "nordpass", "keeper", "dashlane"];
+/** The tile's name, and the source named in messages, where "Other (CSV)" would read oddly. */
+function tileName(format: ImportFormat): string {
+	return format === "csv" ? t("importOtherCsv") : managers[format].name;
+}
+
+function sourceName(format: ImportFormat): string {
+	return format === "csv" ? t("importCsvSource") : managers[format].name;
+}
+
+const exportManagers: Exclude<ExportFormat, "passky-backup">[] = [
+	"passky",
+	"bitwarden",
+	"protonpass",
+	"lastpass",
+	"keepassxc",
+	"nordpass",
+	"keeper",
+	"dashlane",
+];
 
 const maximumFileSize = 20 * 1024 * 1024;
 
@@ -78,6 +131,7 @@ function pickFile(accept: string): Promise<File | null> {
 				change: async () => {
 					const file = input.files?.[0];
 					input.remove();
+					if (file && file.size > maximumFileSize) toast(t("importTooLarge", { size: maximumFileSize / 1024 / 1024 }), "error", 6000);
 					resolve(file && file.size <= maximumFileSize ? file : null);
 				},
 				cancel: () => {
@@ -125,15 +179,22 @@ async function runImport(context: Context, format: ImportFormat): Promise<void> 
 		skipped = result.skipped.length;
 	} catch (caught) {
 		if (caught instanceof ImportError && caught.reason === "encrypted-backup" && format === "passky") return restoreBackup(context, await file.text());
+		const reason = caught instanceof ImportError ? caught.reason : null;
 		toast(
-			caught instanceof ImportError && caught.reason === "encrypted-backup" ? t("importEncrypted") : t("importInvalid", { manager: manager.name }),
+			reason === "encrypted-backup"
+				? t("importEncrypted")
+				: reason === "encrypted-export"
+					? t("importEncryptedExport", { manager: sourceName(format) })
+					: format === "csv"
+						? t("importInvalidCsv")
+						: t("importInvalid", { manager: sourceName(format) }),
 			"error",
 			6000,
 		);
 		return;
 	}
 
-	await confirmImport(context, entries, skipped, manager.name);
+	await confirmImport(context, entries, skipped, sourceName(format));
 }
 
 async function restoreBackup(context: Context, content: string): Promise<void> {
@@ -190,7 +251,10 @@ function runExport(context: Context, format: Exclude<ExportFormat, "passky-backu
 		confirm: t("exportConfirm"),
 		danger: true,
 		icon: "exclamation-triangle",
-		onConfirm: () => context.platform.saveFile(exportEntries(format, [...context.account!.entries])),
+		onConfirm: async () => {
+			await context.platform.saveFile(exportEntries(format, [...context.account!.entries]));
+			if (format === "protonpass") toast(t("exportProtonPassHint"), "success", 10000);
+		},
 	});
 }
 
@@ -210,7 +274,7 @@ export function transferView(context: Context): HTMLElement {
 					class: "mt-4 grid grid-cols-1 gap-2 sm:mt-5 sm:grid-cols-3 sm:gap-3",
 				},
 				importable.map(([format, manager]) =>
-					tile(manager.name, manager.logo, t("importFrom", { manager: manager.name }), () => void runImport(context, format)),
+					tile(tileName(format), manager.logo, t("importFrom", { manager: sourceName(format) }), () => void runImport(context, format)),
 				),
 			),
 		),

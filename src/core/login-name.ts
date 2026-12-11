@@ -1,7 +1,6 @@
 import type { Entry } from "@rabbit-company/passky-api";
 
 import { loginData } from "./login-apps.ts";
-import { siteDomain } from "./site-domain.ts";
 import { hostname, normalizeWebsite } from "./website.ts";
 
 export const LOGIN_NAME_MAX = 100;
@@ -39,27 +38,17 @@ export function entryTitle(entry: Pick<Entry, "kind" | "data" | "website">): str
 	return loginName(entry) || entry.website;
 }
 
-const comparable = (value: string) =>
-	value
-		.normalize("NFD")
-		.replace(/\p{Mn}/gu, "")
-		.toLowerCase()
-		.replace(/[^\p{L}\p{N}]/gu, "");
+const asAddress = (value: string) => normalizeWebsite(value).toLowerCase();
 
 /**
- * Whether a name only repeats the website, such as "Passky" for vault.passky.org or "passky.org" for
- * https://passky.org. Importers leave such names out so the list does not show the same thing twice.
+ * Whether a name is only the website written again, such as "passky.org" or "https://www.passky.org/" for
+ * passky.org, as some exports fill in when a login has no title. Importers leave such names out. A name that
+ * merely shares a word with the address, such as "Nextcloud" for nextcloud.example.com, is a real name and kept.
  */
 export function nameRepeatsWebsite(name: string, website: string): boolean {
-	const keys = [comparable(name), comparable(normalizeWebsite(name))];
-	if (!keys[0]) return true;
+	const address = asAddress(name);
+	if (!address) return true;
 
-	const candidates = [normalizeWebsite(website)];
 	const host = hostname(website);
-	if (host && !/^[\d.]+$/.test(host)) {
-		const domain = siteDomain(host);
-		candidates.push(host, domain, domain.split(".")[0]!, host.split(".")[0]!);
-	}
-
-	return candidates.some((candidate) => keys.includes(comparable(candidate)));
+	return address === asAddress(website) || (host !== null && address === host);
 }

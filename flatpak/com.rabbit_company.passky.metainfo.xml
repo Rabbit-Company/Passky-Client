@@ -35,6 +35,20 @@
 	</developer>
 
 	<releases>
+		<release version="10.5.0" date="2026-12-11">
+			<description>
+				<p>Import from more password managers, with cards, notes and SSH keys.</p>
+				<ul>
+					<li>Import from Proton Pass, Apple Passwords, Enpass, KeePass, Kaspersky and RoboForm, plus an "Other (CSV)" option for most other password managers.</li>
+					<li>Imports bring cards, notes and SSH keys from managers that have them, and keep one-time codes, favorites and the dates items were created and changed.</li>
+					<li>Export to Proton Pass. Bitwarden exports are now JSON, so cards, notes, SSH keys and passkeys come along.</li>
+					<li>LastPass and NordPass exports now include notes and cards.</li>
+					<li>Login names that only partly match the website, such as "Nextcloud" for nextcloud.example.com, are no longer dropped on import.</li>
+					<li>Files over 20 MB and encrypted Proton Pass exports now show a clear message.</li>
+					<li>Sharper logos on the import and export page.</li>
+				</ul>
+			</description>
+		</release>
 		<release version="10.4.0" date="2026-12-10">
 			<description>
 				<p>Logins can now have a name, shown in the list in place of the website.</p>

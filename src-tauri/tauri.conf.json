@@ -24,7 +24,7 @@
 			"minimumSystemVersion": "10.15"
 		},
 		"android": {
-			"versionCode": 10004000
+			"versionCode": 10005000
 		},
 		"shortDescription": "Simple, modern and secure password manager",
 		"copyright": "Copyright Rabbit Company",

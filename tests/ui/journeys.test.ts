@@ -257,6 +257,16 @@ describe.skipIf(serverMissing)("moving a vault", () => {
 		expect((await fromServer()).entries.map((entry) => entry.password).sort()).toEqual(["Pass-a.example.com", "Pass-b.example.com", "Pass-c.example.com"]);
 	});
 
+	test("a file too large to import says so", async () => {
+		await start();
+		context.show({ name: "main", section: "transfer" });
+		offerFile("x".repeat(21 * 1024 * 1024), "lastpass.csv");
+		await until(() => buttonNamed(root, "Import from LastPass") !== undefined);
+		buttonNamed(root, "Import from LastPass")!.click();
+		await until(() => document.body.textContent?.includes("This file is larger than 20 MB, the most Passky can import.") ?? false);
+		expect(openDialog()).toBeFalsy();
+	});
+
 	test("a backup of another account cannot be read", async () => {
 		await account.add(
 			emptyEntry({
@@ -286,11 +296,17 @@ describe.skipIf(serverMissing)("moving a vault", () => {
 	for (const [exporter, importer] of [
 		["Passky", "Passky"],
 		["Bitwarden", "Bitwarden"],
+		// Proton Pass takes Bitwarden files, so its export comes back through the Bitwarden import.
+		["Proton Pass", "Bitwarden"],
 		["LastPass", "LastPass"],
 		["KeePassXC", "KeePassXC"],
 		["NordPass", "NordPass"],
 		["Keeper", "Keeper"],
 		["Dashlane", "Dashlane"],
+		// The Other (CSV) tile reads any of the CSV exports too.
+		["LastPass", "a CSV file"],
+		["KeePassXC", "a CSV file"],
+		["NordPass", "a CSV file"],
 	] as const) {
 		test(`${exporter} export imports back with the same logins`, async () => {
 			const logins = [
