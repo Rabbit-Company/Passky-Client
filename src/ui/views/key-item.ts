@@ -23,17 +23,32 @@ import {
 	type PgpAlgorithm,
 	type PgpVersion,
 } from "../../core/pgp-generate.ts";
+import { matchesSnapshotKeys } from "../../core/snapshot-lock.ts";
 import { canGenerateSshKey, generateSshKey, sshAlgorithms, type SshAlgorithm } from "../../core/ssh.ts";
 import { button, setBusy } from "../components/button.ts";
 import { confirmDialog, openDialog } from "../components/dialog.ts";
+import { fingerprintPrompt } from "../components/fingerprint.ts";
 import { metaLine } from "../components/meta.ts";
+import { customFieldsEditor } from "../components/custom-fields.ts";
 import { formError, passwordField, selectField, textField, toggle, type Field } from "../components/fields.ts";
 import { toast } from "../components/toast.ts";
 import type { Context } from "../context.ts";
 import { cx, h, replace } from "../dom.ts";
 import { describeError, plural, t } from "../i18n.ts";
 import { icon, type IconName } from "../icons.ts";
-import { copyButton, detailActions, detailBack, detailField, folderLink, folderPicker, itemTimes, vaultTarget, type DetailActions } from "./vault.ts";
+import type { CurrentPage } from "./autofill.ts";
+import {
+	copyButton,
+	customFieldRows,
+	detailActions,
+	detailBack,
+	detailField,
+	folderLink,
+	folderPicker,
+	itemTimes,
+	vaultTarget,
+	type DetailActions,
+} from "./vault.ts";
 
 const maximumKeyFile = 64 * 1024;
 
@@ -60,6 +75,57 @@ export function keyAvatar(kind: KeyKind, size = "size-10"): HTMLElement {
 	);
 }
 
+export function sshPublicKeyFillBlock(current: CurrentPage, entries: StoredEntry[], select: (id: number) => void): HTMLElement {
+	return h(
+		"section",
+		{
+			class: "border-b border-gray-200 bg-emerald-50/60 px-4 py-3 dark:border-white/10 dark:bg-emerald-500/5",
+			attrs: { "aria-label": t("sshFillFor", { host: current.page.host }) },
+		},
+		h(
+			"p",
+			{ class: "flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300" },
+			icon("command-line", "size-4"),
+			t("sshFillFor", { host: current.page.host }),
+		),
+		h(
+			"ul",
+			{ class: "mt-2 space-y-1" },
+			entries.map((entry) => {
+				const fill = button({
+					label: t("fill"),
+					size: "sm",
+					onClick: async () => {
+						setBusy(fill, true);
+						try {
+							if (!current.page.secure || !current.tab.fillSshPublicKey) return void toast(t("fillInsecure"), "error", 6000);
+							const publicKey = readKeyData(entry.data).publicKey.trim();
+							if (!publicKey) return void toast(t("sshFillNoFields"), "error", 8000);
+							const outcome = await current.tab.fillSshPublicKey(publicKey, current.page.host).catch(() => "no-fields" as const);
+							if (outcome === "filled") window.close();
+							else toast(outcome === "wrong-page" ? t("fillWrongPage") : t("sshFillNoFields"), "error", 8000);
+						} finally {
+							setBusy(fill, false);
+						}
+					},
+				});
+				fill.setAttribute("aria-label", t("sshFillWith", { key: entry.website }));
+				return h(
+					"li",
+					{ class: "flex items-center gap-3 rounded-lg bg-white px-3 py-2 ring-1 ring-gray-900/10 dark:bg-white/5 dark:ring-white/10" },
+					h(
+						"button",
+						{ type: "button", class: "flex min-w-0 flex-1 items-center gap-3 text-left", on: { click: () => select(entry.id) } },
+						keyAvatar("ssh-key", "size-8"),
+						h("p", { class: "min-w-0 flex-1 truncate text-sm font-semibold" }, entry.website),
+					),
+					fill,
+				);
+			}),
+		),
+	);
+}
+
 function fileName(name: string): string {
 	return (
 		name
@@ -69,7 +135,10 @@ function fileName(name: string): string {
 	);
 }
 
-export async function confirmMasterPassword(context: Context): Promise<boolean> {
+/** Asks for the master password, or a fingerprint where fingerprint unlock is on, before something sensitive is shown or used. */
+export async function confirmIdentity(context: Context): Promise<boolean> {
+	const account = context.account!;
+	const biometrics = context.platform.biometrics;
 	const password = passwordField({
 		label: t("masterPassword"),
 		name: "password",
@@ -78,19 +147,38 @@ export async function confirmMasterPassword(context: Context): Promise<boolean> 
 
 	return new Promise((resolve) => {
 		let confirmed = false;
+		const focusPassword = () => password.input.focus();
+		const fingerprint = biometrics
+			? fingerprintPrompt({
+					biometrics,
+					purpose: "confirm",
+					compact: true,
+					accept: async (keys) => matchesSnapshotKeys(account.snapshot(), keys),
+					onAccepted: () => {
+						confirmed = true;
+						dialog.close();
+					},
+					onPasswordNeeded: focusPassword,
+				})
+			: null;
 		const dialog = confirmDialog({
 			title: t("confirmIdentity"),
 			text: t("confirmIdentityText"),
 			confirm: t("continue"),
 			icon: "lock-closed",
-			extra: password.root,
+			extra: h("div", { class: "space-y-3" }, fingerprint?.root ?? null, password.root),
 			onConfirm: async () => {
-				if (!(await context.account!.verifyMasterPassword(password.value()))) throw new Error(t("wrongPassword"));
+				fingerprint?.stop();
+				if (!(await account.verifyMasterPassword(password.value()))) throw new Error(t("wrongPassword"));
+				void biometrics?.renew(account.snapshot()).catch(() => undefined);
 				confirmed = true;
 			},
 		});
-		dialog.element.addEventListener("close", () => resolve(confirmed));
-		queueMicrotask(() => password.input.focus());
+		dialog.element.addEventListener("close", () => {
+			fingerprint?.stop();
+			resolve(confirmed);
+		});
+		if (!fingerprint) queueMicrotask(focusPassword);
 	});
 }
 
@@ -135,7 +223,7 @@ function privateKeyBlock(context: Context, entry: StoredEntry, privateKey: strin
 	const extension = entry.kind === "ssh-key" ? "" : "-private.asc";
 
 	const unlock = async (then: () => void) => {
-		if (!unlocked && !(await confirmMasterPassword(context))) return;
+		if (!unlocked && !(await confirmIdentity(context))) return;
 		unlocked = true;
 		then();
 	};
@@ -274,6 +362,7 @@ export function keyDetail(context: Context, entry: StoredEntry, actions: DetailA
 						secret: true,
 					})
 				: null,
+			customFieldRows(context, entry),
 			entry.message ? detailField(context, t("note"), entry.message, { multiline: true }) : null,
 			itemTimes(entry),
 		),
@@ -581,6 +670,7 @@ export function editKeyItem(
 		required: false,
 		maxLength: 5000,
 	});
+	const extra = customFieldsEditor(entry?.data ?? "");
 	let favorite = entry?.favorite ?? false;
 	const favoriteToggle = toggle({
 		label: t("favorite"),
@@ -680,7 +770,7 @@ export function editKeyItem(
 							folder: folder.value().trim(),
 							favorite,
 							kind,
-							data: prepared.data,
+							data: extra.apply(prepared.data),
 						});
 
 						if (validateEntry(value) !== null) {
@@ -713,6 +803,7 @@ export function editKeyItem(
 		privateKey.root,
 		publicKey.root,
 		kind === "pgp-key" ? passphrase.root : null,
+		extra.root,
 		target.personal ? folder.root : null,
 		message.root,
 		target.personal ? favoriteToggle : null,

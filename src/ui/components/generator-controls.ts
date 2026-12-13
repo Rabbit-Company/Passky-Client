@@ -17,6 +17,7 @@ const flags: {
 export function generatorControls(
 	initial: GeneratorOptions,
 	onChange: (options: GeneratorOptions) => void,
+	maxLength: number = generatorLimits.max,
 ): { root: HTMLElement; options(): GeneratorOptions } {
 	const options = { ...initial };
 	const lengthValue = h("output", { class: "w-9 text-right text-sm font-semibold tabular-nums" }, String(options.length));
@@ -25,7 +26,7 @@ export function generatorControls(
 		type: "range",
 		name: "generator-length",
 		min: String(generatorLimits.min),
-		max: String(generatorLimits.max),
+		max: String(Math.max(generatorLimits.min, maxLength)),
 		value: String(options.length),
 		class: "min-w-0 flex-1 cursor-pointer accent-indigo-600",
 		attrs: { "aria-label": t("length") },

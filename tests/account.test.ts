@@ -17,6 +17,7 @@ import { connect, register, restore, signIn } from "../src/core/connect.ts";
 import { lockedSnapshot, snapshotKeys } from "../src/core/snapshot-lock.ts";
 import { KdfPins } from "../src/core/kdf-pins.ts";
 import { LegacyAccount } from "../src/core/legacy-account.ts";
+import { loginEmail, withLoginAccount } from "../src/core/login-email.ts";
 import { RestAccount, supportsSharingV2 } from "../src/core/rest-account.ts";
 import { VaultAnchors } from "../src/core/vault-anchors.ts";
 import { memoryStore } from "../src/platform/storage.ts";
@@ -737,6 +738,11 @@ describe.skipIf(serverMissing)("REST sessions", () => {
 		});
 		const moved = account.entries[0]!;
 		expect(moved.passwordChangedAt).toBe("2020-01-01T00:00:00.000Z");
+
+		await account.update(moved.id, { ...moved, ...withLoginAccount(moved.data, { username: moved.username, email: "alice@example.com" }) });
+		await account.nameLogins([{ id: moved.id, name: "Work" }]);
+		expect(loginEmail(account.entries[0]!)).toBe("alice@example.com");
+		expect(account.entries[0]!.passwordChangedAt).toBe("2020-01-01T00:00:00.000Z");
 		expect(Date.parse(moved.updatedAt!)).toBeGreaterThan(Date.parse("2020-01-01T00:00:00.000Z"));
 
 		await account.update(stored.id, {

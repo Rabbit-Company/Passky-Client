@@ -43,6 +43,8 @@ const outline = [
 	"credit-card",
 	"document-text",
 	"envelope",
+	"identification",
+	"question-mark-circle",
 	"x-mark",
 	"ellipsis-vertical",
 	"calendar-days",

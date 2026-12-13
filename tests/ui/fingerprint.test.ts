@@ -58,8 +58,8 @@ function fakeBiometrics(options: { enrolled?: boolean; method?: BiometricMethod 
 				expiresAt: now + 14 * day,
 			};
 		},
-		async unlock(onProgress) {
-			calls.push("unlock");
+		async unlock(onProgress, purpose) {
+			calls.push(purpose);
 			if (!stored) throw new BiometricError("not-enabled");
 			if (!unlockable()) throw new BiometricError("expired");
 			await scan(onProgress);
@@ -105,6 +105,7 @@ function fakeBiometrics(options: { enrolled?: boolean; method?: BiometricMethod 
 		get stored() {
 			return stored;
 		},
+		replaceKeys: (keys: unknown) => void (stored = { ...stored!, keys }),
 		get scanning() {
 			return finger !== null;
 		},
@@ -383,6 +384,144 @@ describe.skipIf(serverMissing)("the lock screen", () => {
 		buttonNamed(root, "Sign out")!.click();
 		await until(() => fake.stored === null);
 		expect(fake.calls).toContain("cancel");
+	});
+});
+
+describe.skipIf(serverMissing)("showing card details", () => {
+	const number = "4242 4242 4242 4242";
+	const shown = () => root.textContent?.includes(number) === true;
+	const confirmButton = (name = "Confirm with fingerprint") => buttonNamed(openDialog()!, name);
+
+	async function cardOpen(enabled = true): Promise<Account> {
+		const account = await signedIn();
+		await account.add(
+			emptyEntry({
+				website: "Travel card",
+				kind: "card",
+				data: JSON.stringify({ cardholder: "Ana Novak", number: "4242424242424242", expMonth: "03", expYear: "2031", cvv: "321", pin: "" }),
+			}),
+		);
+		if (enabled) await enable(account);
+		context.show({ name: "main", section: "vault" });
+		[...root.querySelectorAll<HTMLButtonElement>("ul[role=list] li button")].find((row) => row.textContent?.includes("Travel card"))!.click();
+		await until(() => buttonNamed(root, "Show card details") !== undefined);
+		buttonNamed(root, "Show card details")!.click();
+		return account;
+	}
+
+	function enterPassword(): void {
+		openDialog()!.querySelector<HTMLInputElement>("input[name=password]")!.value = password;
+		openDialog()!.querySelector("form")!.requestSubmit();
+	}
+
+	test.each<BiometricMethod>(["fingerprint", "android", "windows-hello", "touch-id"])("needs only a touch with %s", async (method) => {
+		await start(fakeBiometrics({ method }));
+		await cardOpen();
+		await until(() => fake.scanning);
+		expect(shown()).toBe(false);
+
+		await fake.touch();
+		await until(shown);
+		expect(openDialog()).toBeNull();
+		expect(fake.calls).toContain("confirm");
+		expect(fake.calls).not.toContain("unlock");
+		expect(fake.calls).not.toContain("renew");
+	});
+
+	test("still takes the master password and stops the scan", async () => {
+		await start();
+		await cardOpen();
+		await until(() => fake.scanning);
+
+		enterPassword();
+		await until(shown);
+		expect(fake.calls).toContain("cancel");
+		expect(fake.scanning).toBe(false);
+	});
+
+	test("moves on to the master password when the fingerprint is cancelled", async () => {
+		await start(fakeBiometrics({ method: "android" }));
+		await cardOpen();
+		await fake.touch("cancelled");
+		await until(() => document.activeElement?.getAttribute("name") === "password");
+		expect(shown()).toBe(false);
+		expect(visible(confirmButton())).toBe(true);
+
+		enterPassword();
+		await until(shown);
+	});
+
+	test("stays hidden when the finger is not recognized or the dialog is closed", async () => {
+		await start();
+		await cardOpen();
+		await fake.touch("no-match");
+		await until(() => openDialog()?.textContent?.includes("Fingerprint not recognized.") === true);
+		expect(shown()).toBe(false);
+
+		confirmButton()!.click();
+		await until(() => fake.scanning);
+		buttonNamed(openDialog()!, "Cancel")!.click();
+		await until(() => !fake.scanning);
+		expect(shown()).toBe(false);
+	});
+
+	test("refuses a fingerprint that opens other keys", async () => {
+		await start();
+		await cardOpen();
+		await until(() => fake.scanning);
+		fake.replaceKeys({ authenticationHash: "0".repeat(128), vaultKey: null });
+		await fake.touch();
+		await until(() => openDialog()?.textContent?.includes("Your master password changed.") === true);
+		expect(shown()).toBe(false);
+		expect(visible(confirmButton())).toBe(false);
+	});
+
+	test("stays hidden when the vault locks while waiting for a finger", async () => {
+		await start(fakeBiometrics({ method: "touch-id" }));
+		const account = await cardOpen();
+		await until(() => fake.scanning);
+		account.lock();
+		await fake.touch();
+		await Bun.sleep(50);
+		expect(shown()).toBe(false);
+	});
+
+	test("asks only for the master password while fingerprint unlock is off", async () => {
+		await start();
+		await cardOpen(false);
+		await until(() => document.activeElement?.getAttribute("name") === "password");
+		expect(visible(confirmButton())).toBe(false);
+		expect(fake.calls).not.toContain("confirm");
+
+		enterPassword();
+		await until(shown);
+	});
+
+	test("asks only for the master password once the 14 days are over", async () => {
+		await start();
+		const account = await signedIn();
+		await enable(account);
+		fake.travel(15 * day);
+		await cardOpen(false);
+		await until(() => document.activeElement?.getAttribute("name") === "password");
+		expect(visible(confirmButton())).toBe(false);
+		expect(fake.calls).not.toContain("confirm");
+
+		enterPassword();
+		await until(shown);
+		expect(fake.calls).toContain("renew");
+		expect((await fake.api.status()).unlockable).toBe(true);
+	});
+
+	test("does not start the next 14 days after a wrong master password", async () => {
+		await start();
+		await cardOpen();
+		await until(() => fake.scanning);
+		openDialog()!.querySelector<HTMLInputElement>("input[name=password]")!.value = "not the master password";
+		openDialog()!.querySelector("form")!.requestSubmit();
+		await until(() => openDialog()?.textContent?.includes("Master password is incorrect.") === true);
+		expect(fake.calls).not.toContain("renew");
+		expect(shown()).toBe(false);
 	});
 });
 

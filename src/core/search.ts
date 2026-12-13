@@ -2,6 +2,9 @@ import type { EntryKind, StoredEntry } from "@rabbit-company/passky-api";
 import PasswordEntropy from "@rabbit-company/password-entropy";
 
 import { readNote } from "./cards.ts";
+import { customFields } from "./custom-fields.ts";
+import { identityContact, identityName, readIdentity } from "./identities.ts";
+import { loginEmail } from "./login-email.ts";
 import { loginName } from "./login-name.ts";
 import { isSsoEntry, ssoProvider } from "./sso.ts";
 
@@ -35,13 +38,25 @@ export function fold(text: string): string {
 		.toLowerCase();
 }
 
+/** What can be searched in the data of an item. Numbers of documents and cards are left out. */
+function contentOf(entry: StoredEntry): string {
+	const added = customFields(entry.data).map(({ name, value, hidden }) => (hidden ? name : `${name} ${value}`));
+	return [ownContent(entry), ...added].join(" ");
+}
+
+function ownContent(entry: StoredEntry): string {
+	if (isSsoEntry(entry)) return ssoProvider(entry.data);
+	if (entry.kind === "note") return readNote(entry.data);
+	if (entry.kind !== "identity") return "";
+	const identity = readIdentity(entry.data);
+	return [identityName(identity), ...identityContact.map((field) => identity[field])].join(" ");
+}
+
 function score(entry: StoredEntry, terms: string[]): number {
 	const website = fold(entry.website);
 	const name = fold(loginName(entry));
-	const username = fold(entry.username);
-	const message = fold(
-		isSsoEntry(entry) ? `${entry.message} ${ssoProvider(entry.data)}` : entry.kind === "note" ? `${entry.message} ${readNote(entry.data)}` : entry.message,
-	);
+	const username = fold(`${entry.username} ${loginEmail(entry)}`);
+	const message = fold(`${entry.message} ${contentOf(entry)}`);
 	const folder = fold(entry.folder);
 	let total = 0;
 

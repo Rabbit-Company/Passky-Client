@@ -1,6 +1,7 @@
 import { emptyEntry, type StoredEntry } from "@rabbit-company/passky-api";
 
 import { browserPackages, loginApps, rememberableApp, withLoginApps } from "../../core/login-apps.ts";
+import { accountNamesOf, loginEmail } from "../../core/login-email.ts";
 import { entryTitle, loginName } from "../../core/login-name.ts";
 import { matchesPage, readPage } from "../../core/site-match.ts";
 import { isSsoEntry, ssoProvider } from "../../core/sso.ts";
@@ -62,7 +63,7 @@ export function autofillPicker(context: Context, request: AutofillRequest): HTML
 		if (busy) return;
 		busy = true;
 		if (app) await remember(context, entry, app);
-		await context.platform.autofill?.fill(entry.username, entry.password).catch(() => undefined);
+		await context.platform.autofill?.fill((request.asksEmail && loginEmail(entry)) || entry.username, entry.password).catch(() => undefined);
 		busy = false;
 	};
 
@@ -114,7 +115,7 @@ export function autofillPicker(context: Context, request: AutofillRequest): HTML
 	const render = () => {
 		const query = search.value.trim().toLowerCase();
 		const shown = query
-			? logins.filter((entry) => `${loginName(entry)} ${entry.website} ${entry.username}`.toLowerCase().includes(query))
+			? logins.filter((entry) => `${loginName(entry)} ${entry.website} ${accountNamesOf(entry).join(" ")}`.toLowerCase().includes(query))
 			: matching.length > 0
 				? matching
 				: logins;

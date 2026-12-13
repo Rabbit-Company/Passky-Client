@@ -51,6 +51,13 @@ describe("searchEntries", () => {
 });
 
 describe("generatePassword", () => {
+	test("has every chosen kind of character, even when short", () => {
+		for (let round = 0; round < 500; round += 1) {
+			const password = generatePassword({ length: 8, uppercase: true, numbers: true, symbols: true });
+			expect([/[a-z]/, /[A-Z]/, /\d/, /[^a-z\d]/i].every((kind) => kind.test(password))).toBe(true);
+		}
+	});
+
 	test("respects length and character sets", () => {
 		const password = generatePassword({
 			length: 40,

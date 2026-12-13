@@ -5,6 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { readCard, readNote } from "../src/core/cards.ts";
+import { customFields } from "../src/core/custom-fields.ts";
+import { readIdentity } from "../src/core/identities.ts";
+import { loginAccount } from "../src/core/login-email.ts";
 import { readKeyData } from "../src/core/items.ts";
 import { fromBase64Url } from "../src/core/passkey.ts";
 import { ImportError, importEntries, importFile, readExpiry } from "../src/core/importers.ts";
@@ -119,12 +122,12 @@ describe("Proton Pass", () => {
 
 	test("keeps the login's name, email, two factor key, extra fields and dates", () => {
 		const login = entries[0]!;
-		expect(JSON.parse(login.data)).toEqual({ name: "Home NAS" });
+		expect(JSON.parse(login.data)).toEqual({ name: "Home NAS", fields: [{ name: "PIN", value: "4321", hidden: true }] });
 		expect(login).toMatchObject({
 			username: "ana@passky.org",
 			password: "Secret-1",
 			otp: "otpauth://totp/NAS?secret=JBSWY3DPEHPK3PXP",
-			message: "Rack 2\nPIN: 4321",
+			message: "Rack 2",
 			favorite: true,
 			createdAt: new Date(1700000000 * 1000).toISOString(),
 			updatedAt: new Date(1710000000 * 1000).toISOString(),
@@ -142,7 +145,12 @@ describe("Proton Pass", () => {
 			pin: "9876",
 		});
 		expect(readKeyData(entries[3]!.data)).toEqual({ publicKey, privateKey });
-		expect(readNote(entries[4]!.data)).toBe("Ssid: Novak\nPassword: wifi-pass\nSecurity: 2");
+		expect(readNote(entries[4]!.data)).toBe("");
+		expect(customFields(entries[4]!.data)).toEqual([
+			{ name: "Ssid", value: "Novak", hidden: false },
+			{ name: "Password", value: "wifi-pass", hidden: true },
+			{ name: "Security", value: "2", hidden: false },
+		]);
 	});
 
 	test("uses vaults as folders when there are several", () => {
@@ -182,6 +190,35 @@ describe("Proton Pass", () => {
 		expect(readNote(result.entries[1]!.data)).toBe("Code 1234");
 		// An alias holds no password, so it is left out without being reported.
 		expect(result.skipped).toEqual([]);
+	});
+});
+
+describe("logins with a username and an email", () => {
+	const row = { website: "passky.org", username: "ana", password: "Secret-1" };
+	const both = { username: "ana", email: "ana@passky.org" };
+
+	test("come from files that have both", () => {
+		const generic = toCsv([
+			["url", "username", "email", "password"],
+			["passky.org", "ana", "ana@passky.org", "Secret-1"],
+		]);
+		const protonCsv = toCsv([
+			["type", "name", "url", "email", "username", "password", "note", "totp", "createTime", "modifyTime", "vault"],
+			["login", "Passky", "https://passky.org", "ana@passky.org", "ana", "Secret-1", "", "", "", "", "Personal"],
+		]);
+		for (const entry of [importEntries("csv", generic).entries[0]!, importEntries("protonpass", protonCsv).entries[0]!])
+			expect(loginAccount(entry)).toEqual(both);
+	});
+
+	test("survive every export", () => {
+		const login = emptyEntry({ ...row, message: "Keep", data: JSON.stringify({ email: "ana@passky.org" }) });
+		for (const format of ["passky", "bitwarden"] as const) {
+			const [entry] = importEntries(format, exportEntries(format, [login]).content).entries;
+			expect(loginAccount(entry!)).toEqual(both);
+			expect(entry!.message).toBe("Keep");
+		}
+		for (const format of ["lastpass", "keepassxc", "nordpass", "keeper", "dashlane"] as const)
+			expect(exportEntries(format, [login]).content).toContain("Email: ana@passky.org");
 	});
 });
 
@@ -640,8 +677,12 @@ describe("what real exports from other managers hold", () => {
 		});
 		const [wifi, server] = importEntries("keeper", json).entries;
 		expect(wifi).toMatchObject({ kind: "note", website: "Home Wi-Fi" });
-		expect(readNote(wifi!.data)).toBe("Password: wifi-pass\nSSID: Novak");
-		expect(server).toMatchObject({ kind: "login", username: "deploy", password: "Secret-1", message: "Host: hostName: 10.0.0.5, port: 22" });
+		expect(customFields(wifi!.data)).toEqual([
+			{ name: "Password", value: "wifi-pass", hidden: true },
+			{ name: "SSID", value: "Novak", hidden: false },
+		]);
+		expect(server).toMatchObject({ kind: "login", username: "deploy", password: "Secret-1", message: "" });
+		expect(customFields(server!.data)).toEqual([{ name: "Host", value: "hostName: 10.0.0.5, port: 22", hidden: false }]);
 	});
 
 	test("Keeper passkeys become Passky passkeys that still sign", async () => {
@@ -741,7 +782,7 @@ describe("Proton Pass files as Proton writes them", () => {
 		expect(entries.map((entry) => [entry.kind, entry.website, entry.createdAt?.slice(0, 10)])).toEqual([
 			["login", "passky.org", "2024-02-12"],
 			["card", "Visa", "2024-02-12"],
-			["note", "Me", "2024-08-20"],
+			["identity", "Me", "2024-08-20"],
 			["note", "Alarm", "2024-01-30"],
 		]);
 		expect(readCard(entries[1]!.data)).toEqual({
@@ -753,7 +794,8 @@ describe("Proton Pass files as Proton writes them", () => {
 			pin: "9876",
 		});
 		expect(entries[1]!.message).toBe("Main");
-		expect(readNote(entries[2]!.data)).toBe("Full name: Ana Novak\nNickname: Ana");
+		expect(readIdentity(entries[2]!.data)).toMatchObject({ firstName: "Ana", lastName: "Novak" });
+		expect(customFields(entries[2]!.data)).toEqual([{ name: "Nickname", value: "Ana", hidden: false }]);
 	});
 
 	test("exports from before Proton Pass 1.18 have a single username field", () => {
@@ -821,8 +863,12 @@ describe("RoboForm", () => {
 			password: "@secret1",
 			otp: "JBSWY3DPEHPK3PXP",
 			folder: "Work/Servers",
-			message: "cool note\nPIN: 1234\nField: a,b",
+			message: "cool note",
 		});
+		expect(customFields(passky!.data)).toEqual([
+			{ name: "PIN", value: "1234", hidden: true },
+			{ name: "Field", value: "a,b", hidden: false },
+		]);
 		expect(burrowgate).toMatchObject({ username: "'quoted", password: "@'pass\"", folder: "Old/Folder", message: "" });
 		// A bookmark has no username or password, which every Passky login needs.
 		expect(skipped).toEqual([{ row: 6, reason: "invalid-entry" }]);
@@ -944,12 +990,26 @@ describe("Enpass", () => {
 			otp: "JBSW Y3DP EHPK 3PXP",
 			folder: "Work/Servers",
 			favorite: true,
-			message: "main account\nSecurity question: Pet",
+			message: "main account",
 			createdAt: new Date(1700000000 * 1000).toISOString(),
 			updatedAt: new Date(1710000000 * 1000).toISOString(),
 			passwordChangedAt: new Date(1705000000 * 1000).toISOString(),
 		});
-		expect(JSON.parse(login!.data)).toEqual({ apps: ["org.passky.app"], name: "Passky" });
+		expect(JSON.parse(login!.data)).toEqual({ apps: ["org.passky.app"], name: "Passky", fields: [{ name: "Security question", value: "Pet" }] });
+	});
+
+	test.each([
+		["username", "email"],
+		["email", "username"],
+	])("gives a login both its %s and its %s", (first, second) => {
+		const values: Record<string, string> = { username: "ana", email: "ana@passky.org", password: "Secret-12", url: "https://passky.org" };
+		const fields = [first, second, "password", "url"].map((type, index) => ({ uid: index, type, label: type, value: values[type], sensitive: 0, deleted: 0 }));
+		const [login] = importEntries(
+			"enpass",
+			JSON.stringify({ items: [{ title: "Passky", template_type: "login.default", category: "login", fields }] }),
+		).entries;
+		expect(loginAccount(login!)).toEqual({ username: "ana", email: "ana@passky.org" });
+		expect(customFields(login!.data)).toEqual([]);
 	});
 
 	test("reads cards and keeps other items as notes, leaving out the trash", () => {
@@ -957,10 +1017,15 @@ describe("Enpass", () => {
 		const [, card, passport] = entries;
 
 		expect(entries).toHaveLength(3);
-		expect(card).toMatchObject({ kind: "card", website: "Main card", message: "Issuing bank: Burrowgate Bank" });
+		expect(card).toMatchObject({ kind: "card", website: "Main card", message: "" });
+		expect(customFields(card!.data)).toEqual([{ name: "Issuing bank", value: "Burrowgate Bank", hidden: false }]);
 		expect(readCard(card!.data)).toMatchObject({ cardholder: "Ana", number: "4242424242424242", cvv: "123", pin: "9876", expMonth: "03", expYear: "2028" });
 		expect(passport).toMatchObject({ kind: "note", website: "Passport" });
-		expect(readNote(passport!.data)).toBe("Number: P1234567\nExpiry date: 10/01/2030\nkeep safe");
+		expect(readNote(passport!.data)).toBe("keep safe");
+		expect(customFields(passport!.data)).toEqual([
+			{ name: "Number", value: "P1234567", hidden: false },
+			{ name: "Expiry date", value: "10/01/2030", hidden: false },
+		]);
 	});
 
 	test("reads its CSV export, which has no header", () => {
@@ -977,7 +1042,8 @@ describe("Enpass", () => {
 			username: "ana@passky.org",
 			password: "secret12",
 			otp: "JBSWY3DPEHPK3PXP",
-			message: "Security answer: Rex",
+			message: "",
+			data: JSON.stringify({ name: "Passky", fields: [{ name: "Security answer", value: "Rex", hidden: true }] }),
 		});
 		expect(burrowgate).toMatchObject({ website: "burrowgate.org", username: "ana", password: "secret34", message: "A note at the end" });
 		expect(card).toMatchObject({ kind: "card" });
@@ -1031,7 +1097,8 @@ describe("KeePass", () => {
 			username: "ana",
 			password: "s&cret12",
 			folder: "",
-			message: "line 1\nline 2\nPIN: 1234",
+			message: "line 1\nline 2",
+			data: JSON.stringify({ name: "Passky", fields: [{ name: "PIN", value: "1234", hidden: true }] }),
 			otp: "otpauth://totp/?secret=JBSWY3DPEHPK3PXP&period=60&digits=6&algorithm=SHA1",
 			createdAt: "2023-05-02T08:55:14.000Z",
 			updatedAt: "2024-01-01T10:00:00.000Z",
@@ -1139,7 +1206,8 @@ describe("Other (CSV)", () => {
 			website: "passky.org",
 			username: "ana",
 			password: "secret12",
-			message: "hello\nPIN: 1234",
+			message: "hello",
+			data: JSON.stringify({ name: "Passky", fields: [{ name: "PIN", value: "1234", hidden: true }] }),
 			folder: "Work",
 			favorite: true,
 			otp: "JBSWY3DPEHPK3PXP",

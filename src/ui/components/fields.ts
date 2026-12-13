@@ -14,7 +14,7 @@ const nextId = (prefix: string) => `${prefix}-${(counter += 1)}`;
 export interface FieldOptions {
 	label: string;
 	name: string;
-	type?: "text" | "email" | "url" | "password" | "search";
+	type?: "text" | "email" | "url" | "password" | "search" | "tel" | "date";
 	value?: string;
 	placeholder?: string;
 	hint?: string;
@@ -22,7 +22,7 @@ export interface FieldOptions {
 	required?: boolean;
 	multiline?: boolean;
 	monospace?: boolean;
-	inputMode?: "text" | "numeric" | "email" | "url";
+	inputMode?: "text" | "numeric" | "email" | "url" | "tel";
 	maxLength?: number;
 	showOptional?: boolean;
 	compact?: boolean;
@@ -159,6 +159,8 @@ export function selectField<T extends string | number>(options: {
 	value: T;
 	choices: { value: T; label: string }[];
 	stacked?: boolean;
+	/** Smaller, with the label only for screen readers. */
+	compact?: boolean;
 	onChange: (value: T) => void;
 }): HTMLElement {
 	const id = nextId(options.name);
@@ -167,7 +169,10 @@ export function selectField<T extends string | number>(options: {
 		{
 			id,
 			name: options.name,
-			class: cx(inputClass, "col-start-1 row-start-1 cursor-pointer appearance-none pr-8 scheme-light dark:scheme-dark dark:*:bg-gray-800"),
+			class: cx(
+				compactInputClass(options.compact),
+				"col-start-1 row-start-1 cursor-pointer appearance-none pr-8 scheme-light dark:scheme-dark dark:*:bg-gray-800",
+			),
 			on: {
 				change: () => {
 					const chosen = options.choices.find((choice) => String(choice.value) === select.value);
@@ -186,21 +191,22 @@ export function selectField<T extends string | number>(options: {
 			),
 		),
 	);
+	select.value = String(options.value);
 
 	return h(
 		"div",
-		{ class: options.stacked ? "space-y-1.5" : "flex items-center justify-between gap-4" },
+		{ class: options.compact ? "" : options.stacked ? "space-y-1.5" : "flex items-center justify-between gap-4" },
 		h(
 			"label",
 			{
 				htmlFor: id,
-				class: "text-sm font-medium text-gray-900 dark:text-white",
+				class: options.compact ? "sr-only" : "text-sm font-medium text-gray-900 dark:text-white",
 			},
 			options.label,
 		),
 		h(
 			"div",
-			{ class: options.stacked ? "grid w-full grid-cols-1" : "grid w-44 shrink-0 grid-cols-1" },
+			{ class: options.stacked || options.compact ? "grid w-full grid-cols-1" : "grid w-44 shrink-0 grid-cols-1" },
 			select,
 			icon("chevron-down", "pointer-events-none col-start-1 row-start-1 mr-2.5 size-4 self-center justify-self-end text-gray-500 dark:text-gray-400"),
 		),

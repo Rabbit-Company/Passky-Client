@@ -44,6 +44,27 @@ export function portPair(name: string, sender: ExtensionPort["sender"]): [Extens
 export function fakeExtension(tab: ExtensionTab | null = { id: 7, url: "https://burrowgate.org/login" }) {
 	const local = new Map<string, unknown>();
 	const session = new Map<string, unknown>();
+	const storageListeners: Parameters<ExtensionApi["storage"]["onChanged"]["addListener"]>[0][] = [];
+	const changed = (area: string, changes: Record<string, { oldValue?: unknown; newValue?: unknown }>) => {
+		queueMicrotask(() => storageListeners.forEach((listener) => listener(changes, area)));
+	};
+	const setStored = (area: string, values: Map<string, unknown>, items: Record<string, unknown>) => {
+		const changes = Object.fromEntries(
+			Object.entries(items).map(([key, value]) => {
+				const oldValue = values.has(key) ? structuredClone(values.get(key)) : undefined;
+				const newValue = structuredClone(value);
+				values.set(key, newValue);
+				return [key, { oldValue, newValue }];
+			}),
+		);
+		changed(area, changes);
+	};
+	const removeStored = (area: string, values: Map<string, unknown>, key: string) => {
+		if (!values.has(key)) return;
+		const oldValue = structuredClone(values.get(key));
+		values.delete(key);
+		changed(area, { [key]: { oldValue } });
+	};
 	const alarms = new Map<string, number>();
 	const alarmListeners = listeners<{ name: string }>();
 	const connect = listeners<ExtensionPort>();
@@ -68,10 +89,12 @@ export function fakeExtension(tab: ExtensionTab | null = { id: 7, url: "https://
 
 	const api: ExtensionApi = {
 		storage: {
+			onChanged: { addListener: (listener) => void storageListeners.push(listener) },
 			local: {
-				get: async (key) => (local.has(key) ? { [key]: structuredClone(local.get(key)) } : {}),
-				set: async (items) => void Object.entries(items).forEach(([key, value]) => local.set(key, structuredClone(value))),
-				remove: async (key) => void local.delete(key),
+				get: async (key) =>
+					Object.fromEntries((Array.isArray(key) ? key : [key]).filter((name) => local.has(name)).map((name) => [name, structuredClone(local.get(name))])),
+				set: async (items) => void setStored("local", local, items),
+				remove: async (key) => void removeStored("local", local, key),
 			},
 			session: {
 				get: async (key) =>
@@ -80,8 +103,8 @@ export function fakeExtension(tab: ExtensionTab | null = { id: 7, url: "https://
 						: session.has(key)
 							? { [key]: structuredClone(session.get(key)) }
 							: {},
-				set: async (items) => void Object.entries(items).forEach(([key, value]) => session.set(key, structuredClone(value))),
-				remove: async (key) => void session.delete(key),
+				set: async (items) => void setStored("session", session, items),
+				remove: async (key) => void removeStored("session", session, key),
 			},
 		},
 		alarms: {

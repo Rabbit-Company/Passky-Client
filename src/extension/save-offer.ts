@@ -1,5 +1,10 @@
 import { brandMark } from "./brand-mark.ts";
 
+let shown: HTMLElement | null = null;
+
+/** Whether an offer is on the page already, because they all use the same corner. */
+export const offerShown = (): boolean => shown?.isConnected === true;
+
 export function saveOffer(options: { theme: "light" | "dark"; title: string; detail: string; save: string; dismiss: string; never: string }): {
 	element: HTMLElement;
 	save: HTMLButtonElement;
@@ -47,5 +52,6 @@ export function saveOffer(options: { theme: "light" | "dark"; title: string; det
 	choices.append(dismiss, never);
 	card.append(header, title, detail, save, choices);
 	shadow.append(style, card);
+	shown = element;
 	return { element, save, dismiss, never };
 }

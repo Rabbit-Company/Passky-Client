@@ -1,7 +1,10 @@
 import { fillCardFields } from "./fill-card.ts";
+import { fillIdentityFields, type IdentityFillOutcome } from "./fill-identity.ts";
+import { fillSshPublicKey, type SshPublicKeyFillOutcome } from "./fill-ssh.ts";
 import { fillCredentials, type FillOutcome } from "./fill.ts";
 import { readSettings } from "../core/settings.ts";
 import { ERRORS_KEY, extensionApi, LOCK_ALARM, SESSION_KEY, type ExtensionApi } from "./extension-api.ts";
+import { readBrowserHelp, setBrowserHelp } from "../extension/browser-help.ts";
 import { backgroundClipboard } from "../extension/clipboard-clear.ts";
 import { clearLoginSecrets } from "../extension/login-broker.ts";
 import { PASSKEY_ORIGINS, PASSKEY_SCRIPTS, PASSKEY_SITES_KEY, POPUP_PORT, type PasskeyRequest } from "../extension/passkey-messages.ts";
@@ -10,7 +13,7 @@ import type { PasskeyProvider, Platform, SsoDetection, WaitingPasskey } from "./
 import { localStore, type KeyValueStore } from "./storage.ts";
 import { webPlatform } from "./web.ts";
 
-export type ExtensionView = "popup" | "tab" | "passkey";
+export type ExtensionView = "popup" | "tab" | "passkey" | "create";
 
 async function waitingPasskey(api: ExtensionApi): Promise<WaitingPasskey | null> {
 	const [tab] = await api.tabs.query({ active: true, currentWindow: true });
@@ -95,6 +98,8 @@ function passkeyProvider(api: ExtensionApi): PasskeyProvider {
 
 function ssoDetection(api: ExtensionApi): SsoDetection {
 	return {
+		actions: () => readBrowserHelp(api),
+		setAction: (action, on) => setBrowserHelp(api, action, on),
 		async ignoredSites() {
 			const stored = (await api.storage.local.get(SSO_IGNORED_KEY))[SSO_IGNORED_KEY];
 			return Array.isArray(stored) ? stored.filter((site): site is string => typeof site === "string") : [];
@@ -173,9 +178,9 @@ export function extensionPlatform(api: ExtensionApi = extensionApi(), view: Exte
 		windowControls: null,
 		openInTab:
 			view === "popup"
-				? async () => {
+				? async (section) => {
 						await api.tabs.create({
-							url: api.runtime.getURL("index.html?view=tab"),
+							url: api.runtime.getURL(`index.html?view=tab${section === "transfer" ? "&section=transfer" : ""}`),
 						});
 						window.close();
 					}
@@ -223,11 +228,43 @@ export function extensionPlatform(api: ExtensionApi = extensionApi(), view: Exte
 					const outcome = result?.result;
 					return outcome === "filled" || outcome === "wrong-page" ? outcome : "no-fields";
 				},
-				async fill(username, password, expectedHost, code = "") {
+				async hasIdentityFields() {
+					const [result] = await api.scripting.executeScript({
+						target: { tabId },
+						func: fillIdentityFields as never,
+						args: ["check", ""],
+					});
+					return result?.result === "has-fields";
+				},
+				async fillIdentity(identity, expectedHost) {
+					const [result] = await api.scripting.executeScript({
+						target: { tabId },
+						func: fillIdentityFields as never,
+						args: [identity, expectedHost],
+					});
+					return (result?.result as IdentityFillOutcome | undefined) ?? "no-fields";
+				},
+				async hasSshPublicKeyField() {
+					const [result] = await api.scripting.executeScript({
+						target: { tabId },
+						func: fillSshPublicKey as never,
+						args: [null, ""],
+					});
+					return result?.result === "has-fields";
+				},
+				async fillSshPublicKey(publicKey, expectedHost) {
+					const [result] = await api.scripting.executeScript({
+						target: { tabId },
+						func: fillSshPublicKey as never,
+						args: [publicKey, expectedHost],
+					});
+					return (result?.result as SshPublicKeyFillOutcome | undefined) ?? "no-fields";
+				},
+				async fill(username, password, expectedHost, code = "", email = "") {
 					const [result] = await api.scripting.executeScript({
 						target: { tabId },
 						func: fillCredentials as never,
-						args: [username, password, expectedHost, code],
+						args: [username, password, expectedHost, code, email],
 					});
 					return (result?.result as FillOutcome | undefined) ?? "no-fields";
 				},

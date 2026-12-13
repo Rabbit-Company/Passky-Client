@@ -41,6 +41,23 @@ export function cardBrand(number: string): CardBrand {
 	return brandPatterns.find(([, pattern]) => pattern.test(digits))?.[0] ?? "unknown";
 }
 
+/** How checkout forms write the brand in a card type menu, in lower case with only letters and digits. */
+const brandSpellings: Record<CardBrand, string[]> = {
+	visa: ["visa", "visacard"],
+	mastercard: ["mastercard", "master", "mc"],
+	amex: ["americanexpress", "amex"],
+	discover: ["discover", "discovercard"],
+	diners: ["dinersclub", "diners", "dinersclubinternational"],
+	jcb: ["jcb"],
+	unionpay: ["unionpay", "chinaunionpay", "cup"],
+	maestro: ["maestro"],
+	unknown: [],
+};
+
+export function cardTypeNames(number: string): string[] {
+	return brandSpellings[cardBrand(number)];
+}
+
 export function luhnValid(number: string): boolean {
 	const digits = cardDigits(number);
 	if (!/^\d{12,19}$/.test(digits)) return false;

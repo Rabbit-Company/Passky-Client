@@ -7,6 +7,18 @@
 	"ssoDismiss": { "message": "Pas maintenant" },
 	"ssoNever": { "message": "Jamais pour ce site" },
 	"loginSuggestions": { "message": "Connexions Passky" },
+	"identitySuggestions": { "message": "Identités Passky" },
+	"sshSuggestions": { "message": "Clés SSH Passky" },
+	"sshPublicKey": { "message": "Clé publique SSH" },
+	"sshCreate": { "message": "Créer une clé SSH" },
+	"sshCreateHint": { "message": "Ouvrir l’éditeur de clés Passky" },
+	"loginOpen": { "message": "Ouvrir Passky" },
 	"loginSavePrompt": { "message": "Enregistrer la connexion pour" },
-	"loginReview": { "message": "Vérifier et enregistrer" }
+	"loginReview": { "message": "Vérifier et enregistrer" },
+	"loginCreate": { "message": "Créer un mot de passe fort" },
+	"loginCreateHint": { "message": "Enregistré dans Passky avant le remplissage" },
+	"loginUpdatePrompt": { "message": "Mettre à jour la connexion pour" },
+	"loginReviewUpdate": { "message": "Vérifier et mettre à jour" },
+	"cardSavePrompt": { "message": "Enregistrer cette carte dans Passky ?" },
+	"cardUpdatePrompt": { "message": "Mettre à jour cette carte dans Passky ?" }
 }

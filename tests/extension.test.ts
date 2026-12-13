@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import { manifest } from "../scripts/build.ts";
+import { readBrowserHelp, setBrowserHelp } from "../src/extension/browser-help.ts";
 import { clearScheduledClipboard, clipboardHash } from "../src/extension/clipboard-clear.ts";
 import { CLIPBOARD_ALARM, CLIPBOARD_KEY, ERRORS_KEY, LOCK_ALARM, SESSION_KEY, type ExtensionApi } from "../src/platform/extension-api.ts";
 import { extensionPlatform } from "../src/platform/extension.ts";
 import { fakeExtension } from "./support/extension.ts";
 import { fillCredentials } from "../src/platform/fill.ts";
 import {
-	installSsoCapture,
-	providerFrom,
+	SSO_CLEAR,
 	SSO_EXISTS,
 	SSO_IGNORE,
 	SSO_IGNORED_KEY,
@@ -17,9 +17,25 @@ import {
 	SSO_SCRIPT,
 	SSO_START,
 	SSO_THEME_KEY,
+	installSsoCapture,
+	providerFrom,
 } from "../src/extension/sso-capture.ts";
 import { readSsoOffer, ssoSaveBroker } from "../src/extension/sso-save.ts";
-import { installLoginAssistant, LOGIN_FILL, LOGIN_GET, LOGIN_OFFER, LOGIN_RETURN, LOGIN_SUBMIT } from "../src/extension/login-assistant.ts";
+import {
+	LOGIN_CREATE,
+	LOGIN_CREATE_READY,
+	LOGIN_FILL,
+	LOGIN_GET,
+	LOGIN_OFFER,
+	LOGIN_RETURN,
+	LOGIN_SUBMIT,
+	IDENTITY_FILL,
+	IDENTITY_GET,
+	SSH_CREATE,
+	SSH_FILL,
+	SSH_GET,
+	installLoginAssistant,
+} from "../src/extension/login-assistant.ts";
 
 const shadowRoots = new WeakMap<Element, ShadowRoot>();
 const originalAttachShadow = Element.prototype.attachShadow;
@@ -45,7 +61,23 @@ function fakeApi(
 	return fakeExtension(tab);
 }
 
+/** Page scripts capture nothing until they know what is turned on. */
+const settingsRead = () => Bun.sleep(5);
+
 describe("the extension platform", () => {
+	test("keeps rapid changes to different browser help switches", async () => {
+		const fake = fakeApi();
+		await Promise.all([setBrowserHelp({ ...fake.api }, "suggestLogins", false), setBrowserHelp({ ...fake.api }, "saveCards", false)]);
+		expect(await readBrowserHelp(fake.api)).toMatchObject({ suggestLogins: false, saveCards: false });
+	});
+
+	test("keeps existing browser help choices when changing one switch", async () => {
+		const fake = fakeApi();
+		fake.local.set("passky-browser-help", { suggestLogins: false, saveCards: false });
+		await setBrowserHelp(fake.api, "saveCards", true);
+		expect(await readBrowserHelp(fake.api)).toMatchObject({ suggestLogins: false, saveCards: true });
+	});
+
 	test("keeps the session in session storage and schedules the lock", async () => {
 		const fake = fakeApi();
 		const platform = extensionPlatform(fake.api);
@@ -99,7 +131,7 @@ describe("the extension platform", () => {
 			{
 				target: { tabId: 7 },
 				func: fillCredentials,
-				args: ["alice", "s3cret", "burrowgate.org", ""],
+				args: ["alice", "s3cret", "burrowgate.org", "", ""],
 			},
 		]);
 	});
@@ -114,8 +146,9 @@ describe("the extension platform", () => {
 		try {
 			expect(popup.compactOnly).toBe(true);
 			await popup.openInTab!();
-			expect(fake.opened).toEqual(["chrome-extension://passky-id/index.html?view=tab"]);
-			expect(closed).toEqual([true]);
+			await popup.openInTab!("transfer");
+			expect(fake.opened).toEqual(["chrome-extension://passky-id/index.html?view=tab", "chrome-extension://passky-id/index.html?view=tab&section=transfer"]);
+			expect(closed).toEqual([true, true]);
 		} finally {
 			window.close = close;
 		}
@@ -198,6 +231,7 @@ describe("SSO detection in the extension", () => {
 		fake.setSender({ id: "passky-id", tab: { id: 9, url: "https://app.passky.test/login" } });
 		ssoSaveBroker(fake.api);
 		const stop = installSsoCapture(fake.api);
+		await settingsRead();
 		try {
 			const button = document.createElement("button");
 			button.textContent = "Sign in with Google";
@@ -231,6 +265,7 @@ describe("SSO detection in the extension", () => {
 			if ((message as { type?: string }).type === SSO_EXISTS) respond(true);
 		});
 		const stop = installSsoCapture(fake.api);
+		await settingsRead();
 		try {
 			const button = document.createElement("button");
 			button.textContent = "Sign in with GitHub";
@@ -257,6 +292,7 @@ describe("SSO detection in the extension", () => {
 			throw new Error("Extension context invalidated.");
 		};
 		const stop = installSsoCapture(fake.api);
+		await settingsRead();
 		const stopLogin = installLoginAssistant(fake.api);
 		try {
 			const button = document.createElement("button");
@@ -346,6 +382,7 @@ describe("SSO detection in the extension", () => {
 		const fake = fakeApi();
 		fake.local.set(SSO_IGNORED_KEY, ["passky.test"]);
 		const stop = installSsoCapture(fake.api);
+		await settingsRead();
 		try {
 			const button = document.createElement("button");
 			button.textContent = "Sign in with Google";
@@ -354,6 +391,45 @@ describe("SSO detection in the extension", () => {
 			window.dispatchEvent(new Event("blur"));
 			window.dispatchEvent(new Event("focus"));
 			await Bun.sleep(0);
+			expect(document.documentElement.querySelector("div[style*='2147483647']")).toBeNull();
+		} finally {
+			stop();
+			sessionStorage.removeItem("passky-sso-pending");
+			document.body.replaceChildren();
+		}
+	});
+
+	test("does not offer to remember a provider when that is turned off", async () => {
+		const fake = fakeApi();
+		const asked: unknown[] = [];
+		fake.api.runtime.onMessage.addListener((message, _sender, respond) => {
+			asked.push((message as { type?: string }).type);
+			respond(false);
+		});
+		const help = extensionPlatform(fake.api).ssoDetection!;
+		await help.setAction("saveProviders", false);
+		const stop = installSsoCapture(fake.api);
+		await settingsRead();
+		try {
+			const button = document.createElement("button");
+			button.textContent = "Sign in with Google";
+			document.body.append(button);
+			button.click();
+			expect(sessionStorage.getItem("passky-sso-pending")).toBeNull();
+			expect(asked).not.toContain(SSO_START);
+
+			// Turned off after the click, before coming back.
+			await help.setAction("saveProviders", true);
+			await settingsRead();
+			button.click();
+			expect(asked).toContain(SSO_START);
+			await help.setAction("saveProviders", false);
+			window.dispatchEvent(new Event("blur"));
+			window.dispatchEvent(new Event("focus"));
+			await Bun.sleep(10);
+			expect(asked).toContain(SSO_CLEAR);
+			expect(asked).not.toContain(SSO_EXISTS);
+			expect(sessionStorage.getItem("passky-sso-pending")).toBeNull();
 			expect(document.documentElement.querySelector("div[style*='2147483647']")).toBeNull();
 		} finally {
 			stop();
@@ -399,6 +475,15 @@ describe("SSO detection in the extension", () => {
 	});
 });
 
+/** What Passky shows over the page: the button inside the field and the menu it opens. */
+function overField(roots: WeakMap<Element, ShadowRoot> = shadowRoots) {
+	const shadows = [...document.querySelectorAll("[popover=manual]")].map((host) => roots.get(host)!);
+	return {
+		button: shadows.find((root) => !root.querySelector(".panel"))?.querySelector("button") ?? null,
+		menu: shadows.find((root) => root.querySelector(".panel")) ?? null,
+	};
+}
+
 describe("login suggestions on websites", () => {
 	test("does not capture a Passky web vault master password", async () => {
 		const fake = fakeApi();
@@ -415,6 +500,7 @@ describe("login suggestions on websites", () => {
 		const script = document.createElement("script");
 		const app = document.createElement("div");
 		const stop = installLoginAssistant(fake.api);
+		await settingsRead();
 		try {
 			const form = document.createElement("form");
 			const username = document.createElement("input");
@@ -447,8 +533,9 @@ describe("login suggestions on websites", () => {
 		}
 	});
 
-	test("suppresses browser autocomplete when Passky has a matching login", async () => {
+	test("suppresses browser autocomplete when the menu opens by itself and Passky has a matching login", async () => {
 		const fake = fakeApi();
+		await setBrowserHelp(fake.api, "openMenu", true);
 		fake.api.runtime.onMessage.addListener((message, _sender, respond) => {
 			respond((message as { type?: string }).type === LOGIN_GET ? [{ id: 7, username: "test543", website: "expandtesting.com" }] : null);
 		});
@@ -457,11 +544,22 @@ describe("login suggestions on websites", () => {
 		input.name = "email";
 		document.body.append(input);
 		const stop = installLoginAssistant(fake.api);
+		await settingsRead();
 		try {
 			document.dispatchEvent(new Event("DOMContentLoaded"));
-			await Bun.sleep(0);
+			await Bun.sleep(5);
 			expect(input.autocomplete).toBe("off");
 			expect(input.dataset.passkyAutocomplete).toBe("");
+			input.focus();
+			await Bun.sleep(5);
+			expect(overField().menu).not.toBeNull();
+			input.value = "t";
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+			expect(overField().menu).toBeNull();
+			expect(input.autocomplete).toBe("off");
+			input.click();
+			await Bun.sleep(5);
+			expect(overField().menu).not.toBeNull();
 		} finally {
 			stop();
 			expect(input.hasAttribute("autocomplete")).toBe(false);
@@ -478,11 +576,199 @@ describe("login suggestions on websites", () => {
 		input.autocomplete = "email";
 		document.body.append(input);
 		const stop = installLoginAssistant(fake.api);
+		await settingsRead();
 		try {
 			document.dispatchEvent(new Event("DOMContentLoaded"));
 			await Bun.sleep(0);
 			expect(input.autocomplete).toBe("email");
 			expect(input.hasAttribute("data-passky-autocomplete")).toBe(false);
+		} finally {
+			stop();
+			document.body.replaceChildren();
+		}
+	});
+
+	test("offers identities in the fields of an address, but not in a sign-in or a newsletter", async () => {
+		const fake = fakeApi();
+		const filled: { id: number; marked: string | undefined }[] = [];
+		const originalRect = HTMLElement.prototype.getBoundingClientRect;
+		HTMLElement.prototype.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, right: 200, bottom: 30, width: 200, height: 30 }) as DOMRect;
+		fake.api.runtime.onMessage.addListener((message, _sender, respond) => {
+			const request = message as { type?: string; id?: number };
+			if (request.type === IDENTITY_FILL) filled.push({ id: request.id!, marked: document.querySelector<HTMLElement>("[data-passky-identity]")?.id });
+			respond(request.type === IDENTITY_GET ? [{ id: 4, title: "Home", detail: "Ana Novak, Ljubljana" }] : request.type === LOGIN_GET ? [] : true);
+		});
+		document.body.innerHTML = `<form><input id="name" name="full_name"><input id="street" name="address1" autocomplete="street-address"></form>
+			<form><input id="news" type="email" name="newsletter"></form>`;
+		const field = (id: string) => document.querySelector<HTMLInputElement>(`#${id}`)!;
+		const stop = installLoginAssistant(fake.api);
+		await settingsRead();
+		try {
+			field("news").focus();
+			await Bun.sleep(5);
+			expect(overField().button).toBeNull();
+
+			field("street").focus();
+			await Bun.sleep(5);
+			expect(overField().button).not.toBeNull();
+			overField().button!.click();
+			await Bun.sleep(5);
+			expect(overField().menu!.textContent).toContain("Passky identities");
+			expect(overField().menu!.textContent).toContain("Ana Novak, Ljubljana");
+			expect(field("street").autocomplete).toBe("off");
+			overField().menu!.querySelector<HTMLButtonElement>(".option")!.click();
+			await Bun.sleep(5);
+			expect(filled).toEqual([{ id: 4, marked: "street" }]);
+			expect(field("street").autocomplete).toBe("street-address");
+			expect(overField().button).toBeNull();
+		} finally {
+			stop();
+			HTMLElement.prototype.getBoundingClientRect = originalRect;
+			document.body.replaceChildren();
+		}
+	});
+
+	test("offers saved SSH keys and creation in a public key textarea", async () => {
+		const fake = fakeApi();
+		const actions: { type: string; id?: number; marked?: string }[] = [];
+		const originalRect = HTMLElement.prototype.getBoundingClientRect;
+		HTMLElement.prototype.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, right: 200, bottom: 60, width: 200, height: 60 }) as DOMRect;
+		fake.api.runtime.onMessage.addListener((message, _sender, respond) => {
+			const request = message as { type?: string; id?: number; target?: string };
+			if (request.type === SSH_FILL || request.type === SSH_CREATE)
+				actions.push({ type: request.type, id: request.id, marked: document.querySelector("#ssh-key")?.getAttribute("data-passky-ssh-target") ?? undefined });
+			respond(request.type === SSH_GET ? { keys: [{ id: 8, title: "CI key" }], canCreate: true } : true);
+		});
+		document.body.innerHTML = `<label for="ssh-key">Your SSH Public Key</label><textarea id="ssh-key" name="sshKey" autocomplete="on"></textarea>
+			<label for="private">SSH private key</label><textarea id="private"></textarea>`;
+		const publicField = document.querySelector<HTMLTextAreaElement>("#ssh-key")!;
+		const stop = installLoginAssistant(fake.api);
+		await settingsRead();
+		try {
+			document.querySelector<HTMLTextAreaElement>("#private")!.focus();
+			await Bun.sleep(5);
+			expect(overField().button).toBeNull();
+			publicField.focus();
+			await Bun.sleep(5);
+			expect(overField().button).not.toBeNull();
+			overField().button!.click();
+			await Bun.sleep(5);
+			expect(publicField.autocomplete).toBe("off");
+			const options = [...overField().menu!.querySelectorAll<HTMLButtonElement>(".option")];
+			expect(options.map((option) => option.textContent)).toEqual(["CCI keySSH public key›", "+Create a new SSH keyOpen the Passky key editor›"]);
+			options[0]!.click();
+			await Bun.sleep(5);
+			expect(actions[0]).toMatchObject({ type: SSH_FILL, id: 8, marked: expect.any(String) });
+			expect(publicField.hasAttribute("data-passky-ssh-target")).toBe(false);
+			expect(publicField.autocomplete).toBe("on");
+
+			publicField.blur();
+			publicField.focus();
+			await Bun.sleep(5);
+			overField().button!.click();
+			await Bun.sleep(5);
+			overField().menu!.querySelectorAll<HTMLButtonElement>(".option")[1]!.click();
+			await Bun.sleep(5);
+			expect(actions[1]?.type).toBe(SSH_CREATE);
+		} finally {
+			stop();
+			HTMLElement.prototype.getBoundingClientRect = originalRect;
+			document.body.replaceChildren();
+		}
+	});
+
+	test("opens the menu from the button or the down arrow and closes it with Escape or typing", async () => {
+		const fake = fakeApi();
+		const filled: number[] = [];
+		const escapes: string[] = [];
+		let logins = [1, 2].map((id) => ({ id, username: `account${id}`, website: "passky.org" }));
+		fake.api.runtime.onMessage.addListener((message, _sender, respond) => {
+			const request = message as { type?: string; id?: number };
+			if (request.type === LOGIN_FILL) filled.push(request.id!);
+			respond(request.type === LOGIN_GET ? logins : null);
+		});
+		document.body.innerHTML = `<form action="/login"><input id="user" type="email" autocomplete="username"><input id="note" type="text"></form>`;
+		const input = document.querySelector<HTMLInputElement>("#user")!;
+		const note = document.querySelector<HTMLInputElement>("#note")!;
+		let blurCount = 0;
+		input.addEventListener("blur", () => (blurCount += 1));
+		const stop = installLoginAssistant(fake.api);
+		await settingsRead();
+		const pageKeys = (event: KeyboardEvent) => void escapes.push(event.key);
+		document.addEventListener("keydown", pageKeys);
+		const press = async (key: string, target: Element = input) => {
+			target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+			await Bun.sleep(5);
+		};
+		const focus = async (field: HTMLInputElement) => {
+			field.focus();
+			field.click();
+			await Bun.sleep(5);
+		};
+		try {
+			await focus(input);
+			expect(overField().button?.title).toBe("Open Passky");
+			expect(overField().menu).toBeNull();
+			expect(input.autocomplete).toBe("username");
+
+			overField().button!.click();
+			await Bun.sleep(30);
+			expect(overField().menu?.textContent).toContain("account2");
+			expect(input.autocomplete).toBe("off");
+			expect(blurCount).toBe(1);
+			expect(document.activeElement === overField().menu?.host).toBe(true);
+			overField().button!.click();
+			await Bun.sleep(5);
+			expect(overField().menu).toBeNull();
+			expect(input.autocomplete).toBe("username");
+			expect(document.activeElement).toBe(input);
+
+			await press("ArrowDown");
+			expect(overField().menu).not.toBeNull();
+			await press("Escape");
+			expect(overField().menu).toBeNull();
+			expect(overField().button).not.toBeNull();
+			expect(escapes).toEqual([]);
+			await press("Escape");
+			expect(escapes).toEqual(["Escape"]);
+
+			await press("ArrowDown");
+			input.value = "a";
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+			expect(overField().menu).toBeNull();
+			expect(overField().button).not.toBeNull();
+
+			await focus(note);
+			expect(overField()).toEqual({ button: null, menu: null });
+
+			await focus(input);
+			logins = [];
+			overField().button!.click();
+			await Bun.sleep(5);
+			expect(overField()).toEqual({ button: null, menu: null });
+			expect(filled).toEqual([]);
+		} finally {
+			document.removeEventListener("keydown", pageKeys);
+			stop();
+			document.body.replaceChildren();
+		}
+	});
+
+	test("shows the button in a field that already has the cursor, inside the dialog of that field", async () => {
+		const fake = fakeApi();
+		fake.api.runtime.onMessage.addListener((message, _sender, respond) =>
+			respond((message as { type?: string }).type === LOGIN_GET ? [{ id: 7, username: "alice", website: "passky.org" }] : null),
+		);
+		document.body.innerHTML = `<dialog open><input type="email"></dialog>`;
+		document.querySelector("input")!.focus();
+		const stop = installLoginAssistant(fake.api);
+		await settingsRead();
+		try {
+			await Bun.sleep(5);
+			expect(document.querySelector("dialog > [popover=manual]")).not.toBeNull();
+			document.querySelector("dialog")!.remove();
+			await Bun.sleep(250);
+			expect(overField().button).toBeNull();
 		} finally {
 			stop();
 			document.body.replaceChildren();
@@ -518,6 +804,7 @@ describe("login suggestions on websites", () => {
 			if (request.type === LOGIN_RETURN) respond(null);
 		});
 		const stop = installLoginAssistant(fake.api);
+		await settingsRead();
 		try {
 			const input = document.createElement("input");
 			input.type = "email";
@@ -526,19 +813,21 @@ describe("login suggestions on websites", () => {
 			document.body.append(input, password);
 			input.focus();
 			input.click();
-			await Bun.sleep(0);
-			const dropdown = document.documentElement.querySelector<HTMLElement>("div[style*='2147483647']")!;
-			const menu = roots.get(dropdown)!;
-			expect(dropdown.shadowRoot).toBeNull();
+			await Bun.sleep(5);
+			expect(lookups).toBe(1);
+			overField(roots).button!.click();
+			await Bun.sleep(5);
+			const menu = overField(roots).menu!;
+			expect(menu.host.shadowRoot).toBeNull();
 			expect(menu.textContent).toContain("octocat");
 			expect(menu.querySelectorAll('button[role="option"]')).toHaveLength(4);
-			expect(lookups).toBe(1);
+			expect(lookups).toBe(2);
 			menu.querySelector("button")!.click();
 			expect(filled).toEqual([7]);
 			await Bun.sleep(0);
 			expect(focusedDuringFill).toBe(true);
 			expect(document.activeElement).not.toBe(password);
-			expect(document.documentElement.querySelector("div[style*='2147483647']")).toBeNull();
+			expect(document.querySelector("[popover=manual]")).toBeNull();
 			expect(await navigator.clipboard.readText()).toBe("123456");
 		} finally {
 			Element.prototype.attachShadow = attachShadow;
@@ -548,7 +837,7 @@ describe("login suggestions on websites", () => {
 		}
 	});
 
-	test("captures a submitted login but skips a sign-up form", async () => {
+	test("captures a submitted login and marks a sign-up form", async () => {
 		const fake = fakeApi();
 		const captured: unknown[] = [];
 		fake.api.runtime.onMessage.addListener((message, _sender, respond) => {
@@ -556,6 +845,7 @@ describe("login suggestions on websites", () => {
 			respond(null);
 		});
 		const stop = installLoginAssistant(fake.api);
+		await settingsRead();
 		try {
 			const form = document.createElement("form");
 			form.action = "https://app.passky.test/login";
@@ -571,7 +861,7 @@ describe("login suggestions on websites", () => {
 			expect(captured).toEqual([{ type: LOGIN_SUBMIT, username: "alice@example.com", password: "Secret-1" }]);
 			form.action = "https://app.passky.test/register";
 			form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-			expect(captured).toHaveLength(1);
+			expect(captured.pop()).toEqual({ type: LOGIN_SUBMIT, username: "alice@example.com", password: "Secret-1", signup: true });
 			form.action = "https://app.passky.test/login";
 			password.remove();
 			form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
@@ -595,6 +885,7 @@ describe("login suggestions on websites", () => {
 			respond(null);
 		});
 		const stop = installLoginAssistant(fake.api);
+		await settingsRead();
 		try {
 			const form = document.createElement("form");
 			form.name = "login";
@@ -616,7 +907,151 @@ describe("login suggestions on websites", () => {
 			expect(captured).toEqual([{ type: LOGIN_SUBMIT, username: "practice", password: "SuperSecretPassword!" }]);
 			form.action = "https://practice.expandtesting.com/register";
 			form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-			expect(captured).toHaveLength(1);
+			expect(captured[1]).toEqual({ type: LOGIN_SUBMIT, username: "practice", password: "SuperSecretPassword!", signup: true });
+		} finally {
+			stop();
+			document.body.replaceChildren();
+		}
+	});
+
+	test("captures a registration but no mistyped, changed or reset password", async () => {
+		const fake = fakeApi();
+		const captured: unknown[] = [];
+		fake.api.runtime.onMessage.addListener((message, _sender, respond) => {
+			if ((message as { type?: string }).type === LOGIN_SUBMIT) captured.push(message);
+			respond(null);
+		});
+		const stop = installLoginAssistant(fake.api);
+		await settingsRead();
+		const submit = (html: string) => {
+			document.body.innerHTML = html;
+			document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+			return captured.splice(0);
+		};
+		const email = `<input id="email" type="email" name="email" autocomplete="email" value="alice@example.com">`;
+		const repeated = (first: string, second: string) =>
+			`<input type="password" name="password" autocomplete="new-password" value="${first}"><input type="password" name="password_confirmation" autocomplete="new-password" value="${second}">`;
+		const signup = { type: LOGIN_SUBMIT, username: "alice@example.com", password: "Secret-1", signup: true };
+		try {
+			expect(submit(`<form method="POST" action="/form/submit">${email}${repeated("Secret-1", "Secret-1")}</form>`)).toEqual([signup]);
+			expect(submit(`<form action="/users">${email}<input type="password" autocomplete="new-password" value="Secret-1"></form>`)).toEqual([signup]);
+			expect(
+				submit(`<form action="/signup">${email}<input name="username" autocomplete="username" value="alice"><input type="password" value="Secret-1"></form>`),
+			).toEqual([{ ...signup, username: "alice", email: "alice@example.com", names: ["alice", "alice@example.com"] }]);
+
+			expect(submit(`<form action="/form/submit">${email}${repeated("Secret-1", "Secret-2")}</form>`)).toEqual([]);
+			expect(submit(`<form action="/reset-password">${email}${repeated("Secret-1", "Secret-1")}</form>`)).toEqual([]);
+			expect(
+				submit(
+					`<form action="/account">${email}<input type="password" autocomplete="current-password" value="Secret-0">${repeated("Secret-1", "Secret-1")}</form>`,
+				),
+			).toEqual([]);
+			expect(
+				submit(
+					`<form action="/account">${email}<input type="password" autocomplete="current-password" value="Secret-1"><input type="password" autocomplete="new-password" value="Secret-1"></form>`,
+				),
+			).toEqual([]);
+		} finally {
+			stop();
+			sessionStorage.removeItem("passky-login-username");
+			document.body.replaceChildren();
+		}
+	});
+
+	test("reads no password or username of a form that is not going to be saved", async () => {
+		const fake = fakeApi();
+		const captured: unknown[] = [];
+		fake.api.runtime.onMessage.addListener((message, _sender, respond) => {
+			if ((message as { type?: string }).type === LOGIN_SUBMIT) captured.push(message);
+			respond(null);
+		});
+		await setBrowserHelp(fake.api, "saveLogins", false);
+		const stop = installLoginAssistant(fake.api);
+		let read = 0;
+		const submit = (action: string, withPassword = true) => {
+			document.body.innerHTML = `<form action="${action}"><input type="email" value="alice@example.com">${withPassword ? '<input type="password">' : ""}</form>`;
+			const password = document.querySelector("input[type=password]");
+			if (password) Object.defineProperty(password, "value", { get: () => ((read += 1), "Secret-1") });
+			document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+			return captured.splice(0).length;
+		};
+		try {
+			// Before the settings are known.
+			expect(submit("/register")).toBe(0);
+			await settingsRead();
+			expect(submit("/login")).toBe(0);
+			expect(submit("/login", false)).toBe(0);
+			expect(sessionStorage.getItem("passky-login-username")).toBeNull();
+			expect(read).toBe(0);
+			expect(submit("/register")).toBe(1);
+
+			await setBrowserHelp(fake.api, "saveSignups", false);
+			await setBrowserHelp(fake.api, "saveLogins", true);
+			await settingsRead();
+			read = 0;
+			expect(submit("/register")).toBe(0);
+			expect(read).toBe(0);
+			expect(submit("/login")).toBe(1);
+		} finally {
+			stop();
+			sessionStorage.removeItem("passky-login-username");
+			document.body.replaceChildren();
+		}
+	});
+
+	test("offers to create a password only for a new account and passes on what the form says", async () => {
+		const fake = fakeApi();
+		const sent: { type?: string }[] = [];
+		let ready = true;
+		fake.api.runtime.onMessage.addListener((message, _sender, respond) => {
+			const type = (message as { type?: string }).type;
+			sent.push(message as { type?: string });
+			respond(type === LOGIN_CREATE_READY ? ready : type === LOGIN_GET ? [] : null);
+		});
+		const stop = installLoginAssistant(fake.api);
+		await settingsRead();
+		const menu = () => overField().menu;
+		const button = () => overField().button;
+		const focus = async (html: string) => {
+			(document.activeElement as HTMLElement | null)?.blur();
+			document.body.innerHTML = html;
+			const field = document.querySelector<HTMLInputElement>("[data-here]")!;
+			field.focus();
+			await Bun.sleep(5);
+			return field;
+		};
+		const signup = `<form action="/form/submit"><input type="email" name="email" value="alice@example.com"><input data-here type="password" maxlength="20" autocomplete="section-signup new-password"><input type="password" maxlength="16" autocomplete="section-signup new-password"></form>`;
+		try {
+			const field = await focus(signup);
+			button()!.click();
+			await Bun.sleep(5);
+			expect(menu()?.textContent).toContain("Create a strong password");
+			menu()!.querySelector<HTMLButtonElement>("button[role=option]")!.click();
+			expect(sent.at(-1)).toEqual({ type: LOGIN_CREATE, username: "", email: "alice@example.com", asks: ["email"], maxLength: 16 } as object);
+			expect(field.dataset.passkyCreate).toBe("");
+			expect(button()).toBeNull();
+
+			const typing = await focus(signup);
+			for (const value of ["M", "", "N"]) {
+				typing.value = value;
+				typing.dispatchEvent(new Event("input", { bubbles: true }));
+				await Bun.sleep(5);
+				expect(button() === null).toBe(value !== "");
+			}
+
+			await focus(`<form action="/login"><input type="email"><input data-here type="password"></form>`);
+			expect(button()).toBeNull();
+			await focus(
+				`<form action="/reset-password"><input data-here type="password" autocomplete="new-password"><input type="password" autocomplete="new-password"></form>`,
+			);
+			expect(button()).toBeNull();
+			await focus(
+				`<form action="/account"><input type="password" autocomplete="current-password"><input data-here type="password" autocomplete="new-password"></form>`,
+			);
+			expect(button()).toBeNull();
+			ready = false;
+			await focus(signup);
+			expect(button()).toBeNull();
 		} finally {
 			stop();
 			document.body.replaceChildren();
@@ -632,6 +1067,7 @@ describe("login suggestions on websites", () => {
 			respond(type === LOGIN_RETURN ? { website: "passky.test", username: "alice@example.com" } : true);
 		});
 		const stop = installLoginAssistant(fake.api);
+		await settingsRead();
 		try {
 			document.dispatchEvent(new Event("DOMContentLoaded"));
 			await Bun.sleep(0);
@@ -658,6 +1094,7 @@ describe("login suggestions on websites", () => {
 			else respond(null);
 		});
 		const stop = installLoginAssistant(fake.api);
+		await settingsRead();
 		try {
 			document.dispatchEvent(new Event("DOMContentLoaded"));
 			await Bun.sleep(650);
@@ -679,6 +1116,7 @@ describe("login suggestions on websites", () => {
 			respond(type === LOGIN_RETURN && submitted ? { website: "passky.test", username: "alice@example.com" } : true);
 		});
 		const stop = installLoginAssistant(fake.api);
+		await settingsRead();
 		try {
 			const form = document.createElement("form");
 			const username = document.createElement("input");
@@ -772,7 +1210,29 @@ describe("the manifests", () => {
 					{ message: string }
 				>;
 				expect(Object.keys(messages).sort()).toEqual(
-					[...keys, "ssoDismiss", "ssoSaveAction", "ssoSavePrompt", "ssoSaveHint", "ssoNever", "loginSuggestions", "loginSavePrompt", "loginReview"].sort(),
+					[
+						...keys,
+						"ssoDismiss",
+						"ssoSaveAction",
+						"ssoSavePrompt",
+						"ssoSaveHint",
+						"ssoNever",
+						"loginSuggestions",
+						"identitySuggestions",
+						"sshSuggestions",
+						"sshPublicKey",
+						"sshCreate",
+						"sshCreateHint",
+						"loginOpen",
+						"loginSavePrompt",
+						"loginReview",
+						"loginCreate",
+						"loginCreateHint",
+						"loginUpdatePrompt",
+						"loginReviewUpdate",
+						"cardSavePrompt",
+						"cardUpdatePrompt",
+					].sort(),
 				);
 				expect(messages.name!.message.length).toBeLessThanOrEqual(75);
 				expect(messages.description!.message.length).toBeLessThanOrEqual(132);

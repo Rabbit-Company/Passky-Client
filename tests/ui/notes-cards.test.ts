@@ -159,7 +159,7 @@ describe.skipIf(serverMissing)("payment cards", () => {
 		await start();
 		rowNamed("Travel card")!.click();
 
-		await until(() => root.textContent?.includes("hidden until you confirm your master password") === true);
+		await until(() => root.textContent?.includes("hidden until you confirm it is you") === true);
 		expect(root.querySelector("article")!.textContent).toContain("Ana Novak");
 		expect(root.innerHTML).not.toContain("4242 4242 4242 4242");
 
@@ -172,7 +172,53 @@ describe.skipIf(serverMissing)("payment cards", () => {
 		await until(() => root.textContent?.includes("4242 4242 4242 4242") === true);
 		expect(root.textContent).toContain("Security code");
 		expect(root.textContent).toContain("PIN");
+		expect(root.textContent).toContain("321");
 		expect(root.textContent).not.toContain("9876");
+	});
+
+	test("copy the number without spaces and hide on request or after a minute", async () => {
+		await account.add(
+			emptyEntry({
+				website: "Travel card",
+				kind: "card",
+				data: JSON.stringify({ cardholder: "", number: "4242424242424242", expMonth: "03", expYear: "2031", cvv: "321", pin: "" }),
+			}),
+		);
+		await start();
+		const copied: string[] = [];
+		context.copySecret = async (text) => (copied.push(text), true);
+		const shown = () => root.textContent?.includes("4242 4242 4242 4242") === true;
+		const show = async () => {
+			buttonNamed(root, "Show card details")!.click();
+			await confirmPassword();
+			await until(shown);
+		};
+		rowNamed("Travel card")!.click();
+		await until(() => buttonNamed(root, "Show card details") !== undefined);
+
+		const setTimer = window.setTimeout;
+		const minuteTimers: (() => void)[] = [];
+		window.setTimeout = ((callback: () => void, delay?: number) => {
+			if (delay === 60_000) minuteTimers.push(callback);
+			return setTimer(callback, delay);
+		}) as typeof window.setTimeout;
+		try {
+			await show();
+			buttonNamed(root, "Copy Card number")!.click();
+			await until(() => copied.length === 1);
+			expect(copied).toEqual(["4242424242424242"]);
+
+			buttonNamed(root, "Hide card details")!.click();
+			expect(shown()).toBe(false);
+			expect(root.textContent).not.toContain("321");
+
+			await show();
+			minuteTimers.at(-1)!();
+			expect(shown()).toBe(false);
+			expect(buttonNamed(root, "Show card details")).toBeDefined();
+		} finally {
+			window.setTimeout = setTimer;
+		}
 	});
 
 	test("are marked when expired and need the master password to edit", async () => {
@@ -230,6 +276,12 @@ describe.skipIf(serverMissing)("filling a card from the popup", () => {
 		try {
 			await start({ name: "extension", currentTab: async () => tab });
 			await until(() => root.querySelector("section[aria-label='Fill a card on shop.example.com']") !== null);
+			const suggestion = root.querySelector("section[aria-label='Fill a card on shop.example.com']")!;
+			const cardRow = suggestion.querySelector<HTMLButtonElement>("li > button")!;
+			expect(cardRow.textContent).toContain("Travel card");
+			cardRow.click();
+			await until(() => root.querySelector("article h2")?.textContent === "Travel card");
+			expect(filled).toHaveLength(0);
 
 			buttonNamed(root, "Fill Travel card")!.click();
 			await confirmPassword();
@@ -241,6 +293,7 @@ describe.skipIf(serverMissing)("filling a card from the popup", () => {
 					expMonth: "03",
 					expYear: "2031",
 					cvv: "321",
+					types: ["visa", "visacard"],
 				},
 				host: "shop.example.com",
 			});

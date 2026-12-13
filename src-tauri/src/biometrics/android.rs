@@ -69,8 +69,10 @@ async fn seal(app: &AppHandle, keys: &str) -> Result<String, String> {
 		.ok_or_else(|| "failed".to_string())
 }
 
-async fn open(app: &AppHandle, sealed: &str) -> Result<String, String> {
-	let opened = native(app, "biometricOpen", json!({ "sealed": sealed })).await?;
+/** Without a title, the prompt says that it unlocks Passky. */
+async fn open(app: &AppHandle, sealed: &str, title: Option<String>) -> Result<String, String> {
+	let payload = json!({ "sealed": sealed, "title": title.unwrap_or_default() });
+	let opened = native(app, "biometricOpen", payload).await?;
 	opened
 		.get("text")
 		.and_then(Value::as_str)
@@ -116,7 +118,7 @@ pub async fn biometric_enable(
 ) -> Result<(), String> {
 	drop(progress);
 	let sealed = seal(&app, &keys).await?;
-	if open(&app, &sealed).await? != keys {
+	if open(&app, &sealed, None).await? != keys {
 		return Err("failed".into());
 	}
 	state
@@ -131,11 +133,12 @@ pub async fn biometric_unlock(
 	app: AppHandle,
 	state: State<'_, Biometrics>,
 	progress: Channel<Progress>,
+	title: Option<String>,
 ) -> Result<String, String> {
 	drop(progress);
 	let sealed = state.vault.keys(now()).await.map_err(vault_error)?;
 
-	match open(&app, &sealed).await {
+	match open(&app, &sealed, title).await {
 		Err(reason) if reason == "invalidated" => {
 			state.vault.forget_keys().await.map_err(vault_error)?;
 			Err(reason)

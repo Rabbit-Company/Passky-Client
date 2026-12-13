@@ -11,15 +11,18 @@ const originalRect = HTMLElement.prototype.getBoundingClientRect;
 
 beforeEach(() => {
 	HTMLElement.prototype.getBoundingClientRect = function () {
+		const position = this.closest("[data-offscreen]")?.getAttribute("data-offscreen");
+		const left = position === "left" ? -10_000 : position === "right" ? 10_000 : 0;
+		const top = position === "below" ? 10_000 : 0;
 		return {
 			width: this.dataset.size === "tiny" ? 1 : 200,
 			height: this.dataset.size === "tiny" ? 1 : 30,
-			top: 0,
-			left: 0,
-			right: 200,
-			bottom: 30,
-			x: 0,
-			y: 0,
+			top,
+			left,
+			right: left + 200,
+			bottom: top + 30,
+			x: left,
+			y: top,
 			toJSON: () => ({}),
 		} as DOMRect;
 	};
@@ -93,6 +96,45 @@ describe("filling a page", () => {
 		expect(events).toEqual(["input", "change"]);
 	});
 
+	test("reads grouped autocomplete tokens and leaves other standard fields alone", () => {
+		visit("https://accounts.example.com/login");
+		const form = page(`<form>
+			<input id="card" autocomplete="cc-number" name="account_number">
+			<input id="user" autocomplete="section-login username webauthn">
+			<input id="pass" type="password" autocomplete="section-login current-password">
+			<input id="code" autocomplete="section-login one-time-code">
+		</form>`);
+
+		expect(fillCredentials("alice", "s3cret", "accounts.example.com", "123456")).toBe("filled-code");
+		expect(["#card", "#user", "#pass", "#code"].map(form.value)).toEqual(["", "alice", "s3cret", "123456"]);
+	});
+
+	test("uses the original one-time-code hint while browser autocomplete is suppressed", () => {
+		visit("https://accounts.example.com/login");
+		const form = page(`<input id="code" autocomplete="off" data-passky-autocomplete="section-login one-time-code">`);
+		expect(fillCredentials("", "", "accounts.example.com", "123456")).toBe("filled-code");
+		expect(form.value("#code")).toBe("123456");
+	});
+
+	test("puts the email only into a field that asks for one", () => {
+		visit("https://example.com/");
+		const filled = (field: string) => {
+			const form = page(`<form><input id="field" ${field}><input type="password" id="password"></form>`);
+			fillCredentials("alice", "s3cret", "example.com", "", "alice@example.com");
+			return form.value("#field");
+		};
+		for (const field of [
+			'type="email"',
+			'type="email" autocomplete="username"',
+			'name="user[email]"',
+			'name="login" autocomplete="email"',
+			'placeholder="E-mail"',
+		])
+			expect(filled(field)).toBe("alice@example.com");
+		for (const field of ['name="username"', 'name="login"', 'name="login" placeholder="Username or email"', 'autocomplete="username"'])
+			expect(filled(field)).toBe("alice");
+	});
+
 	test("prefers the login password over new or repeated ones", () => {
 		visit("https://example.com/");
 		const form = page(
@@ -141,6 +183,33 @@ describe("filling a page", () => {
 		expect([form.value("#trap"), form.value("#tiny"), form.value("#off"), form.value("#ghost")]).toEqual(["", "", "", ""]);
 		expect(form.value("#real")).toBe("alice");
 		expect(form.value("#pass")).toBe("s3cret");
+	});
+
+	test("skips fields inside transparent or hidden containers", () => {
+		visit("https://example.com/");
+		const form = page(`
+			<form>
+				<div style="opacity: 0"><input id="decoy-user" autocomplete="username"><input id="decoy-pass" type="password" autocomplete="current-password"></div>
+				<div aria-hidden="true"><input id="aria-user" autocomplete="username"><input id="aria-pass" type="password" autocomplete="current-password"></div>
+				<input id="user" autocomplete="username"><input id="pass" type="password" autocomplete="current-password">
+			</form>`);
+
+		expect(fillCredentials("alice", "s3cret", "example.com")).toBe("filled");
+		expect([form.value("#decoy-user"), form.value("#decoy-pass"), form.value("#aria-user"), form.value("#aria-pass")]).toEqual(["", "", "", ""]);
+		expect([form.value("#user"), form.value("#pass")]).toEqual(["alice", "s3cret"]);
+	});
+
+	test("skips login fields moved off the page", () => {
+		visit("https://example.com/");
+		const form = page(`
+			<form data-offscreen="left"><input id="decoy-user" autocomplete="username"><input id="decoy-pass" type="password" autocomplete="current-password"></form>
+			<form data-offscreen="right"><input id="right-user" autocomplete="username"><input id="right-pass" type="password" autocomplete="current-password"></form>
+			<form data-offscreen="below"><input id="below-user" autocomplete="username"><input id="below-pass" type="password" autocomplete="current-password"></form>
+			<form><input id="user" autocomplete="username"><input id="pass" type="password" autocomplete="current-password"></form>`);
+
+		expect(fillCredentials("alice", "s3cret", "example.com")).toBe("filled");
+		expect(["#decoy-user", "#decoy-pass", "#right-user", "#right-pass", "#below-user", "#below-pass"].map(form.value)).toEqual(["", "", "", "", "", ""]);
+		expect([form.value("#user"), form.value("#pass")]).toEqual(["alice", "s3cret"]);
 	});
 
 	test("never fills fields that come after the password", () => {
@@ -200,6 +269,31 @@ describe("filling a page", () => {
 
 		expect(fillCredentials("alice", "s3cret", "example.com", "123456")).toBe("filled-code");
 		expect([form.value("#user"), form.value("#pass"), form.value("#code")]).toEqual(["alice", "s3cret", "123456"]);
+	});
+
+	test("keeps a login code in the login form and autocomplete section", () => {
+		visit("https://example.com/");
+		const form = page(`<form>
+			<input id="user" autocomplete="section-login username">
+			<input id="pass" type="password" autocomplete="section-login current-password">
+			<input id="wrong-section" autocomplete="section-other one-time-code">
+		</form>
+		<form><input id="wrong-form" autocomplete="one-time-code"></form>`);
+		expect(fillCredentials("alice", "s3cret", "example.com", "123456")).toBe("filled");
+		expect(["#user", "#pass", "#wrong-section", "#wrong-form"].map(form.value)).toEqual(["alice", "s3cret", "", ""]);
+	});
+
+	test("keeps login fields in their autocomplete group", () => {
+		visit("https://example.com/");
+		const form = page(`<form>
+			<input id="wrong-user" autocomplete="section-checkout billing username">
+			<input id="user" autocomplete="section-checkout shipping username">
+			<input id="pass" type="password" autocomplete="section-checkout shipping current-password">
+			<input id="wrong-code" autocomplete="section-checkout billing one-time-code">
+			<input id="code" autocomplete="section-checkout shipping one-time-code">
+		</form>`);
+		expect(fillCredentials("alice", "s3cret", "example.com", "123456")).toBe("filled-code");
+		expect(["#wrong-user", "#user", "#pass", "#wrong-code", "#code"].map(form.value)).toEqual(["", "alice", "s3cret", "", "123456"]);
 	});
 
 	test("fills the authenticator code on its own page", () => {

@@ -7,6 +7,18 @@
 	"ssoDismiss": { "message": "Ne zdaj" },
 	"ssoNever": { "message": "Nikoli za to spletno mesto" },
 	"loginSuggestions": { "message": "Prijave Passky" },
+	"identitySuggestions": { "message": "Identitete Passky" },
+	"sshSuggestions": { "message": "Passky ključi SSH" },
+	"sshPublicKey": { "message": "Javni ključ SSH" },
+	"sshCreate": { "message": "Ustvari nov ključ SSH" },
+	"sshCreateHint": { "message": "Odpri urejevalnik ključev Passky" },
+	"loginOpen": { "message": "Odpri Passky" },
 	"loginSavePrompt": { "message": "Shrani prijavo za" },
-	"loginReview": { "message": "Preglej in shrani" }
+	"loginReview": { "message": "Preglej in shrani" },
+	"loginCreate": { "message": "Ustvari močno geslo" },
+	"loginCreateHint": { "message": "Pred izpolnitvijo se shrani v Passky" },
+	"loginUpdatePrompt": { "message": "Posodobi prijavo za" },
+	"loginReviewUpdate": { "message": "Preglej in posodobi" },
+	"cardSavePrompt": { "message": "Shranim to kartico v Passky?" },
+	"cardUpdatePrompt": { "message": "Posodobim to kartico v Passky?" }
 }

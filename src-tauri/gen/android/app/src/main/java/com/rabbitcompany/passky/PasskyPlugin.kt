@@ -176,6 +176,7 @@ class PasskyPlugin(private val activity: Activity) : Plugin(activity) {
             answer.put("package", intent.getStringExtra(PasskyAutofillService.EXTRA_PACKAGE))
             answer.put("label", intent.getStringExtra(PasskyAutofillService.EXTRA_LABEL))
             answer.put("domain", intent.getStringExtra(PasskyAutofillService.EXTRA_DOMAIN))
+            answer.put("asksEmail", intent.getBooleanExtra(PasskyAutofillService.EXTRA_ASKS_EMAIL, false))
         }
         invoke.resolve(answer)
     }

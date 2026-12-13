@@ -27,7 +27,7 @@ function storedPasskeys(context: Context): StoredPasskey[] {
 	return context.account!.entries.filter((entry) => entry.kind === "passkey").flatMap((entry) => readPasskey(entry.data) ?? []);
 }
 
-function siteCard(site: string, origin: string): HTMLElement {
+export function siteCard(site: string, origin: string): HTMLElement {
 	return h(
 		"div",
 		{

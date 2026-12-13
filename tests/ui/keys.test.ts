@@ -103,6 +103,7 @@ describe.skipIf(serverMissing)("the new item menu", () => {
 			"PGP key",
 			"Secure note",
 			"Payment card",
+			"Identity",
 		]);
 		expect(add.getAttribute("aria-expanded")).toBe("true");
 
@@ -153,7 +154,7 @@ describe.skipIf(serverMissing)("SSH keys", () => {
 		await until(() => root.textContent?.includes("SHA256:") === true);
 		expect(metaParts(root)).toContainEqual(["SSH key", "ECDSA P-384"]);
 		expect(root.textContent).toContain("no passphrase");
-		expect(root.textContent).toContain("Hidden until you confirm your master password");
+		expect(root.textContent).toContain("Hidden until you confirm it is you");
 		expect(root.textContent).not.toContain("OPENSSH PRIVATE KEY");
 	});
 
@@ -232,7 +233,7 @@ describe.skipIf(serverMissing)("SSH keys", () => {
 		await until(() => platform.copied.includes(key.publicKey));
 	});
 
-	test("are never suggested for filling", async () => {
+	test("are not suggested as logins", async () => {
 		const owner = await signedIn();
 		const key = await generateSshKey("");
 		await owner.add({
@@ -265,6 +266,67 @@ describe.skipIf(serverMissing)("SSH keys", () => {
 		await Bun.sleep(100);
 
 		expect(tabRoot.textContent).not.toContain("Suggested for");
+	});
+
+	test("offers the public key in the popup and sends only that key to the page", async () => {
+		const owner = await signedIn();
+		const key = await generateSshKey("ci");
+		await owner.add({
+			website: "CI key",
+			username: "",
+			password: "",
+			message: "",
+			folder: "",
+			favorite: false,
+			otp: "",
+			kind: "ssh-key",
+			data: JSON.stringify({ publicKey: key.publicKey, privateKey: key.privateKey }),
+		});
+		const filled: { publicKey: string; host: string }[] = [];
+		const tabRoot = document.createElement("div");
+		document.body.replaceChildren(tabRoot);
+		const close = window.close;
+		const closed: boolean[] = [];
+		window.close = () => void closed.push(true);
+		try {
+			const tabContext = await startApp(
+				tabRoot,
+				testPlatform({
+					name: "extension",
+					currentTab: async () => ({
+						url: "https://autofill.me/form/ssh-key-generator",
+						fill: async () => "filled" as FillOutcome,
+						hasSshPublicKeyField: async () => true,
+						fillSshPublicKey: async (publicKey, host) => (filled.push({ publicKey, host }), "filled" as const),
+					}),
+				}),
+				"10.0.0",
+			);
+			tabContext.setAccount(owner);
+			tabContext.show({ name: "main", section: "vault" });
+			await until(() => tabRoot.querySelector("section[aria-label='Fill an SSH public key on autofill.me']") !== null);
+			const suggestion = tabRoot.querySelector("section[aria-label='Fill an SSH public key on autofill.me']")!;
+			suggestion.querySelector<HTMLButtonElement>("li > button")!.click();
+			await until(() => tabRoot.querySelector("article h2")?.textContent === "CI key");
+			expect(filled).toHaveLength(0);
+			buttonNamed(suggestion, "Fill CI key")!.click();
+			await until(() => closed.length === 1);
+			expect(filled).toEqual([{ publicKey: key.publicKey.trim(), host: "autofill.me" }]);
+			expect(closed).toEqual([true]);
+		} finally {
+			window.close = close;
+		}
+	});
+
+	test("opens the SSH key editor from the extension creation tab", async () => {
+		const owner = await signedIn();
+		const tabRoot = document.createElement("div");
+		document.body.replaceChildren(tabRoot);
+		const tabContext = await startApp(tabRoot, testPlatform({ name: "extension" }), "10.0.0", { newSshKey: true });
+		tabContext.setAccount(owner);
+		tabContext.show({ name: "main", section: "vault" });
+		await until(() => openDialog()?.querySelector("input[name=key-name]") !== null);
+		expect(openDialog().textContent).toContain("Add SSH key");
 	});
 });
 

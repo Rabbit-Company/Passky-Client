@@ -64,10 +64,15 @@ The `latest` tag follows the main branch. To stay on releases, use a version tag
 
 ## Features
 
-- **One vault for everything:** logins, passkeys, SSH keys, PGP keys, secure notes and payment cards, all encrypted on your device.
+- **One vault for everything:** logins, passkeys, SSH keys, PGP keys, secure notes, payment cards and identities, all encrypted on your device.
 - **Passkeys:** create and sign in with passkeys in Chrome, Firefox and on Android.
-- **Autofill:** fill logins, two factor codes and payment cards with the browser extension, and logins in Android apps and browsers. Browser sign-in help shows saved logins when you select a login field.
-- **SSO reminders:** save which provider you use for a site without storing a fake password. Browser sign-in help offers to save provider and password sign-ins, with a choice to stop offers for a site. You can remove ignored sites in Settings.
+- **Autofill:** fill logins, two factor codes and payment cards with the browser extension, and logins in Android apps and browsers. Website help puts a Passky button into login fields when you have a saved login for the site, and into fields for an SSH public key. Click it or press the down arrow to choose one. In Settings you choose which of its actions are on, such as filling or copying two factor codes, and whether the menu opens without the button.
+- **Identities:** keep your name, contact details and addresses, and let the browser extension fill them into checkout and contact forms, from the Passky button in the field or from its popup. It also knows separate fields for the house number and the country code of a phone number. Tax, national ID, passport and driving licence numbers can be kept too, but are never filled into websites.
+- **Custom fields:** add your own fields to logins, cards, identities, notes and keys, such as a member number or a door code. A field can be a single line, several lines or a date. The values of hidden ones are shown as dots and are not searched. They come along when you import from other password managers, and are never filled into websites.
+- **Username and email:** a login can keep both, and Passky fills the one that the website asks for.
+- **New accounts:** let the browser extension create a strong password when you register. Passky saves the login first and fills the website after that, so the password is never lost. When you sign in with a changed password, it offers to update the saved login.
+- **Saving cards:** when you pay on a website, the browser extension offers to save the card, or to update the saved one when its expiry date is new. Payment fields that belong to another company inside the page, such as Stripe, are not supported.
+- **SSO reminders:** save which provider you use for a site without storing a fake password. Website help offers to save provider sign-ins, password sign-ins and new accounts, with a choice to stop offers for a site. You can remove ignored sites in Settings.
 - **Built-in authenticator:** keep the two factor codes of your logins next to their passwords.
 - **SSH agent:** use your SSH keys from Passky with ssh and Git on Windows, macOS and Linux, and with PuTTY, WinSCP and MobaXterm on Windows, with an approval for every use.
 - **Unlock with biometrics:** fingerprint on Android and Linux, Windows Hello on Windows, Touch ID on macOS.

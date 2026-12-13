@@ -16,6 +16,7 @@ import type { KdfPins } from "./kdf-pins.ts";
 import type { VaultAnchors } from "./vault-anchors.ts";
 import type { KeyValueStore } from "../platform/storage.ts";
 import type { AccountSnapshot } from "./snapshot.ts";
+import { withIdentityKind } from "./identities.ts";
 import { entryTitle, withLoginName } from "./login-name.ts";
 
 export function sessionEnded(error: unknown): boolean {
@@ -123,6 +124,8 @@ export abstract class Account {
 	protected decrypted: StoredEntry[] = [];
 	protected damagedIds: number[] = [];
 	private pendingFolders = new Set<string>();
+	/** Called after the entries were replaced, such as after a change or a refresh. */
+	onEntriesChanged: (() => void) | null = null;
 
 	protected constructor(
 		readonly server: string,
@@ -240,7 +243,7 @@ export abstract class Account {
 		const vault = await this.decryptRows(encrypted.map((entry, index) => ({ ...entry, id: index + 1 })));
 
 		return {
-			entries: vault.entries.map(({ id: _, ...entry }) => entry),
+			entries: vault.entries.map(({ id: _, ...entry }) => withIdentityKind(entry)),
 			failed: vault.damaged.length,
 		};
 	}
@@ -261,9 +264,10 @@ export abstract class Account {
 		if (this.locked) return;
 
 		const vault = await this.decryptRows(rows);
-		this.decrypted = sortEntries(vault.entries);
+		this.decrypted = sortEntries(vault.entries.map(withIdentityKind));
 		this.damagedIds = vault.damaged;
 		for (const entry of this.decrypted) this.pendingFolders.delete(entry.folder);
+		this.onEntriesChanged?.();
 	}
 
 	protected abstract decryptRows(rows: StoredEncryptedEntry[]): Promise<{ entries: StoredEntry[]; damaged: number[] }>;
@@ -272,6 +276,13 @@ export abstract class Account {
 	abstract unlock(password: string): Promise<boolean>;
 	abstract unlockWith(keys: unknown): Promise<boolean>;
 	abstract refresh(): Promise<void>;
+
+	/** Loads the vault unless the server says that nothing changed. Returns whether it was loaded. */
+	async refreshIfChanged(): Promise<boolean> {
+		await this.refresh();
+		return true;
+	}
+
 	abstract add(entry: Entry): Promise<void>;
 	abstract update(id: number, entry: Entry): Promise<void>;
 	abstract remove(id: number): Promise<void>;

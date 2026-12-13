@@ -4,7 +4,9 @@ import type { SecurityKeys } from "../core/account.ts";
 import type { ExportFile } from "../core/exporters.ts";
 import type { PasskeyAnswer, PasskeyRequest } from "../extension/passkey-messages.ts";
 import type { FillOutcome } from "./fill.ts";
+import type { BrowserHelp, BrowserHelpAction } from "../extension/browser-help.ts";
 import type { CardFill } from "./fill-card.ts";
+import type { IdentityFill, IdentityFillOutcome } from "./fill-identity.ts";
 import type { KeyValueStore } from "./storage.ts";
 
 export interface SessionStore {
@@ -15,9 +17,13 @@ export interface SessionStore {
 
 export interface BrowserTab {
 	url: string;
-	fill(username: string, password: string, expectedHost: string, code?: string): Promise<FillOutcome>;
+	fill(username: string, password: string, expectedHost: string, code?: string, email?: string): Promise<FillOutcome>;
 	hasCardFields?(): Promise<boolean>;
 	fillCard?(card: CardFill, expectedHost: string): Promise<FillOutcome>;
+	hasIdentityFields?(): Promise<boolean>;
+	fillIdentity?(identity: IdentityFill, expectedHost: string): Promise<IdentityFillOutcome>;
+	hasSshPublicKeyField?(): Promise<boolean>;
+	fillSshPublicKey?(publicKey: string, expectedHost: string): Promise<"filled" | "no-fields" | "wrong-page">;
 }
 
 export interface SshAgentStatus {
@@ -78,11 +84,14 @@ export class BiometricError extends Error {
 	}
 }
 
+/** What the system prompt says the fingerprint is for: opening the vault, or showing something sensitive in an open one. */
+export type BiometricPurpose = "unlock" | "confirm";
+
 export interface Biometrics {
 	method: BiometricMethod;
 	status(): Promise<BiometricStatus>;
 	enable(snapshot: unknown, onProgress: (progress: BiometricProgress) => void): Promise<void>;
-	unlock(onProgress: (progress: BiometricProgress) => void): Promise<unknown>;
+	unlock(onProgress: (progress: BiometricProgress) => void, purpose: BiometricPurpose): Promise<unknown>;
 	renew(snapshot: unknown): Promise<void>;
 	cancel(): Promise<void>;
 	disable(): Promise<void>;
@@ -103,6 +112,9 @@ export interface PermissionToggle {
 export interface SsoDetection extends PermissionToggle {
 	ignoredSites(): Promise<string[]>;
 	forgetSite(site: string): Promise<void>;
+	/** What Passky may do on websites while the help is on. */
+	actions(): Promise<BrowserHelp>;
+	setAction(action: BrowserHelpAction, on: boolean): Promise<void>;
 }
 
 export interface PasskeyProvider extends PermissionToggle {
@@ -124,6 +136,8 @@ export interface AutofillRequest {
 	package: string | null;
 	label?: string | null;
 	domain: string | null;
+	/** The account field takes an email and not a username. */
+	asksEmail?: boolean;
 }
 
 export interface AppAutofill {
@@ -164,7 +178,7 @@ export interface Platform {
 	sshAgent: SshAgent | null;
 	biometrics: Biometrics | null;
 	compactOnly: boolean;
-	openInTab: (() => Promise<void>) | null;
+	openInTab: ((section?: "transfer") => Promise<void>) | null;
 	setWindowTheme: ((theme: "light" | "dark" | null) => Promise<void>) | null;
 	backButton: ((handler: () => boolean) => void) | null;
 	autofill: AppAutofill | null;

@@ -3,6 +3,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { customFields } from "../src/core/custom-fields.ts";
+import { readIdentity } from "../src/core/identities.ts";
 import { ImportError, importFile } from "../src/core/importers.ts";
 import { MAX_ZIP_ENTRY, ZipError, readZipEntry } from "../src/core/zip.ts";
 
@@ -225,6 +227,40 @@ describe.skipIf(!zip)("1Password .1pux files", () => {
 			expYear: "2028",
 			cvv: "321",
 			pin: "9876",
+		});
+	});
+
+	test("import identities with their address", async () => {
+		const field = (id: string, title: string, value: object) => ({ id, title, value });
+		const sections = [
+			{
+				fields: [
+					field("firstname", "first name", { string: "Ana" }),
+					field("lastname", "last name", { string: "Novak" }),
+					field("birthdate", "birth date", { date: Date.UTC(1990, 5, 3, 12) / 1000 }),
+					field("jobtitle", "job title", { string: "Engineer" }),
+					field("address", "address", { address: { street: "A 1", city: "Ljubljana", zip: "1000", state: "", country: "si" } }),
+					field("defphone", "default phone", { phone: "40123456" }),
+					field("email", "email", { email: { email_address: "ana@passky.org", provider: null } }),
+				],
+			},
+		];
+		const file = {
+			accounts: [{ vaults: [{ attrs: {}, items: [{ categoryUuid: "004", state: "active", overview: { title: "Me" }, details: { sections } }] }] }],
+		};
+		const entry = (await importFile("onepassword", archive("identity.1pux", { "export.data": JSON.stringify(file) }))).entries[0]!;
+		expect(entry).toMatchObject({ kind: "identity", website: "Me", message: "" });
+		expect(customFields(entry.data)).toEqual([{ name: "job title", value: "Engineer", hidden: false }]);
+		expect(readIdentity(entry.data)).toMatchObject({
+			firstName: "Ana",
+			lastName: "Novak",
+			birthdate: "1990-06-03",
+			address1: "A 1",
+			city: "Ljubljana",
+			postalCode: "1000",
+			country: "SI",
+			phone: "40123456",
+			email: "ana@passky.org",
 		});
 	});
 

@@ -24,8 +24,11 @@ export interface ExtensionPermissions {
 
 export interface ExtensionApi {
 	storage: {
+		onChanged: {
+			addListener(listener: (changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, area: string) => void): void;
+		};
 		local: {
-			get(key: string): Promise<Record<string, unknown>>;
+			get(key: string | string[]): Promise<Record<string, unknown>>;
 			set(items: Record<string, unknown>): Promise<void>;
 			remove(key: string): Promise<void>;
 		};

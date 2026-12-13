@@ -7,6 +7,18 @@
 	"ssoDismiss": { "message": "Not now" },
 	"ssoNever": { "message": "Never for this site" },
 	"loginSuggestions": { "message": "Passky logins" },
+	"identitySuggestions": { "message": "Passky identities" },
+	"sshSuggestions": { "message": "Passky SSH keys" },
+	"sshPublicKey": { "message": "SSH public key" },
+	"sshCreate": { "message": "Create a new SSH key" },
+	"sshCreateHint": { "message": "Open the Passky key editor" },
+	"loginOpen": { "message": "Open Passky" },
 	"loginSavePrompt": { "message": "Save login for" },
-	"loginReview": { "message": "Review and save" }
+	"loginReview": { "message": "Review and save" },
+	"loginCreate": { "message": "Create a strong password" },
+	"loginCreateHint": { "message": "Saved in Passky before it is filled in" },
+	"loginUpdatePrompt": { "message": "Update login for" },
+	"loginReviewUpdate": { "message": "Review and update" },
+	"cardSavePrompt": { "message": "Save this card in Passky?" },
+	"cardUpdatePrompt": { "message": "Update this card in Passky?" }
 }

@@ -3,6 +3,7 @@ import { emptyEntry, validateEntry, type StoredEntry } from "@rabbit-company/pas
 import { knownSsoProviders, ssoData, ssoProvider } from "../../core/sso.ts";
 import { websiteUrl } from "../../core/website.ts";
 import { button, setBusy } from "../components/button.ts";
+import { customFieldsEditor } from "../components/custom-fields.ts";
 import { openDialog } from "../components/dialog.ts";
 import { formError, selectField, textField, toggle } from "../components/fields.ts";
 import type { Context } from "../context.ts";
@@ -10,7 +11,18 @@ import { h } from "../dom.ts";
 import { describeError, t } from "../i18n.ts";
 import { avatar } from "../components/visuals.ts";
 import { currentPage } from "./autofill.ts";
-import { detailActions, detailBack, detailField, folderLink, folderPicker, itemTimes, vaultTarget, type DetailActions, type ItemTarget } from "./vault.ts";
+import {
+	customFieldRows,
+	detailActions,
+	detailBack,
+	detailField,
+	folderLink,
+	folderPicker,
+	itemTimes,
+	vaultTarget,
+	type DetailActions,
+	type ItemTarget,
+} from "./vault.ts";
 
 export function ssoDetail(context: Context, entry: StoredEntry, actions: DetailActions): HTMLElement {
 	const provider = ssoProvider(entry.data);
@@ -46,6 +58,7 @@ export function ssoDetail(context: Context, entry: StoredEntry, actions: DetailA
 			{ class: "mt-8 space-y-3" },
 			detailField(context, t("ssoProvider"), provider),
 			entry.username ? detailField(context, t("ssoAccount"), entry.username) : null,
+			customFieldRows(context, entry),
 			entry.message ? detailField(context, t("note"), entry.message, { multiline: true }) : null,
 			url
 				? button({ label: t("openWebsite"), icon: "arrow-top-right-on-square", variant: "secondary", onClick: () => void context.platform.openUrl(url) })
@@ -98,6 +111,7 @@ export function editSso(
 	});
 	const message = textField({ label: t("note"), name: "sso-note", value: entry?.message ?? "", multiline: true, required: false, maxLength: 5000 });
 	const folder = folderPicker(context.account!, entry?.folder ?? initialFolder);
+	const extra = customFieldsEditor(entry?.data ?? "");
 	let favorite = entry?.favorite ?? false;
 	const error = formError();
 	const save = button({ label: t("save"), type: "submit" });
@@ -122,7 +136,7 @@ export function editSso(
 						folder: target.personal ? folder.value().trim() : (entry?.folder ?? ""),
 						favorite: target.personal ? favorite : (entry?.favorite ?? false),
 						kind: "note",
-						data: ssoData(chosen),
+						data: extra.apply(ssoData(chosen)),
 					});
 					if (validateEntry(value) !== null) return website.setError(t("errorInvalidField"));
 					setBusy(save, true, t("saving"));
@@ -141,6 +155,7 @@ export function editSso(
 		provider,
 		custom.root,
 		account.root,
+		extra.root,
 		message.root,
 		target.personal ? folder.root : null,
 		target.personal ? toggle({ label: t("favorite"), checked: favorite, onChange: (checked) => (favorite = checked) }) : null,

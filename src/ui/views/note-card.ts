@@ -17,7 +17,9 @@ import {
 	readNote,
 	type CardData,
 } from "../../core/cards.ts";
+import { customFields } from "../../core/custom-fields.ts";
 import { button, setBusy } from "../components/button.ts";
+import { customFieldsEditor } from "../components/custom-fields.ts";
 import { openDialog } from "../components/dialog.ts";
 import { formError, passwordField, textField, toggle } from "../components/fields.ts";
 import { metaLine } from "../components/meta.ts";
@@ -25,10 +27,23 @@ import type { Context } from "../context.ts";
 import { cx, h, replace } from "../dom.ts";
 import { describeError, t } from "../i18n.ts";
 import { icon } from "../icons.ts";
-import { confirmMasterPassword } from "./key-item.ts";
-import { detailActions, detailBack, detailField, folderLink, folderPicker, itemTimes, vaultTarget, type DetailActions, type ItemTarget } from "./vault.ts";
+import { confirmIdentity } from "./key-item.ts";
+import {
+	detailActions,
+	detailBack,
+	customFieldRows,
+	detailField,
+	folderLink,
+	folderPicker,
+	itemTimes,
+	vaultTarget,
+	type DetailActions,
+	type ItemTarget,
+} from "./vault.ts";
 
 const NOTE_LIMIT = 30_000;
+/** Card details hide themselves again after a minute. */
+const CARD_VISIBLE_MS = 60_000;
 
 export function noteAvatar(size = "size-10"): HTMLElement {
 	return h(
@@ -57,7 +72,7 @@ export function cardSummary(card: CardData): string {
 	return digits ? `${brandNames[cardBrand(card.number)]} •••• ${digits}` : brandNames.unknown;
 }
 
-function header(entry: StoredEntry, avatar: HTMLElement, meta: HTMLElement, context: Context, actions: DetailActions): HTMLElement {
+export function header(entry: StoredEntry, avatar: HTMLElement, meta: HTMLElement, context: Context, actions: DetailActions): HTMLElement {
 	return h(
 		"header",
 		{ class: "flex flex-wrap items-center gap-4" },
@@ -77,7 +92,7 @@ function header(entry: StoredEntry, avatar: HTMLElement, meta: HTMLElement, cont
 	);
 }
 
-function article(actions: DetailActions, ...children: (HTMLElement | null)[]): HTMLElement {
+export function article(actions: DetailActions, ...children: (HTMLElement | null)[]): HTMLElement {
 	return h("article", { class: "mx-auto max-w-2xl p-4 sm:p-8" }, detailBack(actions), ...children);
 }
 
@@ -89,7 +104,12 @@ export function noteDetail(context: Context, entry: StoredEntry, actions: Detail
 		h(
 			"div",
 			{ class: "mt-8 space-y-3" },
-			text ? detailField(context, t("note"), text, { multiline: true }) : h("p", { class: "text-sm text-gray-500 dark:text-gray-400" }, t("noteEmpty")),
+			text
+				? detailField(context, t("note"), text, { multiline: true })
+				: customFields(entry.data).length > 0
+					? null
+					: h("p", { class: "text-sm text-gray-500 dark:text-gray-400" }, t("noteEmpty")),
+			customFieldRows(context, entry),
 			itemTimes(entry),
 		),
 	);
@@ -101,25 +121,22 @@ export function cardDetail(context: Context, entry: StoredEntry, actions: Detail
 	const expired = cardExpired(card);
 	const secrets = h("div", { class: "space-y-3" });
 
-	const showSecrets = () =>
+	let hideTimer: number | undefined;
+
+	const showSecrets = () => {
+		clearTimeout(hideTimer);
+		hideTimer = window.setTimeout(hideSecrets, CARD_VISIBLE_MS);
 		replace(
 			secrets,
-			detailField(context, t("cardNumber"), formatCardNumber(card.number)),
-			card.cvv ? detailField(context, t("cardCvv"), card.cvv, { secret: true }) : null,
+			detailField(context, t("cardNumber"), formatCardNumber(card.number), { copy: cardDigits(card.number) }),
+			card.cvv ? detailField(context, t("cardCvv"), card.cvv) : null,
 			card.pin ? detailField(context, t("cardPin"), card.pin, { secret: true }) : null,
+			h("div", { class: "flex justify-end" }, button({ label: t("cardHide"), icon: "eye-slash", variant: "ghost", size: "sm", onClick: hideSecrets })),
 		);
+	};
 
-	const reveal = button({
-		label: t("cardShow"),
-		icon: "lock-open",
-		variant: "secondary",
-		onClick: async () => {
-			if (await confirmMasterPassword(context)) showSecrets();
-		},
-	});
-
-	if (revealed) showSecrets();
-	else
+	const hideSecrets = () => {
+		clearTimeout(hideTimer);
 		replace(
 			secrets,
 			h(
@@ -129,9 +146,20 @@ export function cardDetail(context: Context, entry: StoredEntry, actions: Detail
 						"flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-4 shadow-xs ring-1 ring-gray-900/10 ring-inset dark:bg-white/5 dark:shadow-none dark:ring-0",
 				},
 				h("p", { class: "text-sm text-gray-600 dark:text-gray-300" }, t("cardHidden")),
-				reveal,
+				button({
+					label: t("cardShow"),
+					icon: "lock-open",
+					variant: "secondary",
+					onClick: async () => {
+						if (await confirmIdentity(context)) showSecrets();
+					},
+				}),
 			),
 		);
+	};
+
+	if (revealed) showSecrets();
+	else hideSecrets();
 
 	return article(
 		actions,
@@ -161,17 +189,18 @@ export function cardDetail(context: Context, entry: StoredEntry, actions: Detail
 			card.cardholder ? detailField(context, t("cardholder"), card.cardholder) : null,
 			expiry ? detailField(context, t("cardExpiry"), expiry) : null,
 			secrets,
+			customFieldRows(context, entry),
 			entry.message ? detailField(context, t("note"), entry.message, { multiline: true }) : null,
 			itemTimes(entry),
 		),
 	);
 }
 
-function dialogShell(title: string, form: HTMLFormElement): ReturnType<typeof openDialog> {
+export function dialogShell(title: string, form: HTMLFormElement): ReturnType<typeof openDialog> {
 	return openDialog({ title, content: form });
 }
 
-function saving(
+export function saving(
 	target: ItemTarget,
 	value: Entry,
 	done: () => void,
@@ -209,6 +238,7 @@ export function editNote(context: Context, entry: StoredEntry | null, done: () =
 	});
 	body.input.classList.add("min-h-48");
 	const folder = folderPicker(context.account!, entry?.folder ?? initialFolder);
+	const extra = customFieldsEditor(entry?.data ?? "");
 	let favorite = entry?.favorite ?? false;
 	const error = formError();
 	const save = button({ label: t("save"), type: "submit" });
@@ -228,7 +258,7 @@ export function editNote(context: Context, entry: StoredEntry | null, done: () =
 						folder: folder.value().trim(),
 						favorite,
 						kind: "note",
-						data: noteData(body.value()),
+						data: extra.apply(noteData(body.value())),
 					});
 					if (value.website.length < 2) return title.setError(t("noteTitleRequired"));
 					if (validateEntry(value) !== null) return error.show(t("errorInvalidField"));
@@ -238,6 +268,7 @@ export function editNote(context: Context, entry: StoredEntry | null, done: () =
 		},
 		title.root,
 		body.root,
+		extra.root,
 		target.personal ? folder.root : null,
 		target.personal
 			? toggle({
@@ -270,10 +301,12 @@ export async function editCard(
 	initialFolder = "",
 	confirmed = false,
 	target = vaultTarget(context, entry),
+	offer?: Omit<CardData, "pin">,
 ): Promise<void> {
-	if (entry && !confirmed && !(await confirmMasterPassword(context))) return;
+	if (entry && !confirmed && !(await confirmIdentity(context))) return;
 
-	const card = entry ? readCard(entry.data) : readCard("");
+	const card = readCard(entry?.data ?? "");
+	if (offer) Object.assign(card, offer, { cardholder: card.cardholder || offer.cardholder, cvv: offer.cvv || card.cvv });
 	const name = textField({
 		label: t("cardName"),
 		name: "card-name",
@@ -337,6 +370,7 @@ export async function editCard(
 		required: false,
 		maxLength: 5000,
 	});
+	const extra = customFieldsEditor(entry?.data ?? "");
 	let favorite = entry?.favorite ?? false;
 	const error = formError();
 	const save = button({ label: t("save"), type: "submit" });
@@ -383,7 +417,7 @@ export async function editCard(
 						folder: folder.value().trim(),
 						favorite,
 						kind: "card",
-						data: cardData(details),
+						data: extra.apply(cardData(details)),
 					});
 					if (validateEntry(value) !== null) return error.show(t("errorInvalidField"));
 					void saving(target, value, done, () => dialog, error, save);
@@ -395,6 +429,7 @@ export async function editCard(
 		number.root,
 		h("div", { class: "grid grid-cols-2 gap-4" }, expiry.root, cvv.root),
 		pin.root,
+		extra.root,
 		target.personal ? folder.root : null,
 		message.root,
 		target.personal
@@ -418,5 +453,5 @@ export async function editCard(
 	);
 
 	dialog = dialogShell(entry ? t("editCard") : t("addCard"), form);
-	queueMicrotask(() => (entry ? name : number).input.focus());
+	queueMicrotask(() => (entry || offer ? name : number).input.focus());
 }

@@ -3,7 +3,9 @@ import { emptyEntry } from "@rabbit-company/passky-api";
 import { isSsoEntry, ssoProvider } from "../../src/core/sso.ts";
 
 import type { Account } from "../../src/core/account.ts";
+import { cardData, readCard } from "../../src/core/cards.ts";
 import { register } from "../../src/core/connect.ts";
+import { loginAccount } from "../../src/core/login-email.ts";
 import { KdfPins } from "../../src/core/kdf-pins.ts";
 import { memoryStore } from "../../src/platform/storage.ts";
 import { startApp } from "../../src/ui/app.ts";
@@ -232,9 +234,93 @@ describe.skipIf(serverMissing)("captured login offers", () => {
 		await until(() => account.entries.some((entry) => entry.website === "example.net"));
 		expect(account.entries.find((entry) => entry.website === "example.net")?.password).toBe("New-Secret-1");
 	});
+
+	test("updates the saved login when the website got another password", async () => {
+		await account.add(emptyEntry({ website: "example.net", username: "alice", password: "Old-Secret-1", message: "Keep this" }));
+		const id = account.entries.find((entry) => entry.website === "example.net")!.id;
+		const count = account.entries.length;
+		const offered = await startApp(root, testPlatform(), "10.0.0", {
+			loginOffer: { website: "example.net", username: "alice", password: "New-Secret-2", entryId: id },
+		});
+		offered.setAccount(account);
+		offered.show({ name: "main", section: "vault" });
+		await until(() => openDialog() !== null);
+		openDialog().querySelector("form")!.requestSubmit();
+		await until(() => account.entries.find((entry) => entry.id === id)?.password === "New-Secret-2");
+		expect(account.entries).toHaveLength(count);
+		expect(account.entries.find((entry) => entry.id === id)).toMatchObject({ username: "alice", message: "Keep this" });
+	});
+});
+
+describe.skipIf(serverMissing)("captured card offers", () => {
+	const offer = { cardholder: "ANA NOVAK", number: "4242424242424242", expMonth: "03", expYear: "2035", cvv: "456", at: Date.now() };
+	const open = async (cardOffer: typeof offer & { entryId?: number }) => {
+		const offered = await startApp(root, testPlatform(), "10.0.0", { cardOffer });
+		offered.setAccount(account);
+		offered.show({ name: "main", section: "vault" });
+		await until(() => openDialog() !== null);
+		return openDialog();
+	};
+	const value = (dialog: HTMLElement, name: string) => dialog.querySelector<HTMLInputElement>(`input[name=${name}]`)!.value;
+	const card = () => account.entries.find((entry) => entry.kind === "card" && readCard(entry.data).number === offer.number)!;
+
+	test("open for review and update the saved card without losing its PIN", async () => {
+		const dialog = await open(offer);
+		expect(["cardholder", "card-number", "card-expiry", "card-cvv"].map((name) => value(dialog, name))).toEqual([
+			"ANA NOVAK",
+			"4242 4242 4242 4242",
+			"03/35",
+			"456",
+		]);
+		dialog.querySelector("form")!.requestSubmit();
+		await until(() => card() !== undefined);
+		const id = card().id;
+		await account.update(id, { ...card(), data: cardData({ ...readCard(card().data), cardholder: "Ana Novak", expYear: "2031", pin: "9999" }) });
+
+		const confirm = await open({ ...offer, entryId: id });
+		confirm.querySelector<HTMLInputElement>("input[type=password]")!.value = "correct horse battery staple";
+		confirm.querySelector("form")!.requestSubmit();
+		await until(() => openDialog()?.querySelector("input[name=card-expiry]") != null);
+		expect(value(openDialog(), "card-expiry")).toBe("03/35");
+		openDialog().querySelector("form")!.requestSubmit();
+		await until(() => readCard(card().data).expYear === "2035");
+		expect(card().id).toBe(id);
+		expect(readCard(card().data)).toMatchObject({ cardholder: "Ana Novak", pin: "9999", cvv: "456" });
+	});
 });
 
 describe.skipIf(serverMissing)("the password form", () => {
+	test("keeps a username and an email, and needs at least one of them", async () => {
+		root.querySelector<HTMLButtonElement>("button[aria-label='Add password']")!.click();
+		chooseFromMenu("Login");
+		const add = openDialog();
+		const type = (dialog: HTMLElement, name: string, value: string) => void (dialog.querySelector<HTMLInputElement>(`input[name=${name}]`)!.value = value);
+		type(add, "website", "example.net");
+		type(add, "entry-password", "Secret-12");
+		add.querySelector("form")!.requestSubmit();
+		expect(add.textContent).toContain("Enter a username or an email.");
+		type(add, "entry-email", "alice@example.net");
+		add.querySelector("form")!.requestSubmit();
+		const saved = () => account.entries.find((entry) => entry.website === "example.net");
+		await until(() => saved() !== undefined);
+		expect(saved()).toMatchObject({ username: "alice@example.net", data: "" });
+
+		const offered = await startApp(root, testPlatform(), "10.0.0", {
+			loginOffer: { website: "example.net", username: "alice", email: "alice@example.net", password: "Secret-12", entryId: saved()!.id },
+		});
+		offered.setAccount(account);
+		offered.show({ name: "main", section: "vault" });
+		await until(() => openDialog() !== null);
+		const edit = openDialog();
+		expect(["entry-username", "entry-email"].map((name) => edit.querySelector<HTMLInputElement>(`input[name=${name}]`)!.value)).toEqual([
+			"alice",
+			"alice@example.net",
+		]);
+		edit.querySelector("form")!.requestSubmit();
+		await until(() => saved()?.username === "alice");
+		expect(loginAccount(saved()!)).toEqual({ username: "alice", email: "alice@example.net" });
+	});
+
 	test("offers existing folders instead of typing", async () => {
 		root.querySelector<HTMLButtonElement>("button[aria-label='Add password']")!.click();
 		chooseFromMenu("Login");

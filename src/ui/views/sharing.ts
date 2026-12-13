@@ -1,9 +1,18 @@
-import { contactQrUsername, type FolderSummary, type Role, type SharedFolder, type SharingClient, type StoredEntry } from "@rabbit-company/passky-api";
+import {
+	contactQrUsername,
+	knownEntryKind,
+	type FolderSummary,
+	type Role,
+	type SharedFolder,
+	type SharingClient,
+	type StoredEntry,
+} from "@rabbit-company/passky-api";
 
 import { imageFrom, readQrImage } from "../../core/qr-image.ts";
 import { button } from "../components/button.ts";
 import { confirmDialog, formDialog } from "../components/dialog.ts";
 import { metaLine } from "../components/meta.ts";
+import { withIdentityKind } from "../../core/identities.ts";
 import { passwordField, selectField, textField } from "../components/fields.ts";
 import { openMenu, type MenuItem } from "../components/menu.ts";
 import { toast } from "../components/toast.ts";
@@ -510,6 +519,7 @@ export function sharingView(context: Context): HTMLElement {
 		let folder: SharedFolder;
 		try {
 			folder = await sharing.open(folderId);
+			folder.entries = folder.entries.map((item) => ({ ...item, entry: withIdentityKind(item.entry) }));
 			await remember();
 		} catch (caught) {
 			toast(describeError(caught), "error", 6000);
@@ -534,7 +544,7 @@ export function sharingView(context: Context): HTMLElement {
 			personal: false,
 			save: (value) => (item ? failing(sharing.updateItem(folderId, item.uid, value)) : failing(sharing.addItem(folderId, value))),
 		});
-		const editable = (item: SharedItem) => canEdit && item.entry.kind !== "passkey";
+		const editable = (item: SharedItem) => canEdit && item.entry.kind !== "passkey" && knownEntryKind(item.entry.kind);
 		const edit = (item: SharedItem) => editEntry(context, stored(item), saved, undefined, "", target(item));
 		const remove = (item: SharedItem) =>
 			confirmDialog({

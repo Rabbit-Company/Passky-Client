@@ -5,7 +5,10 @@ import { autofillPicker } from "../../src/ui/views/autofill-picker.ts";
 import type { Context } from "../../src/ui/context.ts";
 import { testPlatform } from "./support.ts";
 
-function picker(request: { domain: string | null; package: string | null; label?: string }, options: { itemTypes?: boolean; apps?: string[] } = {}) {
+function picker(
+	request: { domain: string | null; package: string | null; label?: string; asksEmail?: boolean },
+	options: { itemTypes?: boolean; apps?: string[]; email?: string } = {},
+) {
 	const entries = ["burrowgate.org", "uptime-monitor.org", "example.com"].map(
 		(website, index) =>
 			({
@@ -13,7 +16,8 @@ function picker(request: { domain: string | null; package: string | null; label?
 					website,
 					username: `user${index}`,
 					password: `Pass-${index}`,
-					data: index === 2 && options.apps ? JSON.stringify({ apps: options.apps }) : "",
+					data:
+						index === 2 && options.apps ? JSON.stringify({ apps: options.apps }) : index === 0 && options.email ? JSON.stringify({ email: options.email }) : "",
 				}),
 				id: index + 1,
 			}) as StoredEntry,
@@ -62,6 +66,14 @@ describe("the autofill picker", () => {
 		await pick("burrowgate.org");
 		expect(filled).toEqual([["user0", "Pass-0"]]);
 		expect(updated).toEqual([]);
+	});
+
+	test("fills the email when the app asks for one", async () => {
+		for (const asksEmail of [true, false]) {
+			const { filled, pick } = picker({ domain: "burrowgate.org", package: "com.android.chrome", asksEmail }, { email: "ana@burrowgate.org" });
+			await pick("burrowgate.org");
+			expect(filled).toEqual([[asksEmail ? "ana@burrowgate.org" : "user0", "Pass-0"]]);
+		}
 	});
 
 	test("ignores a website that another app shows inside itself", async () => {

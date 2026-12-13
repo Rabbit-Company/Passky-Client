@@ -108,20 +108,67 @@ describe.skipIf(serverMissing)("changing a preference", () => {
 describe.skipIf(serverMissing)("ignored sign-in sites", () => {
 	test("shows blocked sites and lets the user allow offers again", async () => {
 		let sites = ["rabbitpay.net"];
+		let enabled = true;
+		const actions = {
+			suggestLogins: true,
+			suggestIdentities: true,
+			suggestSshKeys: true,
+			openMenu: false,
+			fillCodes: true,
+			copyCodes: true,
+			suggestPasswords: true,
+			saveLogins: true,
+			saveSignups: false,
+			saveProviders: true,
+			saveCards: true,
+		};
 		context.platform.ssoDetection = {
-			enabled: async () => true,
-			enable: async () => true,
-			disable: async () => undefined,
+			enabled: async () => enabled,
+			enable: async () => (enabled = true),
+			disable: async () => void (enabled = false),
 			ignoredSites: async () => sites,
 			forgetSite: async (site) => {
 				sites = sites.filter((item) => item !== site);
 			},
+			actions: async () => ({ ...actions }),
+			setAction: async (action, on) => void (actions[action] = on),
 		};
 		context.show({ name: "main", section: "settings" });
-		await until(() => root.textContent?.includes("rabbitpay.net") === true);
-		root.querySelector<HTMLButtonElement>('[aria-label="Allow offers again rabbitpay.net"]')!.click();
-		await until(() => root.textContent?.includes("rabbitpay.net") === false);
+		expect(root.textContent).not.toContain("rabbitpay.net");
+		root.querySelector<HTMLButtonElement>('[aria-label="Change Website help"]')!.click();
+		const dialog = document.querySelector<HTMLDialogElement>("dialog[open]")!;
+		await until(() => dialog.textContent?.includes("rabbitpay.net") === true);
+		dialog.querySelector<HTMLButtonElement>('[aria-label="Allow offers again rabbitpay.net"]')!.click();
+		await until(() => dialog.textContent?.includes("rabbitpay.net") === false);
 		expect(sites).toEqual([]);
+
+		const choice = (label: string) => dialog.querySelector<HTMLButtonElement>(`[role=switch][aria-label="${label}"]`)!;
+		expect(choice("New accounts when you register").getAttribute("aria-checked")).toBe("false");
+		choice("New accounts when you register").click();
+		choice("Show saved logins in sign-in fields").click();
+		expect(choice("Open the menu as soon as you click a field").getAttribute("aria-checked")).toBe("false");
+		choice("Open the menu as soon as you click a field").click();
+		expect(actions).toEqual({
+			suggestLogins: false,
+			suggestIdentities: true,
+			suggestSshKeys: true,
+			openMenu: true,
+			fillCodes: true,
+			copyCodes: true,
+			suggestPasswords: true,
+			saveLogins: true,
+			saveSignups: true,
+			saveProviders: true,
+			saveCards: true,
+		});
+
+		choice("Help on websites").click();
+		await until(() => choice("New accounts when you register").disabled);
+		expect(enabled).toBe(false);
+		choice("Help on websites").click();
+		await until(() => !choice("New accounts when you register").disabled);
+		await until(() => root.querySelector('[aria-label="Security"]')?.textContent?.includes("Website helpOn") === true);
+		dialog.close();
 	});
 });
 

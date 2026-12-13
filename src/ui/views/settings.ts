@@ -11,6 +11,7 @@ import type {
 	SshAgent,
 	SshAgentStatus,
 } from "../../platform/platform.ts";
+import type { BrowserHelpAction } from "../../extension/browser-help.ts";
 import { enableFingerprint, say } from "../components/fingerprint.ts";
 import { metaLine } from "../components/meta.ts";
 import { autoLockOptions, clipboardClearOptions, passwordAgeOptions, themes, type Settings } from "../../core/settings.ts";
@@ -23,7 +24,7 @@ import { qrCode, strengthMeter, strengthOf } from "../components/visuals.ts";
 import type { Context } from "../context.ts";
 import { formatDate, formatDateTime, formatTime } from "../dates.ts";
 import { cx, h, replace, type Child } from "../dom.ts";
-import { describeError, languages, passwordCount, plural, t, type Language } from "../i18n.ts";
+import { describeError, languages, passwordCount, plural, t, type Language, type MessageKey } from "../i18n.ts";
 import { icon, type IconName } from "../icons.ts";
 import { openLegal } from "../legal.ts";
 import { pageHeader } from "./shell.ts";
@@ -743,6 +744,18 @@ function autofillServiceRow(autofill: AppAutofill): HTMLElement {
 	return holder;
 }
 
+/** Turns the toggle on or off, explains why that did not work, and returns whether it is on now. */
+async function changePermission(toggle: PermissionToggle, on: boolean, texts: { denied: string; failed: (reason: string) => string }): Promise<boolean> {
+	if (on) {
+		const granted = await toggle.enable().catch((caught: unknown) => {
+			toast(texts.failed(caught instanceof Error ? caught.message : String(caught)), "error", 10_000);
+			return null;
+		});
+		if (granted === false) toast(texts.denied, "error");
+	} else await toggle.disable().catch(() => undefined);
+	return toggle.enabled().catch(() => false);
+}
+
 function permissionRow(
 	toggle: PermissionToggle,
 	options: {
@@ -757,15 +770,7 @@ function permissionRow(
 
 	const render = (enabled: boolean) => {
 		const change = async (on: boolean) => {
-			if (on) {
-				const granted = await toggle.enable().catch((caught: unknown) => {
-					toast(options.failed(caught instanceof Error ? caught.message : String(caught)), "error", 10_000);
-					return null;
-				});
-				if (granted === false) toast(options.denied, "error");
-			}
-			if (!on) await toggle.disable().catch(() => undefined);
-			render(await toggle.enabled().catch(() => false));
+			render(await changePermission(toggle, on, options));
 		};
 		replace(
 			holder,
@@ -797,42 +802,150 @@ function passkeyProviderRow(provider: PasskeyProvider): HTMLElement {
 	});
 }
 
-function ssoDetectionRow(detection: SsoDetection): HTMLElement {
-	const ignored = h("div");
-	const render = async () => {
-		const sites = await detection.ignoredSites().catch(() => []);
-		replace(
-			ignored,
-			sites.length > 0
-				? h(
-						"div",
-						{ class: "space-y-2 border-t border-gray-200 px-4 py-3 dark:border-white/10" },
-						h("p", { class: "text-xs font-medium text-gray-500 dark:text-gray-400" }, t("ssoIgnoredSites")),
-						sites.map((site) =>
-							h(
-								"div",
-								{ class: "flex items-center justify-between gap-3" },
-								h("span", { class: "min-w-0 truncate text-sm" }, site),
-								small(t("ssoAllowAgain"), () => void detection.forgetSite(site).then(render), { name: `${t("ssoAllowAgain")} ${site}` }),
-							),
-						),
-					)
-				: null,
-		);
-	};
-	void render();
+const browserHelpGroups: { title: MessageKey; actions: [BrowserHelpAction, MessageKey][] }[] = [
+	{
+		title: "helpFilling",
+		actions: [
+			["suggestLogins", "helpSuggestLogins"],
+			["suggestIdentities", "helpSuggestIdentities"],
+			["suggestSshKeys", "helpSuggestSshKeys"],
+			["fillCodes", "helpFillCodes"],
+			["copyCodes", "helpCopyCodes"],
+			["suggestPasswords", "helpSuggestPasswords"],
+			["openMenu", "helpOpenMenu"],
+		],
+	},
+	{
+		title: "helpSaving",
+		actions: [
+			["saveLogins", "helpSaveLogins"],
+			["saveSignups", "helpSaveSignups"],
+			["saveProviders", "helpSaveProviders"],
+			["saveCards", "helpSaveCards"],
+		],
+	},
+];
+
+function choiceRow(title: string, action: HTMLElement, description?: string): HTMLElement {
 	return h(
 		"div",
-		{},
-		permissionRow(detection, {
-			icon: "globe-alt",
-			title: t("ssoDetection"),
-			description: t("ssoDetectionText"),
-			denied: t("ssoDetectionDenied"),
-			failed: (reason) => t("ssoDetectionFailed", { reason }),
-		}),
-		ignored,
+		{ class: "flex items-center justify-between gap-4 px-4 py-3" },
+		h(
+			"div",
+			{ class: "min-w-0" },
+			h("p", { class: "text-sm break-words" }, title),
+			description ? h("p", { class: "mt-0.5 text-xs text-gray-500 dark:text-gray-400" }, description) : null,
+		),
+		h("div", { class: "flex shrink-0" }, action),
 	);
+}
+
+function browserHelpDialog(detection: SsoDetection, onChange: () => void): void {
+	const choices = h("div", { class: "space-y-5" });
+	const ignored = h("div");
+
+	const render = async (enabled: boolean) => {
+		const actions = await detection.actions();
+		const focused = focusedControl(choices);
+		const actionSwitch = (action: BrowserHelpAction, label: string) => {
+			const control = switchControl({
+				label,
+				checked: actions[action],
+				onChange: (on) =>
+					void detection.setAction(action, on).catch((caught: unknown) => {
+						toast(describeError(caught), "error");
+						void render(enabled);
+					}),
+			});
+			control.disabled = !enabled;
+			return control;
+		};
+
+		replace(
+			choices,
+			h(
+				"div",
+				{ class: "rounded-2xl ring-1 ring-gray-900/10 dark:ring-white/10" },
+				choiceRow(
+					t("helpOnWebsites"),
+					switchControl({
+						label: t("helpOnWebsites"),
+						checked: enabled,
+						onChange: async (on) => {
+							const now = await changePermission(detection, on, {
+								denied: t("ssoDetectionDenied"),
+								failed: (reason) => t("ssoDetectionFailed", { reason }),
+							});
+							onChange();
+							await render(now);
+						},
+					}),
+					t("helpOnWebsitesText"),
+				),
+			),
+			h(
+				"div",
+				{ class: cx("space-y-5 transition-opacity", !enabled && "opacity-50") },
+				...browserHelpGroups.map(({ title, actions: choicesInGroup }) =>
+					group(t(title), "normal", ...choicesInGroup.map(([action, label]) => choiceRow(t(label), actionSwitch(action, t(label))))),
+				),
+			),
+		);
+		refocus(choices, focused);
+	};
+
+	const renderIgnored = async () => {
+		const sites = await detection.ignoredSites().catch(() => []);
+		ignored.hidden = sites.length === 0;
+		replace(
+			ignored,
+			group(
+				t("ssoIgnoredSites"),
+				"normal",
+				...sites.map((site) =>
+					choiceRow(
+						site,
+						small(t("ssoAllowAgain"), () => void detection.forgetSite(site).then(renderIgnored), { name: `${t("ssoAllowAgain")} ${site}` }),
+					),
+				),
+			),
+		);
+	};
+
+	ignored.hidden = true;
+	const dialog = openDialog({
+		title: t("ssoDetection"),
+		content: h(
+			"div",
+			{ class: "space-y-5" },
+			choices,
+			ignored,
+			h("div", { class: "flex justify-end" }, button({ label: t("done"), onClick: () => dialog.close() })),
+		),
+	});
+	void detection
+		.enabled()
+		.catch(() => false)
+		.then(render)
+		.catch((caught: unknown) => toast(describeError(caught), "error"));
+	void renderIgnored();
+}
+
+function ssoDetectionRow(detection: SsoDetection): HTMLElement {
+	const status = h("span", {}, t("ssoDetectionText"));
+	const refresh = () =>
+		void detection.enabled().then(
+			(enabled) => (status.textContent = enabled ? t("twoFactorOn") : t("ssoDetectionText")),
+			() => undefined,
+		);
+	refresh();
+
+	return row({
+		icon: "globe-alt",
+		title: t("ssoDetection"),
+		description: status,
+		action: small(t("change"), () => browserHelpDialog(detection, refresh), { name: `${t("change")} ${t("ssoDetection")}` }),
+	});
 }
 
 function backgroundClipboardRow(clipboard: BackgroundClipboard): HTMLElement {

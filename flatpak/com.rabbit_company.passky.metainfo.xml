@@ -35,6 +35,20 @@
 	</developer>
 
 	<releases>
+		<release version="10.6.0" date="2026-12-13">
+			<description>
+				<p>Keep identities and custom fields in your vault, and fill in more of the web.</p>
+				<ul>
+					<li>Identities keep your name, contact details, address and document numbers. The browser extension fills them into checkout and contact forms, and never fills document numbers into websites.</li>
+					<li>Add custom fields to logins, cards, identities, notes and keys, as a single line, several lines or a date. Hidden fields show as dots.</li>
+					<li>A login can keep both a username and an email, and Passky fills the one the website asks for.</li>
+					<li>The browser extension shows a Passky button in login fields, creates a strong password when you register and offers to save cards when you pay.</li>
+					<li>It also fills SSH public keys, and Website help in Settings has a switch for each of its actions.</li>
+					<li>Confirm with your fingerprint, Windows Hello or Touch ID to see card numbers and private keys, in place of the master password.</li>
+					<li>Imports bring identities and extra fields from other password managers along.</li>
+				</ul>
+			</description>
+		</release>
 		<release version="10.5.0" date="2026-12-11">
 			<description>
 				<p>Import from more password managers, with cards, notes and SSH keys.</p>

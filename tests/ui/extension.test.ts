@@ -3,6 +3,7 @@ import { emptyEntry } from "@rabbit-company/passky-api";
 
 import type { Account } from "../../src/core/account.ts";
 import { register } from "../../src/core/connect.ts";
+import { exportEntries } from "../../src/core/exporters.ts";
 import { KdfPins } from "../../src/core/kdf-pins.ts";
 import type { FillOutcome } from "../../src/platform/fill.ts";
 import type { Platform, SessionStore } from "../../src/platform/platform.ts";
@@ -201,7 +202,7 @@ describe.skipIf(serverMissing)("the extension popup", () => {
 
 			buttonNamed(block, "Fill burrowgate.org")!.click();
 			await until(() => closed === 1);
-			expect(fills).toEqual([["octocat", "Secret-1", "burrowgate.org", ""]]);
+			expect(fills).toEqual([["octocat", "Secret-1", "burrowgate.org", "", ""]]);
 		} finally {
 			window.close = originalClose;
 		}
@@ -292,6 +293,31 @@ describe.skipIf(serverMissing)("the extension popup", () => {
 		expect(buttonNamed(root, "Fill burrowgate.org")).toBeUndefined();
 	});
 
+	test("saves a deleted login right away, so the suggestions on websites forget it too", async () => {
+		const owner = await account();
+		const saved: { stored: unknown[] }[] = [];
+		const root = document.createElement("div");
+		document.body.replaceChildren(root);
+		const session = {
+			load: async () => null,
+			save: async (snapshot: unknown) => void saved.push(snapshot as { stored: unknown[] }),
+			clear: async () => undefined,
+		};
+		const context = await startApp(root, testPlatform({ name: "extension", session }), "10.0.0");
+		context.setAccount(owner);
+		context.show({ name: "main", section: "vault" });
+		const count = owner.entries.length;
+		saved.length = 0;
+
+		await owner.remove(owner.entries[0]!.id);
+		expect(saved.at(-1)?.stored).toHaveLength(count - 1);
+
+		context.setAccount(null);
+		saved.length = 0;
+		owner["onEntriesChanged"]?.();
+		expect(saved).toHaveLength(0);
+	});
+
 	test("uses the compact layout and keeps every field labelled", async () => {
 		for (const screen of ["sign-in", "register"] as const) {
 			const root = document.createElement("div");
@@ -339,6 +365,51 @@ describe.skipIf(serverMissing)("the extension popup", () => {
 		tab.setAccount(owner);
 		tab.show({ name: "main", section: "vault" });
 		expect(buttonNamed(tabRoot, "Open in a tab")).toBeUndefined();
+	});
+
+	test("opens Transfer in a tab before choosing a Bitwarden file", async () => {
+		const owner = await account();
+		const session = memorySession();
+		const opened: ("transfer" | undefined)[] = [];
+		const popupRoot = document.createElement("div");
+		document.body.replaceChildren(popupRoot);
+		const popup = await startApp(popupRoot, testPlatform({ name: "extension", session, openInTab: async (section) => void opened.push(section) }), "10.0.0");
+		popup.setAccount(owner);
+		popup.show({ name: "main", section: "vault" });
+		const save = session.save;
+		let finishSave: (() => void) | null = null;
+		session.save = async (snapshot, lockAt) => {
+			await new Promise<void>((resolve) => (finishSave = resolve));
+			await save(snapshot, lockAt);
+		};
+		buttonNamed(popupRoot, "Transfer")!.click();
+		await until(() => finishSave !== null);
+		expect(opened).toEqual([]);
+		finishSave!();
+		await until(() => opened.length === 1);
+		expect(opened).toEqual(["transfer"]);
+		expect(document.querySelector("input[type=file]")).toBeNull();
+
+		const tabRoot = document.createElement("div");
+		document.body.replaceChildren(tabRoot);
+		const tab = await startApp(tabRoot, testPlatform({ name: "extension", compactOnly: false, session }), "10.0.0", { initialSection: "transfer" });
+		expect(buttonNamed(tabRoot, "Import from Bitwarden")).toBeDefined();
+
+		const file = exportEntries("bitwarden", [emptyEntry({ website: "new.example.com", username: "alex", password: "Sample-1" })]);
+		const click = HTMLInputElement.prototype.click;
+		try {
+			HTMLInputElement.prototype.click = function () {
+				if (this.type !== "file") return click.call(this);
+				Object.defineProperty(this, "files", { value: [new File([file.content], file.name)], configurable: true });
+				this.dispatchEvent(new Event("change"));
+			};
+			buttonNamed(tabRoot, "Import from Bitwarden")!.click();
+			await until(() => document.querySelector("dialog[open]") !== null);
+			document.querySelector<HTMLFormElement>("dialog[open] form")!.requestSubmit();
+			await until(() => tab.account?.entries.some((entry) => entry.website === "new.example.com") === true);
+		} finally {
+			HTMLInputElement.prototype.click = click;
+		}
 	});
 
 	test("shows no suggestions outside the extension", async () => {

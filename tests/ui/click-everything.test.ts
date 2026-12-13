@@ -215,6 +215,11 @@ async function seed(owner: Account): Promise<void> {
 				pin: "9876",
 			}),
 		}),
+		emptyEntry({
+			website: "My home",
+			kind: "identity",
+			data: JSON.stringify({ type: "identity", firstName: "Ana", lastName: "Novak", country: "SI", passport: "PB1234567" }),
+		}),
 	];
 	for (const item of items) await owner.add(item);
 }
@@ -293,6 +298,8 @@ for (const layout of ["wide", "compact"] as const) {
 							fill: async () => "filled" as FillOutcome,
 							hasCardFields: async () => true,
 							fillCard: async () => "filled" as FillOutcome,
+							hasIdentityFields: async () => true,
+							fillIdentity: async () => "filled" as const,
 						}),
 					}
 				: {};

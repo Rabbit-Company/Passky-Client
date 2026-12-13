@@ -2,6 +2,10 @@ import { lockedSnapshot } from "../core/snapshot-lock.ts";
 import type { AccountSnapshot } from "../core/snapshot.ts";
 import { CLIPBOARD_ALARM, extensionApi, LOCK_ALARM, SESSION_KEY } from "../platform/extension-api.ts";
 import { clearScheduledClipboard } from "./clipboard-clear.ts";
+import { cardBroker } from "./card-broker.ts";
+import { freshVault } from "./fresh-vault.ts";
+import { identityBroker } from "./identity-broker.ts";
+import { sshBroker } from "./ssh-broker.ts";
 import { passkeyBroker } from "./passkey-broker.ts";
 import { ssoSaveBroker } from "./sso-save.ts";
 import { clearLoginSecrets, isLoginSecretKey, loginBroker } from "./login-broker.ts";
@@ -9,7 +13,12 @@ import { clearLoginSecrets, isLoginSecretKey, loginBroker } from "./login-broker
 const api = extensionApi();
 passkeyBroker(api);
 ssoSaveBroker(api);
-loginBroker(api);
+cardBroker(api);
+// One copy of the vault for all of them, so that only one asks the server.
+const currentVault = freshVault(api);
+identityBroker(api, currentVault);
+sshBroker(api, currentVault);
+loginBroker(api, currentVault);
 
 api.alarms.onAlarm.addListener(async (alarm) => {
 	if (alarm.name === CLIPBOARD_ALARM) return clearScheduledClipboard(api);

@@ -1,6 +1,7 @@
 import type { Entry } from "@rabbit-company/passky-api";
 
-import { exportBackup, exportEntries, type ExportFormat } from "../../core/exporters.ts";
+import { exportBackup, exportCannotKeepHiddenFields, exportEntries, type ExportFormat } from "../../core/exporters.ts";
+import { fieldsInNote } from "../../core/custom-fields.ts";
 import { ImportError, importFile, readBackupFile, type ImportFormat } from "../../core/importers.ts";
 import { planImport } from "../../core/import-plan.ts";
 import { confirmDialog } from "../components/dialog.ts";
@@ -166,6 +167,7 @@ function tile(name: string, logo: string, label: string, onClick: () => void): H
 }
 
 async function runImport(context: Context, format: ImportFormat): Promise<void> {
+	if (context.platform.openInTab) return context.show({ name: "main", section: "transfer" });
 	const manager = managers[format];
 	const file = await pickFile(manager.accept);
 	if (file === null) return;
@@ -210,7 +212,9 @@ async function confirmImport(context: Context, entries: Entry[], skipped: number
 	if (entries.length === 0) return toast(t("importNothing"), "error");
 
 	const account = context.account!;
-	const plan = planImport(account.entries, entries, account.capabilities.itemTypes);
+	// Older servers have no place for custom fields, so there they stay readable in the note.
+	const fitting = account.capabilities.itemTypes ? entries : entries.map(fieldsInNote);
+	const plan = planImport(account.entries, fitting, account.capabilities.itemTypes);
 	if (plan.add.length === 0 && plan.names.length === 0) return toast(t("importNothingNew"));
 
 	confirmDialog({
@@ -245,6 +249,7 @@ async function confirmImport(context: Context, entries: Entry[], skipped: number
 }
 
 function runExport(context: Context, format: Exclude<ExportFormat, "passky-backup">): void {
+	if (exportCannotKeepHiddenFields(format, context.account!.entries)) return toast(t("exportHiddenFieldsUnsupported"), "error", 10000);
 	confirmDialog({
 		title: t("exportWarningTitle"),
 		text: t("exportWarningText"),
@@ -252,7 +257,9 @@ function runExport(context: Context, format: Exclude<ExportFormat, "passky-backu
 		danger: true,
 		icon: "exclamation-triangle",
 		onConfirm: async () => {
-			await context.platform.saveFile(exportEntries(format, [...context.account!.entries]));
+			const entries = [...context.account!.entries];
+			if (exportCannotKeepHiddenFields(format, entries)) throw new Error(t("exportHiddenFieldsUnsupported"));
+			await context.platform.saveFile(exportEntries(format, entries));
 			if (format === "protonpass") toast(t("exportProtonPassHint"), "success", 10000);
 		},
 	});

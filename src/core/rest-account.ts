@@ -234,6 +234,13 @@ export class RestAccount extends Account {
 		return true;
 	}
 
+	override async refreshIfChanged(): Promise<boolean> {
+		if (await this.checkForChanges()) return true;
+		// Older servers and vaults without an index can not tell whether something changed.
+		if (this.sessionFeatures && this.session.vaultRevision > 0) return false;
+		return super.refreshIfChanged();
+	}
+
 	async activeSessions(): Promise<
 		{ id: string; client: string; version: string; createdAt: string; lastSeenAt: string; expiresAt: string; current: boolean }[] | null
 	> {

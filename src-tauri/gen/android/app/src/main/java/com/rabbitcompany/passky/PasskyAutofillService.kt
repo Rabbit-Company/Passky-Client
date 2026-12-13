@@ -17,12 +17,14 @@ import android.view.autofill.AutofillId
 import android.widget.RemoteViews
 import org.json.JSONObject
 
-class LoginFields(val username: AutofillId?, val password: AutofillId?, val webDomain: String?, val webScheme: String?)
+class LoginFields(val username: AutofillId?, val password: AutofillId?, val webDomain: String?, val webScheme: String?, val asksEmail: Boolean)
 
 object LoginFieldFinder {
     private val usernameWords = Regex("user|login|email|e-mail|account|identifier", RegexOption.IGNORE_CASE)
+    private val emailWords = Regex("e.?mail", RegexOption.IGNORE_CASE)
+    private val eitherWords = Regex("user(?!.?e.?mail)", RegexOption.IGNORE_CASE)
     private val passwordWords = Regex("pass|pwd|secret", RegexOption.IGNORE_CASE)
-    private data class Field(val id: AutofillId, val domain: String?, val scheme: String?, val focused: Boolean)
+    private data class Field(val id: AutofillId, val domain: String?, val scheme: String?, val focused: Boolean, val email: Boolean = false)
 
     fun find(structure: AssistStructure): LoginFields {
         val usernames = mutableListOf<Field>()
@@ -40,7 +42,12 @@ object LoginFieldFinder {
                 val passwordType = variation == InputType.TYPE_TEXT_VARIATION_PASSWORD || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD || variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
                 when {
                     passwordType || hints.contains(View.AUTOFILL_HINT_PASSWORD, true) || passwordWords.containsMatchIn(words) -> passwords.add(Field(id, domain, scheme, node.isFocused))
-                    hints.contains(View.AUTOFILL_HINT_USERNAME, true) || hints.contains(View.AUTOFILL_HINT_EMAIL_ADDRESS, true) || usernameWords.containsMatchIn(words) -> usernames.add(Field(id, domain, scheme, node.isFocused))
+                    hints.contains(View.AUTOFILL_HINT_USERNAME, true) || hints.contains(View.AUTOFILL_HINT_EMAIL_ADDRESS, true) || usernameWords.containsMatchIn(words) -> {
+                        // "Username or email" takes either, and gets the username.
+                        val emailType = variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS || variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
+                        val email = emailType || hints.contains(View.AUTOFILL_HINT_EMAIL_ADDRESS, true) || (emailWords.containsMatchIn(words) && !eitherWords.containsMatchIn(words))
+                        usernames.add(Field(id, domain, scheme, node.isFocused, email))
+                    }
                 }
             }
             for (index in 0 until node.childCount) visit(node.getChildAt(index), domain, scheme)
@@ -49,7 +56,8 @@ object LoginFieldFinder {
         for (index in 0 until structure.windowNodeCount) visit(structure.getWindowNodeAt(index).rootViewNode)
         val selected = (usernames + passwords).firstOrNull { it.focused } ?: passwords.firstOrNull() ?: usernames.firstOrNull()
         val matching = { field: Field -> field.domain == selected?.domain && field.scheme == selected?.scheme }
-        return LoginFields(usernames.firstOrNull(matching)?.id, passwords.firstOrNull(matching)?.id, selected?.domain, selected?.scheme)
+        val username = usernames.firstOrNull { it.focused && matching(it) } ?: usernames.firstOrNull(matching)
+        return LoginFields(username?.id, passwords.firstOrNull(matching)?.id, selected?.domain, selected?.scheme, username?.email == true)
     }
 }
 
@@ -98,6 +106,7 @@ class PasskyAutofillService : AutofillService() {
             .putExtra(EXTRA_LABEL, label)
             .putExtra(EXTRA_DOMAIN, domain)
             .putExtra(EXTRA_USERNAME_ID, fields.username)
+            .putExtra(EXTRA_ASKS_EMAIL, fields.asksEmail)
             .putExtra(EXTRA_PASSWORD_ID, fields.password)
         val sender = PendingIntent.getActivity(this, request.id, intent, PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE).intentSender
         val presentation = RemoteViews(packageName, R.layout.autofill_suggestion).apply {
@@ -120,6 +129,7 @@ class PasskyAutofillService : AutofillService() {
         const val EXTRA_PACKAGE = "passky.autofill.package"
         const val EXTRA_LABEL = "passky.autofill.label"
         const val EXTRA_DOMAIN = "passky.autofill.domain"
+        const val EXTRA_ASKS_EMAIL = "passky.autofill.asks-email"
         const val EXTRA_USERNAME_ID = "passky.autofill.username"
         const val EXTRA_PASSWORD_ID = "passky.autofill.password"
     }

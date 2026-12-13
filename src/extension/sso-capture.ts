@@ -1,5 +1,6 @@
 import { knownSsoProviders } from "../core/sso.ts";
 import { extensionApi, type ExtensionApi } from "../platform/extension-api.ts";
+import { browserHelpState, readBrowserHelp } from "./browser-help.ts";
 import { saveOffer } from "./save-offer.ts";
 
 export const SSO_SCRIPT = "passky-sso-capture";
@@ -84,6 +85,7 @@ function clearPending(): void {
 
 export function installSsoCapture(api: ExtensionApi = extensionApi()): () => void {
 	if (location.protocol !== "https:" && !(location.protocol === "http:" && location.hostname === "localhost")) return () => undefined;
+	const helpState = browserHelpState(api);
 	let prompt: HTMLElement | null = null;
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	let clicked = false;
@@ -114,6 +116,11 @@ export function installSsoCapture(api: ExtensionApi = extensionApi()): () => voi
 				Array.isArray(ignored) &&
 				ignored.some((site) => typeof site === "string" && (location.hostname === site || location.hostname.endsWith(`.${site}`)))
 			) {
+				clearPending();
+				void send({ type: SSO_CLEAR });
+				return;
+			}
+			if (!(await readBrowserHelp(api)).saveProviders) {
 				clearPending();
 				void send({ type: SSO_CLEAR });
 				return;
@@ -172,6 +179,7 @@ export function installSsoCapture(api: ExtensionApi = extensionApi()): () => voi
 	};
 
 	const onClick = (event: MouseEvent) => {
+		if (!helpState()?.saveProviders) return;
 		const provider = providerFrom(event.target);
 		if (!provider) return;
 		try {

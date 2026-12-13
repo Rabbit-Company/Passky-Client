@@ -1,4 +1,4 @@
-Passky keeps your passwords, passkeys, SSH keys, PGP keys, secure notes and payment cards in one vault that is encrypted on your device. One master password opens it on all your devices, and you can use the official servers or run your own Passky Server.
+Passky keeps your passwords, passkeys, SSH keys, PGP keys, secure notes, payment cards and identities in one vault that is encrypted on your device. One master password opens it on all your devices, and you can use the official servers or run your own Passky Server.
 
 <b>Features</b>
 

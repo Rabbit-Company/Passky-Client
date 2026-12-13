@@ -411,7 +411,7 @@ describe("SSH and PGP key items", () => {
 		});
 	});
 
-	test("fall back to logins for unknown types", () => {
+	test("keep a type that only a newer Passky knows", () => {
 		const file = JSON.stringify({
 			encrypted: false,
 			passwords: [
@@ -427,7 +427,7 @@ describe("SSH and PGP key items", () => {
 		});
 
 		expect(importEntries("passky", file).entries[0]).toMatchObject({
-			kind: "login",
+			kind: "credit-card",
 			data: "",
 		});
 	});
@@ -703,7 +703,7 @@ describe("cards and notes from other password managers", () => {
 		});
 		const { entries } = importEntries("bitwarden", file);
 
-		expect(entries).toHaveLength(1);
+		expect(entries.map((entry) => entry.kind)).toEqual(["card", "identity"]);
 		expect(entries[0]).toMatchObject({
 			website: "Personal Visa",
 			kind: "card",

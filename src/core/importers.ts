@@ -1,12 +1,15 @@
-import { emptyEntry, entryKinds, validateEntry, type EncryptedEntry, type Entry, type EntryKind, type EntryTimes } from "@rabbit-company/passky-api";
+import { emptyEntry, validateEntry, type EncryptedEntry, type Entry, type EntryKind, type EntryTimes } from "@rabbit-company/passky-api";
 
 import { fromBase64Url, toBase64Url, type StoredPasskey } from "./passkey.ts";
 
 import { cardData, noteData } from "./cards.ts";
+import { FIELD_NAME_MAX, isDate, soundsSecret, withCustomFields, type CustomField } from "./custom-fields.ts";
 import { parseCsv } from "./csv.ts";
+import { identityData, normalizeDate, splitName, withIdentityKind, type IdentityData } from "./identities.ts";
 import { isZip, readZipEntry } from "./zip.ts";
 import { element, elements, parseXml, textOf, type XmlElement } from "./xml.ts";
 import { withLoginApps } from "./login-apps.ts";
+import { LOGIN_EMAIL_MAX, withLoginAccount } from "./login-email.ts";
 import { cleanLoginName, nameRepeatsWebsite, withLoginName } from "./login-name.ts";
 import { normalizeWebsite } from "./website.ts";
 
@@ -49,9 +52,16 @@ export class ImportError extends Error {
 }
 
 type Field = "website" | "title" | "username" | "password" | "message" | "folder" | "favorite" | "otp" | "created" | "updated" | "passwordChanged";
+/** A name, a value, and whether to hide it. Without the last one the name decides. */
+type ImportField = [name: string, value: string | undefined, hidden?: boolean];
+
 type ImportRecord = Partial<Record<Field, string>> & {
 	kind?: EntryKind;
 	data?: string;
+	/** The email of a login that has a username as well. */
+	email?: string;
+	/** What the file has that Passky has no field for. */
+	fields?: ImportField[];
 	times?: EntryTimes;
 	/** Not an item at all, such as a row that only names a folder, so it is left out without counting as skipped. */
 	ignored?: boolean;
@@ -273,6 +283,12 @@ function keyData(publicKey: string | undefined, privateKey: string | undefined):
 	return JSON.stringify({ publicKey: (publicKey ?? "").trim(), privateKey: (privateKey ?? "").trim() });
 }
 
+const commas = (...parts: (string | undefined)[]) =>
+	parts
+		.map((part) => part?.trim())
+		.filter(Boolean)
+		.join(", ");
+
 /** The parts of a row every kind of item keeps. */
 function itemBase(record: ImportRecord): ImportRecord {
 	const { created, updated, passwordChanged, times } = record;
@@ -287,9 +303,9 @@ function refineRow(format: ImportFormat, record: ImportRecord, cell: Cell, extra
 	if (format === "roboform") return plainNote(roboFormRow(record, cell, extraFields));
 	if (format === "apple") return plainNote(appleRow(record));
 	if (cell("secretdata") !== undefined) return plainNote(zohoRow(record, cell));
-	// Some files have both a username and an e-mail column and fill in only one of them.
-	const email = record.username?.trim() ? undefined : ["email", "e-mail", "email address"].map(cell).find((value) => value?.trim());
-	return plainNote(email ? { ...record, username: email } : record);
+	// Some files have both a username and an e-mail column, and fill in one of them or both.
+	const email = ["email", "e-mail", "email address"].map(cell).find((value) => value?.trim());
+	return plainNote(email ? { ...record, username: record.username?.trim() ? record.username : email, email } : record);
 }
 
 /** The manager a CSV file chosen as "Other" comes from, when its header gives it away, so its own items still import as cards and notes. */
@@ -325,7 +341,7 @@ function zohoRow(record: ImportRecord, cell: Cell): ImportRecord {
 		website: record.website || cell("secret url"),
 		username: record.username || username || "",
 		password: record.password || password || "",
-		message: lines(record.message, ...fields),
+		fields,
 	};
 }
 
@@ -355,12 +371,12 @@ function roboFormRow(record: ImportRecord, cell: Cell, extraFields: string[]): I
 	const username = roboFormValue(record.username ?? "");
 	const password = roboFormValue(record.password ?? "");
 	let otp = record.otp;
-	const extra: string[] = [];
+	const extra: ImportField[] = [];
 	for (const [name, value] of extraFields.map(roboFormField).filter((field) => field !== null)) {
 		if (!value) continue;
 		if (name === "TOTP KEY$") otp = value;
 		else if ((name === "User ID$" && value === username) || (name === "Password$" && value === password)) continue;
-		else extra.push(`${roboFormLabels[name] ?? (name === "-no-name-" ? "Field" : name.replace(/\$$/, ""))}: ${value}`);
+		else extra.push([roboFormLabels[name] ?? (name === "-no-name-" ? "Field" : name.replace(/\$$/, "")), value]);
 	}
 
 	return {
@@ -370,7 +386,8 @@ function roboFormRow(record: ImportRecord, cell: Cell, extraFields: string[]): I
 		password,
 		otp,
 		folder,
-		message: [note.trim(), ...extra].filter(Boolean).join("\n"),
+		message: note.trim(),
+		fields: extra,
 	};
 }
 
@@ -383,11 +400,11 @@ function plainNote(record: ImportRecord): ImportRecord {
 		!blank(record.website) ||
 		!blank(record.username) ||
 		!blank(record.password) ||
-		blank(record.message) ||
+		(blank(record.message) && !record.fields?.length) ||
 		blank(record.title)
 	)
 		return record;
-	return { ...itemBase(record), kind: "note", data: noteData(record.message!.trim()) };
+	return { ...itemBase(record), kind: "note", data: noteData(record.message?.trim() ?? ""), fields: record.fields };
 }
 
 function typedRow(record: ImportRecord, cell: Cell, proton: boolean): ImportRecord {
@@ -400,6 +417,7 @@ function typedRow(record: ImportRecord, cell: Cell, proton: boolean): ImportReco
 		// Proton writes every address of a login into one cell, separated by commas.
 		website: record.website?.split(",")[0]?.trim(),
 		username: record.username?.trim() ? record.username : (cell("email") ?? ""),
+		email: cell("email") ?? "",
 	};
 }
 
@@ -423,14 +441,56 @@ function protonCsvItem(row: ImportRecord, type: string): ImportRecord {
 	return protonRecord(item, row.folder ?? "") ?? { ignored: true };
 }
 
+/** NordPass writes the custom fields of an item as a JSON list in one cell. */
+function nordPassFields(cell: string | undefined): ImportField[] {
+	let list: unknown;
+	try {
+		list = JSON.parse(cell || "[]");
+	} catch {
+		return [["Custom fields", cell]];
+	}
+	return (Array.isArray(list) ? list.map(record) : []).map((field) => [
+		text(field.label) ?? text(field.name) ?? "",
+		text(field.value),
+		text(field.type) === "hidden" || undefined,
+	]);
+}
+
+const identityNoteLabels: Record<string, keyof IdentityData> = {
+	"Tax number": "taxNumber",
+	"National ID": "nationalId",
+	Passport: "passport",
+	"Driving licence": "license",
+	Company: "company",
+	"Birth date": "birthdate",
+};
+
+function identityNote(raw: string | undefined): { message: string; values: Partial<IdentityData> } {
+	const note = raw?.trim() ?? "";
+	const [head = "", ...rest] = note.split(/\r?\n\r?\n/);
+	const lines = head.split(/\r?\n/);
+	const values: Partial<IdentityData> = {};
+	let protectedValue = false;
+	for (const line of lines) {
+		const match = /^([^:]+): (.+)$/.exec(line);
+		const key = match && identityNoteLabels[match[1]!];
+		if (!key) return { message: note, values: {} };
+		values[key] = match![2]!;
+		if (key !== "company" && key !== "birthdate") protectedValue = true;
+	}
+	return protectedValue ? { message: rest.join("\n\n").trim(), values } : { message: note, values: {} };
+}
+
 function nordPassRow(record: ImportRecord, cell: Cell): ImportRecord {
 	const type = cell("type")?.trim().toLowerCase();
 	// NordPass writes each folder as a row of its own that only has a name.
 	const onlyName = [record.website, record.username, record.password, record.message, record.folder, cell("cardnumber")].every((value) => !value?.trim());
 	if (type === "folder" || (!type && onlyName)) return { ignored: true };
-	if (type === "note") return { ...itemBase(record), kind: "note", data: noteData(record.message ?? "") };
+	const fields = nordPassFields(cell("custom_fields"));
+	if (type === "note") return { ...itemBase(record), kind: "note", data: noteData(record.message ?? ""), fields };
 	if (type === "credit_card")
 		return {
+			fields,
 			...itemBase(record),
 			kind: "card",
 			message: record.message ?? "",
@@ -442,30 +502,58 @@ function nordPassRow(record: ImportRecord, cell: Cell): ImportRecord {
 				pin: cell("pin") ?? "",
 			}),
 		};
-	if (type === "identity")
+	if (type === "identity") {
+		const extra = identityNote(record.message);
 		return {
 			...itemBase(record),
-			kind: "note",
-			data: noteData(
-				lines(
-					["Full name", cell("full_name")],
-					["Email", cell("email")],
-					["Phone", cell("phone_number")],
-					["Address", cell("address1")],
-					["Address", cell("address2")],
-					["City", cell("city")],
-					["ZIP", cell("zipcode")],
-					["State", cell("state")],
-					["Country", cell("country")],
-					record.message,
-				),
-			),
+			kind: "identity",
+			fields,
+			message: extra.message,
+			data: identityData({
+				...splitName(cell("full_name") ?? ""),
+				email: cell("email") ?? "",
+				phone: cell("phone_number") ?? "",
+				address1: cell("address1") ?? "",
+				address2: cell("address2") ?? "",
+				city: cell("city") ?? "",
+				postalCode: cell("zipcode") ?? "",
+				state: cell("state") ?? "",
+				country: cell("country") ?? "",
+				...extra.values,
+			}),
 		};
-	return record;
+	}
+	return { ...record, fields };
 }
 
 const lastPassLabels: Record<string, string[]> = {
 	"Credit Card": ["Language", "Name on Card", "Type", "Number", "Security Code", "Start Date", "Expiration Date", "Notes"],
+	Address: [
+		"Language",
+		"Title",
+		"First Name",
+		"Middle Name",
+		"Last Name",
+		"Username",
+		"Gender",
+		"Birthday",
+		"Company",
+		"Address 1",
+		"Address 2",
+		"Address 3",
+		"City / Town",
+		"County",
+		"State",
+		"Zip / Postal Code",
+		"Country",
+		"Timezone",
+		"Email Address",
+		"Phone",
+		"Evening Phone",
+		"Mobile Phone",
+		"Fax",
+		"Notes",
+	],
 	"SSH Key": ["Language", "Bit Strength", "Format", "Passphrase", "Private Key", "Public Key", "Hostname", "Date", "Notes"],
 };
 
@@ -484,6 +572,57 @@ function lastPassFields(text: string, labels: string[]): Record<string, string> 
 	return fields;
 }
 
+/** LastPass writes a birthday as "June,3,1990". */
+function lastPassDate(value: string | undefined): string {
+	const [month = "", day = "", year = ""] = (value ?? "").split(",").map((part) => part.trim());
+	const number = month ? monthNames.indexOf(month.slice(0, 3).toLowerCase()) + 1 : 0;
+	return number > 0 && day && year ? `${year}-${number}-${day}` : "";
+}
+
+/** LastPass writes a phone number as text or as JSON, with the number and an extension. */
+function lastPassPhone(value: string | undefined): string {
+	const phone = value?.trim() ?? "";
+	if (!phone.startsWith("{")) return phone;
+	try {
+		const parts = record(JSON.parse(phone));
+		return [text(parts.num), text(parts.ext)].filter(Boolean).join(" ");
+	} catch {
+		return phone;
+	}
+}
+
+function lastPassIdentity(fields: Record<string, string>): Pick<ImportRecord, "kind" | "message" | "data" | "fields"> {
+	const extra = identityNote(fields["Notes"]);
+	const phones = ["Phone", "Mobile Phone", "Evening Phone"]
+		.map((label): [string, string] => [label, lastPassPhone(fields[label])])
+		.filter(([, number]) => number);
+	return {
+		kind: "identity",
+		message: extra.message,
+		fields: [
+			...["Title", "Username", "Gender", "County", "Timezone"].map((label): ImportField => [label, fields[label]]),
+			...phones.slice(1),
+			["Fax", lastPassPhone(fields["Fax"])],
+		],
+		data: identityData({
+			...extra.values,
+			firstName: fields["First Name"],
+			middleName: fields["Middle Name"],
+			lastName: fields["Last Name"],
+			birthdate: lastPassDate(fields["Birthday"]) || extra.values.birthdate,
+			company: fields["Company"] || extra.values.company,
+			address1: fields["Address 1"],
+			address2: commas(fields["Address 2"], fields["Address 3"]),
+			city: fields["City / Town"],
+			state: fields["State"],
+			postalCode: fields["Zip / Postal Code"],
+			country: fields["Country"],
+			email: fields["Email Address"],
+			phone: phones[0]?.[1],
+		}),
+	};
+}
+
 function lastPassRow(record: ImportRecord, cell: Cell): ImportRecord {
 	if (cell("url")?.trim() !== "http://sn") return record;
 
@@ -491,7 +630,9 @@ function lastPassRow(record: ImportRecord, cell: Cell): ImportRecord {
 	const type = /^NoteType:(.*)$/m.exec(extra.split(/\r\n|\r|\n/, 1)[0] ?? "")?.[1]?.trim() ?? "";
 	const base = itemBase({ ...record, website: undefined });
 	const labels = lastPassLabels[type];
-	if (!labels)
+	const fields = labels ? lastPassFields(extra, labels) : {};
+	// Labels Passky does not know end up in the line before them, so such an address stays a note as it is.
+	if (!labels || (type === "Address" && Object.entries(fields).some(([label, value]) => label !== "Notes" && value.includes("\n"))))
 		return {
 			...base,
 			kind: "note",
@@ -506,7 +647,6 @@ function lastPassRow(record: ImportRecord, cell: Cell): ImportRecord {
 			),
 		};
 
-	const fields = lastPassFields(extra, labels);
 	if (type === "SSH Key")
 		return {
 			...base,
@@ -516,6 +656,8 @@ function lastPassRow(record: ImportRecord, cell: Cell): ImportRecord {
 			message: lines(["Hostname", fields["Hostname"]], fields["Notes"]),
 			data: keyData(fields["Public Key"], fields["Private Key"]),
 		};
+
+	if (type === "Address") return { ...base, ...lastPassIdentity(fields) };
 
 	return {
 		...base,
@@ -590,6 +732,22 @@ function folderName(value: string | undefined): string {
 	return ignoredFolders.has(name.toLowerCase()) ? "" : name.slice(0, 64);
 }
 
+/** Turns extra values into custom fields. */
+function addedFields(record: ImportRecord): CustomField[] {
+	return (record.fields ?? []).flatMap(([label, raw, hidden]): CustomField[] => {
+		const value = raw?.trim() ?? "";
+		if (!value) return [];
+		const name = label.trim().slice(0, FIELD_NAME_MAX) || "Field";
+		const secret = hidden ?? soundsSecret(name);
+		return [{ name, value, hidden: secret, ...(!secret && isDate(value) ? { type: "date" } : {}) }];
+	});
+}
+
+/** Gives the note and fields of a login that only holds passkeys to the first of them. */
+function withExtras([first, ...rest]: ImportRecord[], message: string | undefined, fields: ImportField[]): ImportRecord[] {
+	return first ? [{ ...first, message, fields }, ...rest] : [];
+}
+
 function collect(records: ImportRecord[], firstRowNumber: number): ImportResult {
 	const result: ImportResult = { entries: [], skipped: [] };
 
@@ -607,21 +765,25 @@ function collect(records: ImportRecord[], firstRowNumber: number): ImportResult 
 			return;
 		}
 
+		const data = named ? withLoginName(record.data ?? "", title) : (record.data ?? "");
+		const login = record.email && !keyItem ? withLoginAccount(data, { username: record.username ?? "", email: record.email.slice(0, LOGIN_EMAIL_MAX) }) : null;
+		const added = addedFields(record);
 		const fields = emptyEntry({
 			website,
-			username: record.username ?? "",
+			username: login?.username ?? record.username ?? "",
 			password: record.password ?? "",
 			message: record.message ?? "",
 			folder: folderName(record.folder),
 			favorite: isTrue(record.favorite),
 			otp: (record.otp ?? "").trim(),
 			kind: record.kind ?? "login",
-			data: named ? withLoginName(record.data ?? "", title) : (record.data ?? ""),
+			// Passky's own files already have the fields in the data.
+			data: added.length > 0 ? withCustomFields(login?.data ?? data, added) : (login?.data ?? data),
 		});
 		const entry = { ...fields, ...(record.times ?? importedTimes(record.created, record.updated, record.passwordChanged ?? record.created)) };
 
 		if (validateEntry(fields) !== null) result.skipped.push({ row, reason: "invalid-entry" });
-		else result.entries.push(entry);
+		else result.entries.push(withIdentityKind(entry));
 	});
 
 	return result;
@@ -666,7 +828,7 @@ function importPasskyJson(source: string): ImportResult {
 			folder: text(value.folder),
 			favorite: value.favorite === true ? "1" : "",
 			otp: text(value.otp),
-			kind: (entryKinds as readonly unknown[]).includes(value.kind) ? (value.kind as EntryKind) : "login",
+			kind: text(value.kind) || "login",
 			data: text(value.data) ?? "",
 			times: importedTimes(value.createdAt, value.updatedAt, value.passwordChangedAt),
 		};
@@ -682,6 +844,22 @@ export const ANDROID_APP = "androidapp://";
 function bitwardenField(item: Record<string, unknown>, name: string): string | undefined {
 	const fields = Array.isArray(item.fields) ? item.fields.map(record) : [];
 	return text(fields.find((field) => text(field.name)?.toLowerCase() === name.toLowerCase())?.value);
+}
+
+const BITWARDEN_HIDDEN_FIELD = 1;
+
+/** The custom fields of a Bitwarden item, without the first one of each name that Passky has a field for. */
+function bitwardenFields(item: Record<string, unknown>, ...used: string[]): ImportField[] {
+	const taken = used.map((name) => name.toLowerCase());
+	return (Array.isArray(item.fields) ? item.fields.map(record) : []).flatMap((field): ImportField[] => {
+		const name = text(field.name)?.trim() ?? "";
+		const index = taken.indexOf(name.toLowerCase());
+		if (index >= 0 && text(field.value)) {
+			taken.splice(index, 1);
+			return [];
+		}
+		return [[name, text(field.value), field.type === BITWARDEN_HIDDEN_FIELD]];
+	});
 }
 
 function importBitwardenJson(source: string): ImportResult {
@@ -707,6 +885,7 @@ function importBitwardenJson(source: string): ImportResult {
 					website: text(item.name),
 					kind: "note",
 					data: noteData(text(item.notes) ?? ""),
+					fields: bitwardenFields(item),
 				},
 			];
 		if (item.type === 5) {
@@ -720,6 +899,39 @@ function importBitwardenJson(source: string): ImportResult {
 					message: text(item.notes) ?? "",
 					kind: "ssh-key",
 					data: keyData(text(key.publicKey), text(key.privateKey)),
+					fields: bitwardenFields(item, "Passphrase"),
+				},
+			];
+		}
+		if (item.type === 4) {
+			const identity = record(item.identity);
+			const value = (field: string) => text(identity[field]) ?? "";
+			return [
+				{
+					...shared,
+					website: text(item.name),
+					message: text(item.notes) ?? "",
+					fields: [["Title", value("title")], ["Username", value("username")], ...bitwardenFields(item, "Birth date", "Tax number")],
+					kind: "identity",
+					data: identityData({
+						firstName: value("firstName"),
+						middleName: value("middleName"),
+						lastName: value("lastName"),
+						company: value("company"),
+						email: value("email"),
+						phone: value("phone"),
+						address1: value("address1"),
+						address2: commas(value("address2"), value("address3")),
+						city: value("city"),
+						state: value("state"),
+						postalCode: value("postalCode"),
+						country: value("country"),
+						birthdate: bitwardenField(item, "Birth date"),
+						taxNumber: bitwardenField(item, "Tax number"),
+						nationalId: value("ssn"),
+						passport: value("passportNumber"),
+						license: value("licenseNumber"),
+					}),
 				},
 			];
 		}
@@ -732,6 +944,7 @@ function importBitwardenJson(source: string): ImportResult {
 				...shared,
 				website: text(item.name),
 				message: text(item.notes) ?? "",
+				fields: bitwardenFields(item, "PIN"),
 				kind: "card",
 				data: cardData({
 					cardholder: text(card.cardholderName) ?? "",
@@ -756,7 +969,7 @@ function importBitwardenJson(source: string): ImportResult {
 				},
 		);
 		const hasPassword = text(login.password) !== undefined && text(login.password) !== "";
-		if (passkeys.length > 0 && !hasPassword) return passkeys;
+		if (passkeys.length > 0 && !hasPassword) return withExtras(passkeys, text(item.notes), bitwardenFields(item));
 
 		const addresses = uris.map((uri) => text(record(uri).uri)?.trim() ?? "").filter(Boolean);
 		const apps = addresses.filter((uri) => uri.startsWith(ANDROID_APP)).map((uri) => uri.slice(ANDROID_APP.length));
@@ -767,6 +980,8 @@ function importBitwardenJson(source: string): ImportResult {
 				title: text(item.name),
 				data: withLoginApps("", apps),
 				username: text(login.username),
+				email: bitwardenField(item, "Email") || bitwardenField(item, "E-mail") || "",
+				fields: bitwardenFields(item, bitwardenField(item, "Email") ? "Email" : "E-mail"),
 				password: text(login.password),
 				message: text(item.notes) ?? text(login.notes) ?? "",
 				folder,
@@ -786,11 +1001,28 @@ const ONEPASSWORD_PASSWORD = "005";
 const ONEPASSWORD_SSH_KEY = "114";
 const ONEPASSWORD_NOTE = "003";
 const ONEPASSWORD_CARD = "002";
-const onePasswordCategories = new Set([ONEPASSWORD_LOGIN, ONEPASSWORD_PASSWORD, ONEPASSWORD_SSH_KEY, ONEPASSWORD_NOTE, ONEPASSWORD_CARD]);
+const ONEPASSWORD_IDENTITY = "004";
+const onePasswordCategories = new Set([ONEPASSWORD_IDENTITY, ONEPASSWORD_LOGIN, ONEPASSWORD_PASSWORD, ONEPASSWORD_SSH_KEY, ONEPASSWORD_NOTE, ONEPASSWORD_CARD]);
 
 function onePasswordFields(details: Record<string, unknown>): Record<string, unknown>[] {
 	const sections = Array.isArray(details.sections) ? details.sections.map(record) : [];
 	return sections.flatMap((section) => (Array.isArray(section.fields) ? section.fields.map(record) : []));
+}
+
+/** The fields of a 1Password item that Passky has no field for. */
+function onePasswordExtras(fields: Record<string, unknown>[]): ImportField[] {
+	return fields.map((field): ImportField => {
+		const value = record(field.value);
+		const name = text(field.title)?.trim() || text(field.id) || "";
+		const hidden = text(value.concealed) ?? text(value.totp);
+		if (hidden !== undefined) return [name, hidden, true];
+		if (typeof value.date === "number") return [name, new Date(value.date * 1000).toISOString().slice(0, 10), false];
+		if (typeof value.monthYear === "number") return [name, String(value.monthYear).replace(/^(\d{4})(\d{2})$/, "$1-$2"), false];
+		const address = record(value.address);
+		const place = commas(text(address.street), text(address.zip), text(address.city), text(address.state), text(address.country)?.toUpperCase());
+		const shown = text(record(value.email).email_address) ?? (place || Object.values(value).find((part) => typeof part === "string"));
+		return [name, text(shown), undefined];
+	});
 }
 
 function onePasswordRecord(item: Record<string, unknown>, folder: string): ImportRecord {
@@ -817,14 +1049,17 @@ function onePasswordRecord(item: Record<string, unknown>, folder: string): Impor
 			website: base.title,
 			message: "",
 			kind: "note",
+			fields: onePasswordExtras(fields),
 			data: noteData(text(details.notesPlain) ?? ""),
 		};
 
 	if (category === ONEPASSWORD_CARD) {
 		const field = (id: string) => record(fields.find((candidate) => candidate.id === id)?.value);
 		const expiry = String(field("expiry").monthYear ?? "");
+		const own = ["cardholder", "ccnum", "cvv", "expiry", "pin", "type"];
 		return {
 			...base,
+			fields: onePasswordExtras(fields.filter((item) => !own.includes(text(item.id) ?? ""))),
 			website: base.title,
 			kind: "card",
 			data: cardData({
@@ -838,6 +1073,44 @@ function onePasswordRecord(item: Record<string, unknown>, folder: string): Impor
 		};
 	}
 
+	if (category === ONEPASSWORD_IDENTITY) {
+		const used = new Set<unknown>();
+		const field = (id: string) => {
+			const found = fields.find((candidate) => candidate.id === id);
+			used.add(found);
+			return record(found?.value);
+		};
+		const string = (id: string) => text(field(id).string) ?? "";
+		const address = record(field("address").address);
+		const born = field("birthdate").date;
+		const phones = ["defphone", "cellphone", "homephone", "busphone"].map((id) => text(field(id).phone) ?? "").filter(Boolean);
+		const email = field("email").email;
+		const identity = identityData({
+			firstName: string("firstname"),
+			middleName: string("initial"),
+			lastName: string("lastname"),
+			company: string("company"),
+			birthdate: typeof born === "number" ? new Date(born * 1000).toISOString() : "",
+			email: text(email) ?? text(record(email).email_address) ?? "",
+			phone: phones[0],
+			address1: text(address.street),
+			city: text(address.city),
+			state: text(address.state),
+			postalCode: text(address.zip),
+			country: text(address.country),
+		});
+		return {
+			...base,
+			website: base.title,
+			kind: "identity",
+			fields: [
+				...[...new Set(phones.slice(1))].map((phone): ImportField => ["Phone", phone]),
+				...onePasswordExtras(fields.filter((candidate) => !used.has(candidate))),
+			],
+			data: identity,
+		};
+	}
+
 	if (category === ONEPASSWORD_SSH_KEY) {
 		const key = fields.map((field) => record(record(field.value).sshKey)).find((value) => text(value.privateKey));
 		if (!key) return { kind: "ssh-key" };
@@ -847,6 +1120,7 @@ function onePasswordRecord(item: Record<string, unknown>, folder: string): Impor
 			username: "",
 			password: "",
 			kind: "ssh-key",
+			fields: onePasswordExtras(fields.filter((field) => !record(field.value).sshKey)),
 			data: JSON.stringify({
 				publicKey: text(record(key.metadata).publicKey) ?? "",
 				privateKey: text(key.privateKey) ?? "",
@@ -856,7 +1130,8 @@ function onePasswordRecord(item: Record<string, unknown>, folder: string): Impor
 
 	const loginFields = Array.isArray(details.loginFields) ? details.loginFields.map(record) : [];
 	const designated = (designation: string) => text(loginFields.find((field) => field.designation === designation)?.value);
-	const totp = fields.map((field) => text(record(field.value).totp)).find((value) => value);
+	const code = fields.find((field) => text(record(field.value).totp));
+	const totp = text(record(code?.value).totp);
 
 	return {
 		...base,
@@ -864,6 +1139,7 @@ function onePasswordRecord(item: Record<string, unknown>, folder: string): Impor
 		username: designated("username") ?? (category === ONEPASSWORD_PASSWORD ? "" : undefined),
 		password: designated("password") ?? text(details.password),
 		otp: totp,
+		fields: onePasswordExtras(fields.filter((field) => field !== code)),
 	};
 }
 
@@ -885,27 +1161,73 @@ function importOnePux(source: string): ImportResult {
 
 const PROTON_TRASHED = 2;
 
-/** Labels for the values Proton Pass keeps on items Passky has no type for, such as Wi-Fi and identities. */
+/** Labels for the values Proton Pass keeps on items Passky has no type for, such as Wi-Fi. */
 function protonLabel(key: string): string {
 	// "cardholderName" reads "Cardholder name", while "SSID" stays as written.
 	const words = key.replace(/([a-z])([A-Z])/g, (_, end: string, start: string) => `${end} ${start.toLowerCase()}`);
 	return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-function protonFields(value: unknown): [string, string | undefined][] {
+function protonFields(value: unknown): ImportField[] {
 	return (Array.isArray(value) ? value.map(record) : []).map((field) => {
 		const data = record(field.data);
-		return [text(field.fieldName) ?? "", text(data.content) ?? text(data.totpUri) ?? text(data.timestamp)];
+		return [
+			text(field.fieldName) ?? "",
+			text(data.content) ?? text(data.totpUri) ?? (normalizeDate(text(data.timestamp) ?? "") || text(data.timestamp)),
+			field.type === "hidden" || field.type === "totp",
+		];
 	});
 }
 
 /** Custom sections, and the extra fields Proton keeps in lists such as an identity's extraPersonalDetails. */
-function protonSections(content: Record<string, unknown>): [string, string | undefined][] {
+function protonSections(content: Record<string, unknown>): ImportField[] {
 	return Object.entries(content).flatMap(([key, value]) => {
 		if (!Array.isArray(value)) return [];
 		if (key === "sections" || key === "extraSections") return value.map(record).flatMap((section) => protonFields(section.sectionFields));
 		return protonFields(value);
 	});
+}
+
+/** The fields of a Proton Pass identity that Passky has as well. The others become custom fields. */
+const protonIdentityFields: Partial<Record<keyof IdentityData, string>> = {
+	email: "email",
+	phone: "phoneNumber",
+	address1: "streetAddress",
+	address2: "floor",
+	city: "city",
+	state: "stateOrProvince",
+	postalCode: "zipOrPostalCode",
+	country: "countryOrRegion",
+	nationalId: "socialSecurityNumber",
+	passport: "passportNumber",
+	license: "licenseNumber",
+};
+
+function protonIdentity(content: Record<string, unknown>, extra: ImportField[], note: string): Pick<ImportRecord, "kind" | "message" | "data" | "fields"> {
+	const value = (field: string) => text(content[field])?.trim() ?? "";
+	const parts = { firstName: value("firstName"), middleName: value("middleName"), lastName: value("lastName") };
+	const company = value("organization") || value("company");
+	const birthdate = normalizeDate(value("birthdate"));
+	const used = new Set(["firstName", "middleName", "lastName", ...Object.values(protonIdentityFields)]);
+	const name = Object.values(parts).filter(Boolean).join(" ");
+	if (!name || value("fullName") === name) used.add("fullName");
+	if (birthdate) used.add("birthdate");
+	if (value("organization") === company) used.add("organization");
+	if (value("company") === company) used.add("company");
+	const others = Object.keys(content)
+		.filter((key) => !used.has(key))
+		.map((key): [string, string] => [protonLabel(key), value(key)]);
+	return {
+		kind: "identity",
+		message: note,
+		fields: [...others, ...protonSections(content), ...extra],
+		data: identityData({
+			...(name ? parts : splitName(value("fullName"))),
+			...Object.fromEntries(Object.entries(protonIdentityFields).map(([field, key]) => [field, value(key)])),
+			company,
+			birthdate,
+		}),
+	};
 }
 
 function protonRecord(item: Record<string, unknown>, folder: string): ImportRecord | null {
@@ -925,24 +1247,28 @@ function protonRecord(item: Record<string, unknown>, folder: string): ImportReco
 		case "alias":
 			return null;
 		case "login": {
+			const code = text(content.totpUri) ? undefined : extra.find(([, value]) => value?.startsWith("otpauth://"));
 			const urls = Array.isArray(content.urls) ? content.urls.filter((url): url is string => typeof url === "string" && url.trim() !== "") : [];
 			return {
 				...base,
 				website: urls[0],
 				// Exports before Proton Pass 1.18 have a single username field.
 				username: text(content.itemUsername) || text(content.itemEmail) || text(content.username) || "",
+				email: text(content.itemEmail) ?? "",
 				password: text(content.password) ?? "",
-				otp: text(content.totpUri) || extra.find(([, value]) => value?.startsWith("otpauth://"))?.[1] || "",
-				message: lines(note, ...extra.filter(([, value]) => !value?.startsWith("otpauth://"))),
+				otp: text(content.totpUri) || code?.[1] || "",
+				message: note,
+				fields: extra.filter((field) => field !== code),
 			};
 		}
 		case "note":
-			return { ...base, kind: "note", data: noteData(lines(note, ...extra)) };
+			return { ...base, kind: "note", data: noteData(note), fields: extra };
 		case "creditCard":
 			return {
 				...base,
 				kind: "card",
-				message: lines(note, ...extra),
+				message: note,
+				fields: extra,
 				data: cardData({
 					cardholder: text(content.cardholderName) ?? "",
 					number: text(content.number) ?? "",
@@ -951,20 +1277,23 @@ function protonRecord(item: Record<string, unknown>, folder: string): ImportReco
 					pin: text(content.pin) ?? "",
 				}),
 			};
+		case "identity":
+			return { ...base, ...protonIdentity(content, extra, note) };
 		case "sshKey":
 			return {
 				...base,
 				kind: "ssh-key",
 				username: "",
 				password: "",
-				message: lines(note, ...extra, ...protonSections(content)),
+				message: note,
+				fields: [...extra, ...protonSections(content)],
 				data: keyData(text(content.publicKey), text(content.privateKey)),
 			};
 		default: {
 			const values = Object.entries(content)
 				.filter(([, value]) => typeof value === "string" || typeof value === "number")
 				.map(([key, value]): [string, string] => [protonLabel(key), String(value)]);
-			return { ...base, kind: "note", data: noteData(lines(...values, ...protonSections(content), ...extra, note)) };
+			return { ...base, kind: "note", data: noteData(note), fields: [...values, ...protonSections(content), ...extra] };
 		}
 	}
 }
@@ -984,8 +1313,8 @@ function importProtonPassJson(source: string): ImportResult {
 	return collect(records, 1);
 }
 
-/** Keeper's custom fields as labelled lines, as in "$text:SSID" or "$accountNumber::1". */
-function keeperFields(custom: Record<string, unknown>): [string, string][] {
+/** Keeper's custom fields, named like "$text:SSID" or "$accountNumber::1", without those that Passky has a field for. */
+function keeperFields(custom: Record<string, unknown>, ...used: string[]): ImportField[] {
 	const show = (value: unknown): string =>
 		typeof value === "string" || typeof value === "number"
 			? String(value)
@@ -998,11 +1327,14 @@ function keeperFields(custom: Record<string, unknown>): [string, string][] {
 							.join(", ")
 					: "";
 	return Object.entries(custom)
-		.filter(([key]) => !key.startsWith("$passkey") && !key.startsWith("$oneTimeCode"))
-		.map(([key, value]): [string, string] => {
+		.filter(([key]) => !key.startsWith("$passkey") && !key.startsWith("$oneTimeCode") && !used.includes(key.replace(/:+\d+$/, "")))
+		.map(([key, value]): ImportField => {
 			const name = key.replace(/:+\d+$/, "");
 			const label = name.includes(":") ? name.slice(name.indexOf(":") + 1) : name.replace(/^\$/, "");
-			return [protonLabel(label), show(value)];
+			// Keeper writes dates as milliseconds, often at midnight where the person lives, so the nearest day in UTC is the right one.
+			const day = /^\$(date|birthDate|expirationDate)\b/.test(name) && typeof value === "number" ? new Date(value + 43_200_000) : null;
+			if (day && !Number.isNaN(day.getTime())) return [protonLabel(label), day.toISOString().slice(0, 10)];
+			return [protonLabel(label), show(value), /^\$(password|secret|pinCode|securityQuestion)\b/.test(name) || undefined];
 		});
 }
 
@@ -1070,6 +1402,7 @@ function importKeeperJson(source: string): ImportResult {
 			return {
 				...base,
 				kind: "card",
+				fields: keeperFields(custom, "$paymentCard", "$text:cardholderName", "$pinCode"),
 				data: cardData({
 					cardholder: text(field("$text:cardholderName")) ?? "",
 					number: text(card.cardNumber) ?? "",
@@ -1081,19 +1414,25 @@ function importKeeperJson(source: string): ImportResult {
 		}
 		if (type === "sshKeys") {
 			const pair = record(field("$keyPair"));
-			return { ...base, kind: "ssh-key", username: "", password: text(item.password) ?? "", data: keyData(text(pair.publicKey), text(pair.privateKey)) };
+			return {
+				...base,
+				kind: "ssh-key",
+				username: "",
+				password: text(item.password) ?? "",
+				fields: keeperFields(custom, "$keyPair"),
+				data: keyData(text(pair.publicKey), text(pair.privateKey)),
+			};
 		}
 		if (type === "encryptedNotes" || (!text(item.password) && !text(item.login)))
-			return { ...base, message: "", kind: "note", data: noteData(lines(base.message, ...keeperFields(custom))) };
+			return { ...base, message: "", kind: "note", data: noteData(base.message), fields: keeperFields(custom) };
 		// Passports, Wi-Fi, memberships and Keeper's other types without a username and password have no item of their own in Passky.
 		if (type && type !== "login" && !(text(item.login) && text(item.password)))
 			return {
 				...base,
 				message: "",
 				kind: "note",
-				data: noteData(
-					lines(["Login", text(item.login)], ["Password", text(item.password)], ["Website", text(item.login_url)], ...keeperFields(custom), base.message),
-				),
+				data: noteData(base.message),
+				fields: [["Login", text(item.login)], ["Password", text(item.password)], ["Website", text(item.login_url)], ...keeperFields(custom)],
 			};
 
 		return {
@@ -1102,8 +1441,7 @@ function importKeeperJson(source: string): ImportResult {
 			username: text(item.login) ?? "",
 			password: text(item.password) ?? "",
 			otp: text(field("$oneTimeCode")) ?? "",
-			// Server, database and bank records keep their host, port and other details in the notes.
-			message: type && type !== "login" ? lines(base.message, ...keeperFields(custom)) : base.message,
+			fields: keeperFields(custom),
 		};
 	};
 
@@ -1115,7 +1453,7 @@ function importKeeperJson(source: string): ImportResult {
 			.filter(([key]) => key.startsWith("$passkey"))
 			.map(([, value]) => keeperPasskey(value, base));
 		// A login that only holds a passkey becomes the passkey, as with Bitwarden.
-		return passkeys.length > 0 && !text(item.password) ? passkeys : [keeperRecord(item), ...passkeys];
+		return passkeys.length > 0 && !text(item.password) ? withExtras(passkeys, text(item.notes), keeperFields(custom)) : [keeperRecord(item), ...passkeys];
 	});
 
 	return collect(records, 1);
@@ -1137,6 +1475,7 @@ interface LabelledField {
 	label: string;
 	value: string;
 	changed?: unknown;
+	hidden?: boolean;
 }
 
 /** Takes the first field of one of these types out of the list. */
@@ -1145,7 +1484,9 @@ function takeField(fields: LabelledField[], ...types: string[]): LabelledField |
 	return index < 0 ? undefined : fields.splice(index, 1)[0];
 }
 
-const fieldLines = (fields: LabelledField[]) => fields.map((field): [string, string] => [field.label || "Field", field.value]);
+const enpassHidden = new Set(["password", "pin", "totp", "ccPin", "ccCvc", "ccTxnpassword"]);
+const enpassFields = (fields: LabelledField[]) =>
+	fields.map((field): ImportField => [field.label, field.value, field.hidden || enpassHidden.has(field.type) || undefined]);
 
 const ENPASS_ANDROID = /^android(?:app)?:\/\/(?:[\w+/-]*==@)?/;
 
@@ -1165,13 +1506,14 @@ function enpassRecord(item: Record<string, unknown>, folder: string, fields: Lab
 			...readExpiry(takeField(fields, "ccExpiry")?.value),
 		};
 		takeField(fields, "ccType");
-		return { ...base, website: title, kind: "card", message: lines(...fieldLines(fields), note), data: cardData(card) };
+		return { ...base, website: title, kind: "card", message: note, fields: enpassFields(fields), data: cardData(card) };
 	}
 
 	const credentials = fields.some((field) => field.type === "password") && fields.some((field) => field.type === "username" || field.type === "email");
 	if (template.startsWith("login.") || template.startsWith("password.") || (!template.startsWith("identity.") && credentials)) {
 		const url = takeField(fields, "url");
-		const username = takeField(fields, "username", "email");
+		const username = takeField(fields, "username") ?? takeField(fields, "email");
+		const email = takeField(fields, "email");
 		const password = takeField(fields, "password");
 		const otp = takeField(fields, "totp");
 		const apps: string[] = [];
@@ -1181,15 +1523,17 @@ function enpassRecord(item: Record<string, unknown>, folder: string, fields: Lab
 			times: importedTimes(item.createdAt, item.updated_at, password?.changed ?? item.createdAt),
 			website: url?.value,
 			username: username?.value ?? "",
+			email: email?.value,
 			password: password?.value ?? "",
 			otp: otp?.value,
 			data: withLoginApps("", apps),
 			// Enpass often holds the same address as both username and e-mail.
-			message: lines(note, ...fieldLines(fields.filter((field) => field.type !== "email" || field.value !== username?.value))),
+			message: note,
+			fields: enpassFields(fields.filter((field) => field.type !== "email" || field.value !== username?.value)),
 		};
 	}
 
-	return { ...base, website: title, kind: "note", data: noteData(lines(...fieldLines(fields), note)) };
+	return { ...base, website: title, kind: "note", data: noteData(note), fields: enpassFields(fields) };
 }
 
 function importEnpassJson(source: string): ImportResult {
@@ -1217,6 +1561,7 @@ function importEnpassJson(source: string): ImportResult {
 					label: text(field.label)?.trim() ?? "",
 					value: text(field.value)?.trim() ?? "",
 					changed: field.value_updated_at,
+					hidden: Number(field.sensitive) > 0,
 				}))
 				.filter((field) => field.value);
 			return enpassRecord(item, folderPath(Array.isArray(item.folders) ? item.folders[0] : undefined), fields);
@@ -1344,6 +1689,11 @@ function keePassOtp(take: (key: string) => string | undefined): string | undefin
 
 function keePassRecord(entry: XmlElement, folder: string): ImportRecord {
 	const strings = new Map(elements(entry, "String").map((field) => [textOf(element(field, "Key")), textOf(element(field, "Value"))]));
+	const hidden = new Set(
+		elements(entry, "String")
+			.filter((field) => element(field, "Value")?.attributes.ProtectInMemory?.toLowerCase() === "true")
+			.map((field) => textOf(element(field, "Key"))),
+	);
 	const take = (key: string) => {
 		const value = strings.get(key);
 		strings.delete(key);
@@ -1356,7 +1706,7 @@ function keePassRecord(entry: XmlElement, folder: string): ImportRecord {
 	const website = take("URL");
 	const notes = take("Notes");
 	const otp = keePassOtp(take);
-	const extra = [...strings].filter(([, value]) => value.trim()).map(([key, value]): [string, string] => [key || "Field", value]);
+	const extra = [...strings].filter(([, value]) => value.trim()).map(([key, value]): ImportField => [key, value, hidden.has(key) || undefined]);
 
 	return plainNote({
 		title,
@@ -1365,7 +1715,8 @@ function keePassRecord(entry: XmlElement, folder: string): ImportRecord {
 		password: password ?? "",
 		otp,
 		folder,
-		message: lines(notes, ...extra),
+		message: notes?.trim() ?? "",
+		fields: extra,
 		created: textOf(element(times, "CreationTime")),
 		updated: textOf(element(times, "LastModificationTime")),
 	});

@@ -1,4 +1,4 @@
-import { emptyEntry, validateEntry, type Entry, type StoredEntry } from "@rabbit-company/passky-api";
+import { emptyEntry, knownEntryKind, validateEntry, type Entry, type StoredEntry } from "@rabbit-company/passky-api";
 
 import type { Account, VaultProblem } from "../../core/account.ts";
 import { generatePassword } from "../../core/generator.ts";
@@ -7,6 +7,7 @@ import { imageFrom, readQrImage } from "../../core/qr-image.ts";
 import { otpCode, otpSuggestion, parseOtp } from "../../core/totp.ts";
 import { websiteUrl } from "../../core/website.ts";
 import { loginApps, withLoginApps } from "../../core/login-apps.ts";
+import { accountOf, LOGIN_EMAIL_MAX, loginAccount, withLoginAccount } from "../../core/login-email.ts";
 import { entryTitle, LOGIN_NAME_MAX, loginName, withLoginName } from "../../core/login-name.ts";
 import { backLayer } from "../back.ts";
 import { button, setBusy } from "../components/button.ts";
@@ -15,6 +16,9 @@ import { formError, inputClass, passwordField, selectField, textField, toggle } 
 import { scrollRow } from "../components/scroll-row.ts";
 import { metaLine } from "../components/meta.ts";
 import { readCard } from "../../core/cards.ts";
+import { customFields } from "../../core/custom-fields.ts";
+import { customFieldsEditor } from "../components/custom-fields.ts";
+import { identityAvatar, identityDetail, identityFillBlock, identityLine, editIdentity, unknownAvatar, unknownDetail } from "./identity-item.ts";
 import { cardAvatar, cardDetail, cardSummary, editCard, editNote, noteAvatar, noteDetail } from "./note-card.ts";
 import { passkeyOffer } from "./passkey-approval.ts";
 import { passkeyAvatar, passkeyDetail } from "./passkey-item.ts";
@@ -27,14 +31,14 @@ import { cx, h, replace } from "../dom.ts";
 import { describeError, passwordCount, t } from "../i18n.ts";
 import { icon } from "../icons.ts";
 import { cardFillBlock, currentPage, fillButton, suggestionBlock, suggestions, type CurrentPage } from "./autofill.ts";
-import { editKeyItem, keyAvatar, keyDetail, keyLabel } from "./key-item.ts";
+import { editKeyItem, keyAvatar, keyDetail, keyLabel, sshPublicKeyFillBlock } from "./key-item.ts";
 import { shareEntry } from "./share-item.ts";
 import { openMenu, type MenuItem } from "../components/menu.ts";
 import { readKeyData, type KeyKind } from "../../core/items.ts";
 import { isSsoEntry, ssoProvider } from "../../core/sso.ts";
 import { editSso, ssoDetail } from "./sso-item.ts";
 
-type FormField = "name" | "website" | "username" | "password" | "message" | "folder" | "otp";
+type FormField = "name" | "website" | "username" | "email" | "password" | "message" | "folder" | "otp";
 
 const entryType = "application/x-passky-entry";
 
@@ -101,6 +105,8 @@ export function vaultView(context: Context): HTMLElement {
 	const suggested = h("div");
 	const offer = h("div");
 	const cardOffer = h("div");
+	const identityOffer = h("div");
+	const sshOffer = h("div");
 	const banner = h("div");
 	const filters = h("div", {
 		class: "-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
@@ -156,7 +162,7 @@ export function vaultView(context: Context): HTMLElement {
 			folderActions,
 		),
 		banner,
-		h("div", { class: "relative min-h-0 flex-1 overflow-y-auto" }, offer, cardOffer, suggested, list),
+		h("div", { class: "relative min-h-0 flex-1 overflow-y-auto" }, offer, cardOffer, identityOffer, sshOffer, suggested, list),
 	);
 	const detailPane = h("div", {
 		class: "relative min-h-0 flex-1 overflow-y-auto",
@@ -229,7 +235,7 @@ export function vaultView(context: Context): HTMLElement {
 			amount: number,
 			active: boolean,
 			next: VaultFilter,
-			iconName?: "star" | "folder" | "command-line" | "envelope" | "exclamation-triangle" | "finger-print" | "document-text" | "credit-card",
+			iconName?: "star" | "folder" | "command-line" | "envelope" | "exclamation-triangle" | "finger-print" | "document-text" | "credit-card" | "identification",
 		) =>
 			h(
 				"button",
@@ -279,6 +285,7 @@ export function vaultView(context: Context): HTMLElement {
 		const passkeys = account.entries.filter((entry) => entry.kind === "passkey").length;
 		const notes = account.entries.filter((entry) => entry.kind === "note" && !isSsoEntry(entry)).length;
 		const cards = account.entries.filter((entry) => entry.kind === "card").length;
+		const identities = account.entries.filter((entry) => entry.kind === "identity").length;
 		const show = account.supportsEntryFields && account.entries.length > 0;
 
 		filters.hidden = !show;
@@ -311,6 +318,9 @@ export function vaultView(context: Context): HTMLElement {
 				: null,
 			notes > 0 ? chip(t("secureNotes"), notes, filter.kind === "type" && filter.type === "note", { kind: "type", type: "note" }, "document-text") : null,
 			cards > 0 ? chip(t("paymentCards"), cards, filter.kind === "type" && filter.type === "card", { kind: "type", type: "card" }, "credit-card") : null,
+			identities > 0
+				? chip(t("identities"), identities, filter.kind === "type" && filter.type === "identity", { kind: "type", type: "identity" }, "identification")
+				: null,
 			filter.kind === "check"
 				? chip(
 						t(filter.check === "weak" ? "weakPasswords" : filter.check === "reused" ? "reusedPasswords" : "oldPasswords"),
@@ -506,7 +516,25 @@ export function vaultView(context: Context): HTMLElement {
 			void page.tab
 				.hasCardFields()
 				.then((found) => {
-					if (found && root.isConnected) replace(cardOffer, cardFillBlock(context, page, cards));
+					if (found && root.isConnected) replace(cardOffer, cardFillBlock(context, page, cards, select));
+				})
+				.catch(() => undefined);
+		}
+		const identities = account.entries.filter((entry) => entry.kind === "identity");
+		if (page?.tab.hasIdentityFields && identities.length > 0) {
+			void page.tab
+				.hasIdentityFields()
+				.then((found) => {
+					if (found && root.isConnected) replace(identityOffer, identityFillBlock(page, identities, select));
+				})
+				.catch(() => undefined);
+		}
+		const sshKeys = account.entries.filter((entry) => entry.kind === "ssh-key" && readKeyData(entry.data).publicKey.trim());
+		if (page?.tab.hasSshPublicKeyField && sshKeys.length > 0) {
+			void page.tab
+				.hasSshPublicKeyField()
+				.then((found) => {
+					if (found && root.isConnected) replace(sshOffer, sshPublicKeyFillBlock(page, sshKeys, select));
 				})
 				.catch(() => undefined);
 		}
@@ -652,6 +680,8 @@ export function itemAvatar(context: Context, entry: Entry, size = "size-10"): HT
 	if (isSsoEntry(entry)) return avatar(entry.website, context.settings.websiteIcons, size);
 	if (entry.kind === "note") return noteAvatar(size);
 	if (entry.kind === "card") return cardAvatar(size);
+	if (entry.kind === "identity") return identityAvatar(size);
+	if (!knownEntryKind(entry.kind)) return unknownAvatar(size);
 	if (isKeyItem(entry.kind)) return keyAvatar(entry.kind, size);
 	return avatar(entry.website, context.settings.websiteIcons, size, loginName(entry));
 }
@@ -661,6 +691,8 @@ export function itemSubtitle(entry: Entry): string {
 	if (isSsoEntry(entry)) return t("signInWith", { provider: ssoProvider(entry.data) });
 	if (entry.kind === "note") return t("secureNote");
 	if (entry.kind === "card") return cardSummary(readCard(entry.data));
+	if (entry.kind === "identity") return identityLine(entry).join(", ");
+	if (!knownEntryKind(entry.kind)) return t("unknownItem");
 	if (isKeyItem(entry.kind)) return keyLabel(entry.kind);
 	return entry.username;
 }
@@ -668,6 +700,7 @@ export function itemSubtitle(entry: Entry): string {
 /** The line under an item's title. A named login shows its website there, so the address is never hidden. */
 export function itemSubline(entry: Entry, className: string): HTMLElement {
 	if (entry.kind === "passkey") return metaLine([t("passkey"), entry.username], cx("flex-nowrap", className));
+	if (entry.kind === "identity") return metaLine(identityLine(entry), cx("flex-nowrap", className));
 	if (loginName(entry)) return metaLine([entry.website, entry.username], cx("flex-nowrap", className));
 	return h("p", { class: cx("truncate", className) }, itemSubtitle(entry));
 }
@@ -734,7 +767,7 @@ function entryRow(context: Context, entry: StoredEntry, selected: boolean, onSel
 			{
 				class: "flex shrink-0 opacity-100 transition-opacity lg:opacity-0 lg:group-focus-within:opacity-100 lg:group-hover:opacity-100",
 			},
-			entry.kind === "note" || entry.kind === "card"
+			["note", "card", "identity"].includes(entry.kind) || !knownEntryKind(entry.kind)
 				? null
 				: passkey
 					? entry.username
@@ -772,7 +805,24 @@ export function copyButton(context: Context, label: string, value: () => string)
 	return copy;
 }
 
-export function detailField(context: Context, label: string, value: string, options: { secret?: boolean; multiline?: boolean } = {}): HTMLElement {
+/** The fields people added to an item themselves. */
+export function customFieldRows(context: Context, entry: Pick<Entry, "data">): HTMLElement[] {
+	return customFields(entry.data)
+		.filter(({ value }) => value)
+		.map(({ name, value, hidden, type }) =>
+			detailField(context, name, type === "date" ? formatDate(value) : value, {
+				secret: hidden,
+				...(type === "multiline" ? { multiline: true, copy: value } : {}),
+			}),
+		);
+}
+
+export function detailField(
+	context: Context,
+	label: string,
+	value: string,
+	options: { secret?: boolean; multiline?: boolean; copy?: string } = {},
+): HTMLElement {
 	let revealed = !options.secret;
 	const text = h("p", {
 		class: cx("min-w-0 flex-1 text-sm break-all", options.secret && "font-mono", options.multiline && "whitespace-pre-wrap break-words select-text"),
@@ -801,7 +851,13 @@ export function detailField(context: Context, label: string, value: string, opti
 		"div",
 		{ class: "rounded-xl bg-white px-4 py-3 shadow-xs ring-1 ring-gray-900/10 ring-inset dark:bg-white/5 dark:shadow-none dark:ring-0" },
 		h("p", { class: "text-xs font-medium text-gray-500 dark:text-gray-400" }, label),
-		h("div", { class: "mt-1 flex items-center gap-1" }, text, reveal, options.multiline ? null : copyButton(context, label, () => value)),
+		h(
+			"div",
+			{ class: "mt-1 flex items-center gap-1" },
+			text,
+			reveal,
+			options.multiline && options.copy === undefined ? null : copyButton(context, label, () => options.copy ?? value),
+		),
 	);
 }
 
@@ -941,7 +997,7 @@ export function detailActions(context: Context, entry: StoredEntry, current: Cur
 					onClick: actions.move,
 				})
 			: null,
-		entry.kind === "passkey" || !actions.edit
+		entry.kind === "passkey" || !knownEntryKind(entry.kind) || !actions.edit
 			? null
 			: button({
 					label: isSsoEntry(entry) ? t("editSso") : entry.kind === "login" ? t("editPassword") : t("editItem"),
@@ -967,10 +1023,13 @@ export function entryDetail(context: Context, entry: StoredEntry, current: Curre
 	if (isSsoEntry(entry)) return ssoDetail(context, entry, actions);
 	if (entry.kind === "note") return noteDetail(context, entry, actions);
 	if (entry.kind === "card") return cardDetail(context, entry, actions);
+	if (entry.kind === "identity") return identityDetail(context, entry, actions);
+	if (!knownEntryKind(entry.kind)) return unknownDetail(context, entry, actions);
 	if (entry.kind !== "login") return keyDetail(context, entry, actions);
 
 	const url = websiteUrl(entry.website);
 	const name = loginName(entry);
+	const { username, email } = loginAccount(entry);
 
 	return h(
 		"article",
@@ -1024,9 +1083,11 @@ export function entryDetail(context: Context, entry: StoredEntry, current: Curre
 					)
 				: null,
 			name ? detailField(context, t("website"), entry.website) : null,
-			detailField(context, t("username"), entry.username),
+			username ? detailField(context, t("username"), username) : null,
+			email ? detailField(context, t("email"), email) : null,
 			detailField(context, t("password"), entry.password, { secret: true }),
 			entry.otp ? otpPanel(context, entry.otp) : null,
+			customFieldRows(context, entry),
 			entry.message ? detailField(context, t("note"), entry.message, { multiline: true }) : null,
 			appsField(entry, actions),
 			itemTimes(entry),
@@ -1131,6 +1192,11 @@ export function newItemChoices(context: Context, done: () => void, initialFolder
 			icon: "credit-card",
 			onSelect: () => void editCard(context, null, done, initialFolder, false, target),
 		},
+		{
+			label: t("identity"),
+			icon: "identification",
+			onSelect: () => editIdentity(context, null, done, initialFolder, target),
+		},
 	];
 }
 
@@ -1154,13 +1220,14 @@ export function editEntry(
 	initialPassword?: string,
 	initialFolder = "",
 	target = vaultTarget(context, entry),
-	offer?: { website: string; username: string; password: string },
+	offer?: { website: string; username: string; email?: string; password: string },
 ): void {
-	if (entry?.kind === "passkey") return;
+	if (entry && (entry.kind === "passkey" || !knownEntryKind(entry.kind))) return;
 	if (entry && isSsoEntry(entry)) return editSso(context, entry, done, initialFolder, target);
 	if (entry?.kind === "note") return editNote(context, entry, done, initialFolder, target);
 	if (entry?.kind === "card") return void editCard(context, entry, done, initialFolder, false, target);
-	if (entry && entry.kind !== "login") return editKeyItem(context, entry.kind, entry, done, initialFolder, target);
+	if (entry?.kind === "identity") return editIdentity(context, entry, done, initialFolder, target);
+	if (entry && isKeyItem(entry.kind)) return editKeyItem(context, entry.kind, entry, done, initialFolder, target);
 
 	const account = context.account!;
 	const extended = account.supportsEntryFields;
@@ -1187,12 +1254,26 @@ export function editEntry(
 		void currentPage(context).then((current) => {
 			if (current?.page.secure && !website.value().trim()) website.input.value = current.page.host;
 		});
+	// Servers without item types have no place for a second name, so there the one field takes either.
+	const saved = offer ? accountOf(offer.username, offer.email) : entry ? loginAccount(entry) : { username: "", email: "" };
 	const username = textField({
 		label: t("username"),
 		name: "entry-username",
-		value: entry?.username ?? offer?.username ?? "",
+		value: named ? saved.username : saved.username || saved.email,
 		autocomplete: "off",
+		required: !named,
+		showOptional: false,
 		maxLength: 100,
+	});
+	const email = textField({
+		label: t("email"),
+		name: "entry-email",
+		value: saved.email,
+		autocomplete: "off",
+		inputMode: "email",
+		required: false,
+		showOptional: false,
+		maxLength: LOGIN_EMAIL_MAX,
 	});
 	const generate = h(
 		"button",
@@ -1207,7 +1288,7 @@ export function editEntry(
 	const password = passwordField({
 		label: t("password"),
 		name: "entry-password",
-		value: entry?.password ?? offer?.password ?? initialPassword ?? "",
+		value: offer?.password ?? entry?.password ?? initialPassword ?? "",
 		autocomplete: "new-password",
 		onInput: meter.update,
 		extra: generate,
@@ -1250,7 +1331,11 @@ export function editEntry(
 		otp.input.value = text;
 		const suggestion = otpSuggestion(settings);
 		if (!website.value().trim() && suggestion.website) website.input.value = suggestion.website.slice(0, 100);
-		if (!username.value() && suggestion.username) username.input.value = suggestion.username.slice(0, 100);
+		if (!username.value() && !email.value() && suggestion.username) {
+			const account = accountOf(suggestion.username.slice(0, 100));
+			username.input.value = named ? account.username : suggestion.username.slice(0, 100);
+			if (named) email.input.value = account.email;
+		}
 		toast(t("qrRead"));
 	};
 
@@ -1274,9 +1359,10 @@ export function editEntry(
 		checked: favorite,
 		onChange: (checked) => (favorite = checked),
 	});
+	const extra = named ? customFieldsEditor(entry?.data ?? "") : null;
 	const error = formError();
 	const save = button({ label: t("save"), type: "submit" });
-	const fields: Record<FormField, { setError(message: string | null): void }> = { name, website, username, password, message, folder, otp };
+	const fields: Record<FormField, { setError(message: string | null): void }> = { name, website, username, email, password, message, folder, otp };
 	let dialog: ReturnType<typeof openDialog>;
 
 	let generatorOptions = { ...context.settings.generator };
@@ -1326,22 +1412,26 @@ export function editEntry(
 			on: {
 				submit: async (event) => {
 					event.preventDefault();
+					const login = named
+						? withLoginAccount(withLoginName(entry?.data ?? "", name.value()), { username: username.value(), email: email.value() })
+						: { username: username.value(), data: entry?.data ?? "" };
 					const value: Entry = emptyEntry({
 						...(entry ?? {}),
 						website: website.value().trim(),
-						username: username.value(),
+						username: login.username,
 						password: password.value(),
 						message: message.value(),
 						folder: extended ? folder.value().trim() : (entry?.folder ?? ""),
 						favorite: extended ? favorite : (entry?.favorite ?? false),
 						otp: extended ? otp.value().trim() : (entry?.otp ?? ""),
-						data: named ? withLoginName(entry?.data ?? "", name.value()) : (entry?.data ?? ""),
+						data: extra ? extra.apply(login.data) : login.data,
 					});
 					delete (value as Partial<StoredEntry>).id;
 					Object.values(fields).forEach((field) => field.setError(null));
 					error.show(null);
 
 					const invalid = validateEntry(value);
+					if (named && !value.username && (invalid === null || entryErrors[invalid] === "username")) return username.setError(t("loginNeedsAccount"));
 					if (invalid !== null) return fields[entryErrors[invalid]!].setError(describeError({ code: invalid }));
 					if (value.otp && !parseOtp(value.otp)) return otp.setError(t("invalidAuthenticator"));
 
@@ -1362,9 +1452,11 @@ export function editEntry(
 		named ? name.root : null,
 		website.root,
 		username.root,
+		named ? email.root : null,
 		h("div", { class: "space-y-2" }, password.root, meter.root, generatorPanel),
 		personal ? folder.root : null,
 		extended ? otp.root : null,
+		extra?.root ?? null,
 		message.root,
 		personal ? favoriteToggle : null,
 		error.root,

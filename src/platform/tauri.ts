@@ -95,11 +95,12 @@ function biometrics(method: BiometricMethod): Biometrics {
 				reason: t("touchIdReason"),
 			});
 		},
-		unlock: async (onProgress) =>
+		unlock: async (onProgress, purpose) =>
 			JSON.parse(
 				await biometric<string>("biometric_unlock", {
 					progress: progressChannel(onProgress),
-					reason: t("touchIdReason"),
+					reason: t(purpose === "confirm" ? "touchIdConfirmReason" : "touchIdReason"),
+					title: purpose === "confirm" ? t("confirmIdentity") : null,
 				}),
 			),
 		async renew(snapshot) {
@@ -195,8 +196,11 @@ export async function tauriPlatform(): Promise<Platform> {
 							package?: string | null;
 							label?: string | null;
 							domain?: string | null;
+							asksEmail?: boolean;
 						}>("android_autofill_request");
-						return found.package || found.domain ? { package: found.package ?? null, label: found.label ?? null, domain: found.domain ?? null } : null;
+						return found.package || found.domain
+							? { package: found.package ?? null, label: found.label ?? null, domain: found.domain ?? null, asksEmail: found.asksEmail === true }
+							: null;
 					},
 					fill: (username, password) => invoke("android_autofill_fill", { username, password }),
 					enabled: () => invoke<boolean>("android_autofill_status"),

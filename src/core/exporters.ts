@@ -3,10 +3,14 @@ import type { EncryptedEntry, Entry, EntryTimes } from "@rabbit-company/passky-a
 import type { StoredPasskey } from "./passkey.ts";
 
 import { cardBrand, readCard, readNote } from "./cards.ts";
+import { customFields, fieldsInNote } from "./custom-fields.ts";
 import { toCsv } from "./csv.ts";
 import { ANDROID_APP } from "./importers.ts";
+import { countryName } from "./countries.ts";
+import { identityName, readIdentity } from "./identities.ts";
 import { readKeyData } from "./items.ts";
 import { loginApps } from "./login-apps.ts";
+import { loginEmail } from "./login-email.ts";
 import { entryTitle } from "./login-name.ts";
 import { isSsoEntry, ssoProvider } from "./sso.ts";
 import { websiteUrl } from "./website.ts";
@@ -14,6 +18,16 @@ import { websiteUrl } from "./website.ts";
 export const exportFormats = ["passky", "passky-backup", "bitwarden", "protonpass", "lastpass", "keepassxc", "nordpass", "keeper", "dashlane"] as const;
 
 export type ExportFormat = (typeof exportFormats)[number];
+
+export function exportCannotKeepHiddenFields(format: Exclude<ExportFormat, "passky-backup">, entries: readonly Entry[]): boolean {
+	if (format === "passky") return false;
+	return entries.some((entry) => {
+		if (!customFields(entry.data).some((field) => field.hidden && field.value !== "")) return false;
+		if (format === "bitwarden" || format === "protonpass")
+			return (format === "protonpass" && entry.kind === "passkey") || bitwardenItem(entry as Entry & EntryTimes, null) === null;
+		return csvLayouts[format].row(entry as Entry & EntryTimes) !== null;
+	});
+}
 
 export interface ExportFile {
 	name: string;
@@ -63,7 +77,52 @@ function lastPassNote(entry: Entry): string | null {
 			`Notes:${entry.message}`,
 		].join("\n");
 	}
+	if (entry.kind === "identity") {
+		const identity = readIdentity(entry.data);
+		const [year, month, day] = identity.birthdate.split("-");
+		return [
+			"NoteType:Address",
+			"Language:en-US",
+			"Title:",
+			`First Name:${identity.firstName}`,
+			`Middle Name:${identity.middleName}`,
+			`Last Name:${identity.lastName}`,
+			"Username:",
+			"Gender:",
+			`Birthday:${months[Number(month) - 1] ?? ""},${day ?? ""},${year ?? ""}`,
+			`Company:${identity.company}`,
+			`Address 1:${identity.address1}`,
+			`Address 2:${identity.address2}`,
+			"Address 3:",
+			`City / Town:${identity.city}`,
+			"County:",
+			`State:${identity.state}`,
+			`Zip / Postal Code:${identity.postalCode}`,
+			`Country:${identity.country}`,
+			"Timezone:",
+			`Email Address:${identity.email}`,
+			`Phone:${identity.phone}`,
+			"Evening Phone:",
+			"Mobile Phone:",
+			"Fax:",
+			`Notes:${paragraphs(documentLines(entry), entry.message)}`,
+		].join("\n");
+	}
 	return null;
+}
+
+/** The document numbers of an identity, for formats that have no field for them. */
+function documentLines(entry: Entry): string {
+	const { taxNumber, nationalId, passport, license } = readIdentity(entry.data);
+	return [
+		["Tax number", taxNumber],
+		["National ID", nationalId],
+		["Passport", passport],
+		["Driving licence", license],
+	]
+		.filter(([, value]) => value)
+		.map(([label, value]) => `${label}: ${value}`)
+		.join("\n");
 }
 
 /** NordPass's own columns, in the order NordPass exports them. */
@@ -109,6 +168,22 @@ function nordPassRow(entry: Entry): string[] | null {
 			cvc: card.cvv,
 			// NordPass writes the expiry as "01 / 22".
 			expirydate: card.expMonth && card.expYear ? `${card.expMonth} / ${card.expYear.slice(-2)}` : "",
+		});
+	}
+	if (entry.kind === "identity") {
+		const identity = readIdentity(entry.data);
+		const rest = [identity.company && `Company: ${identity.company}`, identity.birthdate && `Birth date: ${identity.birthdate}`, documentLines(entry)];
+		return row("identity", {
+			note: paragraphs(rest.filter(Boolean).join("\n"), entry.message),
+			full_name: identityName(identity),
+			phone_number: identity.phone,
+			email: identity.email,
+			address1: identity.address1,
+			address2: identity.address2,
+			city: identity.city,
+			zipcode: identity.postalCode,
+			state: identity.state,
+			country: identity.country.toLowerCase(),
 		});
 	}
 	return null;
@@ -167,8 +242,12 @@ const bitwardenBrands: Record<string, string> = {
 const BITWARDEN_LOGIN = 1;
 const BITWARDEN_NOTE = 2;
 const BITWARDEN_CARD = 3;
+const BITWARDEN_IDENTITY = 4;
 const BITWARDEN_SSH_KEY = 5;
+const BITWARDEN_TEXT = 0;
 const BITWARDEN_HIDDEN = 1;
+
+type BitwardenField = { name: string; value: string; type: number };
 
 const joined = (...parts: string[]) => parts.filter((part) => part.trim()).join("\n\n");
 
@@ -185,7 +264,7 @@ function readPasskey(data: string): StoredPasskey | null {
 }
 
 /** One item of a Bitwarden JSON export, or null for what Bitwarden can not hold: PGP keys, SSH keys without a private key and passkeys other than P-256. */
-function bitwardenItem(entry: Entry & EntryTimes, folderId: string | null): Record<string, unknown> | null {
+function bitwardenItem(entry: Entry & EntryTimes, folderId: string | null): (Record<string, unknown> & { fields: BitwardenField[] }) | null {
 	const base = {
 		id: crypto.randomUUID(),
 		organizationId: null,
@@ -193,7 +272,7 @@ function bitwardenItem(entry: Entry & EntryTimes, folderId: string | null): Reco
 		name: entryTitle(entry),
 		notes: entry.message || null,
 		favorite: entry.favorite,
-		fields: [] as { name: string; value: string; type: number }[],
+		fields: [] as BitwardenField[],
 		reprompt: 0,
 		collectionIds: null,
 		...(entry.createdAt ? { creationDate: entry.createdAt } : {}),
@@ -212,6 +291,7 @@ function bitwardenItem(entry: Entry & EntryTimes, folderId: string | null): Reco
 		return {
 			...base,
 			type: BITWARDEN_LOGIN,
+			fields: loginEmail(entry) ? [{ name: "Email", value: loginEmail(entry), type: BITWARDEN_TEXT }] : [],
 			login: {
 				uris: [
 					...(entry.website ? [{ match: null, uri: websiteUrl(entry.website) ?? entry.website }] : []),
@@ -276,6 +356,38 @@ function bitwardenItem(entry: Entry & EntryTimes, folderId: string | null): Reco
 		};
 	}
 
+	if (entry.kind === "identity") {
+		const identity = readIdentity(entry.data);
+		return {
+			...base,
+			type: BITWARDEN_IDENTITY,
+			fields: [
+				...(identity.birthdate ? [{ name: "Birth date", value: identity.birthdate, type: BITWARDEN_TEXT }] : []),
+				...(identity.taxNumber ? [{ name: "Tax number", value: identity.taxNumber, type: BITWARDEN_HIDDEN }] : []),
+			],
+			identity: {
+				title: null,
+				firstName: identity.firstName || null,
+				middleName: identity.middleName || null,
+				lastName: identity.lastName || null,
+				address1: identity.address1 || null,
+				address2: identity.address2 || null,
+				address3: null,
+				city: identity.city || null,
+				state: identity.state || null,
+				postalCode: identity.postalCode || null,
+				country: countryName(identity.country, "en") || null,
+				company: identity.company || null,
+				email: identity.email || null,
+				phone: identity.phone || null,
+				ssn: identity.nationalId || null,
+				username: null,
+				passportNumber: identity.passport || null,
+				licenseNumber: identity.license || null,
+			},
+		};
+	}
+
 	if (entry.kind === "ssh-key") {
 		const key = readKeyData(entry.data);
 		if (!key.privateKey.trim()) return null;
@@ -290,12 +402,15 @@ function bitwardenItem(entry: Entry & EntryTimes, folderId: string | null): Reco
 	return null;
 }
 
-/** A Bitwarden JSON export, which Bitwarden, Vaultwarden and Proton Pass import with logins, notes, cards and SSH keys. */
+/** A Bitwarden JSON export, which Bitwarden, Vaultwarden and Proton Pass import with logins, notes, cards, identities and SSH keys. */
 function bitwardenJson(entries: (Entry & EntryTimes)[], options: { passkeys: boolean }): string {
 	const folders = new Map([...new Set(entries.map((entry) => entry.folder).filter(Boolean))].map((name) => [name, crypto.randomUUID()]));
-	const items = entries.flatMap((entry) =>
-		entry.kind === "passkey" && !options.passkeys ? [] : (bitwardenItem(entry, folders.get(entry.folder) ?? null) ?? []),
-	);
+	const items = entries.flatMap((entry) => {
+		const item = entry.kind === "passkey" && !options.passkeys ? null : bitwardenItem(entry, folders.get(entry.folder) ?? null);
+		if (!item) return [];
+		const added = customFields(entry.data).map(({ name, value, hidden }) => ({ name, value, type: hidden ? BITWARDEN_HIDDEN : BITWARDEN_TEXT }));
+		return [{ ...item, fields: [...item.fields, ...added] }];
+	});
 
 	return JSON.stringify({ encrypted: false, folders: [...folders].map(([name, id]) => ({ id, name })), items }, null, "\t");
 }
@@ -307,6 +422,7 @@ const timesOf = ({ createdAt, updatedAt, passwordChangedAt }: EntryTimes): Entry
 });
 
 export function exportEntries(format: Exclude<ExportFormat, "passky-backup">, entries: (Entry & EntryTimes)[], date = new Date()): ExportFile {
+	if (exportCannotKeepHiddenFields(format, entries)) throw new Error("This format cannot keep hidden custom fields.");
 	const day = date.toISOString().slice(0, 10);
 
 	if (format === "passky") {
@@ -339,11 +455,15 @@ export function exportEntries(format: Exclude<ExportFormat, "passky-backup">, en
 		};
 
 	const layout = csvLayouts[format];
+	// These files have one column for the account, so an email next to the username goes into the note, and so do custom fields.
+	const rows = entries
+		.map(fieldsInNote)
+		.map((entry) => (loginEmail(entry) ? { ...entry, message: paragraphs(entry.message, `Email: ${loginEmail(entry)}`) } : entry));
 
 	return {
 		name: `${format}-${day}.csv`,
 		type: "text/csv",
-		content: toCsv([layout.header, ...entries.map(layout.row).filter((row): row is string[] => row !== null)]),
+		content: toCsv([layout.header, ...rows.map(layout.row).filter((row): row is string[] => row !== null)]),
 	};
 }
 

@@ -3,6 +3,7 @@ import type { StoredEntry } from "@rabbit-company/passky-api";
 import { matchesPage, readPage, type Page } from "../../core/site-match.ts";
 import { otpCode, parseOtp } from "../../core/totp.ts";
 import { hostname } from "../../core/website.ts";
+import { loginEmail } from "../../core/login-email.ts";
 import { entryTitle, loginName } from "../../core/login-name.ts";
 import { isSsoEntry, ssoProvider } from "../../core/sso.ts";
 import type { BrowserTab } from "../../platform/platform.ts";
@@ -13,8 +14,8 @@ import { h } from "../dom.ts";
 import { t } from "../i18n.ts";
 import { icon } from "../icons.ts";
 import { avatar } from "../components/visuals.ts";
-import { readCard } from "../../core/cards.ts";
-import { confirmMasterPassword } from "./key-item.ts";
+import { cardTypeNames, readCard } from "../../core/cards.ts";
+import { confirmIdentity } from "./key-item.ts";
 import { cardAvatar, cardSummary } from "./note-card.ts";
 
 export interface CurrentPage {
@@ -46,7 +47,7 @@ export async function fillEntry(
 
 	const otp = entry.otp ? parseOtp(entry.otp) : null;
 	const code = otp ? (await otpCode(otp)).code : "";
-	const outcome = await current.tab.fill(entry.username, entry.password, current.page.host, code).catch(() => "failed" as const);
+	const outcome = await current.tab.fill(entry.username, entry.password, current.page.host, code, loginEmail(entry)).catch(() => "failed" as const);
 	if (outcome === "filled" && code) await copyCode(code);
 	if (outcome === "filled" || outcome === "filled-code") return close();
 
@@ -125,7 +126,7 @@ let cardsConfirmed = false;
 export async function fillCard(context: Context, current: CurrentPage, entry: StoredEntry, close: () => void = () => window.close()): Promise<void> {
 	if (!current.page.secure) return void toast(t("fillInsecure"), "error", 6000);
 	if (!current.tab.fillCard) return void toast(t("fillFailed"), "error", 6000);
-	if (!cardsConfirmed && !(await confirmMasterPassword(context))) return;
+	if (!cardsConfirmed && !(await confirmIdentity(context))) return;
 	cardsConfirmed = true;
 
 	const card = readCard(entry.data);
@@ -137,6 +138,7 @@ export async function fillCard(context: Context, current: CurrentPage, entry: St
 				expMonth: card.expMonth,
 				expYear: card.expYear,
 				cvv: card.cvv,
+				types: cardTypeNames(card.number),
 			},
 			current.page.host,
 		)
@@ -145,7 +147,7 @@ export async function fillCard(context: Context, current: CurrentPage, entry: St
 	toast(outcome === "no-fields" ? t("cardFillNoFields") : outcome === "wrong-page" ? t("fillWrongPage") : t("fillFailed"), "error", 8000);
 }
 
-export function cardFillBlock(context: Context, current: CurrentPage, cards: StoredEntry[]): HTMLElement {
+export function cardFillBlock(context: Context, current: CurrentPage, cards: StoredEntry[], select: (id: number) => void): HTMLElement {
 	return h(
 		"section",
 		{
@@ -179,12 +181,16 @@ export function cardFillBlock(context: Context, current: CurrentPage, cards: Sto
 					{
 						class: "flex items-center gap-3 rounded-lg bg-white px-3 py-2 ring-1 ring-gray-900/10 dark:bg-white/5 dark:ring-white/10",
 					},
-					cardAvatar("size-8"),
 					h(
-						"div",
-						{ class: "min-w-0 flex-1" },
-						h("p", { class: "truncate text-sm font-semibold" }, entry.website),
-						h("p", { class: "truncate text-xs text-gray-500 dark:text-gray-400" }, cardSummary(readCard(entry.data))),
+						"button",
+						{ type: "button", class: "flex min-w-0 flex-1 items-center gap-3 text-left", on: { click: () => select(entry.id) } },
+						cardAvatar("size-8"),
+						h(
+							"div",
+							{ class: "min-w-0" },
+							h("p", { class: "truncate text-sm font-semibold" }, entry.website),
+							h("p", { class: "truncate text-xs text-gray-500 dark:text-gray-400" }, cardSummary(readCard(entry.data))),
+						),
 					),
 					fill,
 				);

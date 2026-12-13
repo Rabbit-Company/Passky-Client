@@ -1,5 +1,5 @@
 import type { Account } from "../../core/account.ts";
-import { BiometricError, type BiometricMethod, type BiometricProgress, type Biometrics } from "../../platform/platform.ts";
+import { BiometricError, type BiometricMethod, type BiometricProgress, type BiometricPurpose, type Biometrics } from "../../platform/platform.ts";
 import { h } from "../dom.ts";
 import { t, type MessageKey } from "../i18n.ts";
 import { button, setBusy } from "./button.ts";
@@ -8,6 +8,7 @@ import { passwordField } from "./fields.ts";
 
 const helloTexts: Partial<Record<MessageKey, MessageKey>> = {
 	fingerprintUnlock: "helloUnlock",
+	fingerprintConfirm: "helloConfirm",
 	fingerprintUnlockText: "helloUnlockText",
 	fingerprintEnableText: "helloEnableText",
 	fingerprintTouch: "helloTouch",
@@ -23,6 +24,7 @@ const helloTexts: Partial<Record<MessageKey, MessageKey>> = {
 
 const touchIdTexts: Partial<Record<MessageKey, MessageKey>> = {
 	fingerprintUnlock: "touchIdUnlock",
+	fingerprintConfirm: "touchIdConfirm",
 	fingerprintUnlockText: "touchIdUnlockText",
 	fingerprintEnableText: "touchIdEnableText",
 	fingerprintTouch: "touchIdTouch",
@@ -88,20 +90,32 @@ function divider(): HTMLElement {
 	);
 }
 
-export function fingerprintUnlock(options: { account: Account; biometrics: Biometrics; compact: boolean; onUnlocked: () => void }): {
+/** The fingerprint button above a master password field. It stays hidden while fingerprint unlock is off or can not be used. */
+export function fingerprintPrompt(options: {
+	biometrics: Biometrics;
+	purpose: BiometricPurpose;
+	compact: boolean;
+	/** Checks the vault keys that the fingerprint opened. */
+	accept: (keys: unknown) => Promise<boolean>;
+	onAccepted: () => void;
+	/** The fingerprint is not offered or did not work, so the master password is next. */
+	onPasswordNeeded?: () => void;
+}): {
 	root: HTMLElement;
 	stop(): void;
 } {
-	const { account, biometrics } = options;
+	const { biometrics, purpose } = options;
 	const method = biometrics.method;
+	const confirming = purpose === "confirm";
+	const label = say(method, confirming ? "fingerprintConfirm" : "fingerprintUnlock");
 	const sensorInApp = method === "fingerprint";
-	const startsByItself = sensorInApp || method === "android";
+	const startsByItself = confirming || sensorInApp || method === "android";
 	const status = h("p", {
 		class: "min-h-5 text-center text-sm text-gray-500 dark:text-gray-400",
 		attrs: { "aria-live": "polite" },
 	});
 	const start = button({
-		label: say(method, "fingerprintUnlock"),
+		label,
 		icon: "finger-print",
 		variant: "secondary",
 		full: true,
@@ -112,8 +126,10 @@ export function fingerprintUnlock(options: { account: Account; biometrics: Biome
 	root.hidden = true;
 	let scanning = false;
 	let stopped = false;
+	let mayStart = true;
 
 	const stop = () => {
+		mayStart = false;
 		if (!scanning) return;
 		stopped = true;
 		void biometrics.cancel().catch(() => undefined);
@@ -138,34 +154,37 @@ export function fingerprintUnlock(options: { account: Account; biometrics: Biome
 				await previous.done;
 			}
 			if (stopped) throw new BiometricError("cancelled");
-			const keys = await biometrics.unlock((progress) => (status.textContent = progressMessage(progress, method)));
-			if (await account.unlockWith(keys)) return options.onUnlocked();
+			const keys = await biometrics.unlock((progress) => (status.textContent = progressMessage(progress, method)), purpose);
+			if (await options.accept(keys)) return options.onAccepted();
 			status.textContent = say(method, "fingerprintOutdated");
 			start.hidden = true;
+			options.onPasswordNeeded?.();
 		} catch (caught) {
 			const reason = reasonOf(caught);
 			status.textContent = fingerprintMessage(reason, method);
 			if (reason === "expired" || reason === "not-enabled" || reason === "invalidated") start.hidden = true;
+			options.onPasswordNeeded?.();
 		} finally {
 			finished();
 			if (activeScan?.done === done) activeScan = null;
 			window.removeEventListener("blur", stop);
 			scanning = false;
-			setBusy(start, false, say(method, "fingerprintUnlock"));
+			setBusy(start, false, label);
 		}
 	};
 
 	void biometrics
 		.status()
 		.then((state) => {
-			if (!state.enabled || !state.enrolled) return;
+			if (!state.enabled || !state.enrolled) return options.onPasswordNeeded?.();
 			root.hidden = false;
 			if (!state.unlockable) {
 				start.hidden = true;
 				status.textContent = say(method, "fingerprintExpired");
-			} else if (startsByItself && (method === "android" ? document.visibilityState === "visible" : document.hasFocus())) void scan();
+				options.onPasswordNeeded?.();
+			} else if (mayStart && startsByItself && (method === "android" ? document.visibilityState === "visible" : document.hasFocus())) void scan();
 		})
-		.catch(() => undefined);
+		.catch(() => options.onPasswordNeeded?.());
 
 	return { root, stop };
 }

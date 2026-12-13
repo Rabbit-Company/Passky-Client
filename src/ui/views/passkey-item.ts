@@ -7,7 +7,7 @@ import { cx, h } from "../dom.ts";
 import { t } from "../i18n.ts";
 import { formatDateTime } from "../dates.ts";
 import { icon } from "../icons.ts";
-import { detailActions, detailBack, detailField, folderLink, type DetailActions } from "./vault.ts";
+import { customFieldRows, detailActions, detailBack, detailField, folderLink, type DetailActions } from "./vault.ts";
 
 export function readPasskey(data: string): StoredPasskey | null {
 	try {
@@ -77,6 +77,7 @@ export function passkeyDetail(context: Context, entry: StoredEntry, actions: Det
 			detailField(context, t("website"), entry.website),
 			entry.username ? detailField(context, t("username"), entry.username) : null,
 			created ? detailField(context, t("passkeyCreated"), created) : null,
+			customFieldRows(context, entry),
 			entry.message ? detailField(context, t("note"), entry.message, { multiline: true }) : null,
 			h(
 				"div",

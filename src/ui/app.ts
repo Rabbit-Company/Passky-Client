@@ -30,8 +30,11 @@ import { settingsView, upgradeSecurity } from "./views/settings.ts";
 import { sharingView } from "./views/sharing.ts";
 import { shell } from "./views/shell.ts";
 import { transferView } from "./views/transfer.ts";
+import { editCard } from "./views/note-card.ts";
+import { editKeyItem } from "./views/key-item.ts";
 import { editEntry, vaultView } from "./views/vault.ts";
 import { editSso } from "./views/sso-item.ts";
+import type { CardOffer } from "../extension/card-broker.ts";
 import type { SsoOffer } from "../extension/sso-save.ts";
 
 type AuthScreen = Exclude<Screen["name"], "main">;
@@ -58,8 +61,11 @@ const offeredUpgrade = new WeakSet<Account>();
 
 export interface AppOptions {
 	mainView?: (context: Context) => HTMLElement;
+	initialSection?: Section;
 	ssoOffer?: SsoOffer;
-	loginOffer?: { website: string; username: string; password: string };
+	cardOffer?: CardOffer;
+	loginOffer?: { website: string; username: string; email?: string; password: string; entryId?: number };
+	newSshKey?: boolean;
 }
 
 export async function startApp(root: HTMLElement, platform: Platform, version: string, options: AppOptions = {}): Promise<Context> {
@@ -79,8 +85,12 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 	};
 
 	let current: Screen = { name: "sign-in" };
+	let initialSection =
+		options.mainView || options.ssoOffer || options.loginOffer || options.cardOffer || options.newSshKey ? undefined : options.initialSection;
 	let pendingSso = options.ssoOffer ?? null;
 	let pendingLogin = options.loginOffer ?? null;
+	let pendingCard = options.cardOffer ?? null;
+	let pendingSshKey = options.newSshKey ?? false;
 	const autofillRequest = (await platform.autofill?.request().catch(() => null)) ?? null;
 	const passkeyChannel = (await platform.passkeyRequest?.().catch(() => null)) ?? null;
 	const narrow = window.matchMedia(narrowQuery);
@@ -247,7 +257,15 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 
 		setAccount(account) {
 			if (context.account !== account) void context.account?.signOut().catch(() => undefined);
+			if (context.account) context.account.onEntriesChanged = null;
 			context.account = account;
+			// Saved right away, because the browser extension suggests logins from the saved copy and a popup can close at any moment.
+			if (account)
+				account.onEntriesChanged = () => {
+					if (context.account !== account || account.locked) return;
+					persist();
+					syncPasskeySites();
+				};
 			if (account instanceof RestAccount && !account.locked) void account.reportClient(clientKind(), version).catch(() => undefined);
 			idle?.stop();
 			idle = account ? new IdleTimer(context.settings.autoLockMinutes, lockForInactivity) : null;
@@ -267,6 +285,20 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 			if (screen.name === "renew" && account?.locked) return context.show({ name: "locked" });
 			if (screen.name === "renew" && !renewal) return context.show({ name: "main", section: "vault" });
 			if (screen.name === "main" && account?.locked) return context.show({ name: "locked" });
+			if (screen.name === "main" && screen.section === "transfer" && platform.openInTab) {
+				void (async () => {
+					await platform.session?.save(account!.snapshot(), Date.now() + context.settings.autoLockMinutes * 60_000);
+					await platform.openInTab!("transfer");
+				})().catch((caught) => {
+					recordError(caught, { where: "Opening the transfer tab" });
+					toast(t("errorGeneric"), "error");
+				});
+				return;
+			}
+			if (screen.name === "main" && screen.section === "vault" && initialSection) {
+				screen = { name: "main", section: initialSection };
+				initialSection = undefined;
+			}
 
 			current = screen;
 			if (screen.name !== "renew") renewal = null;
@@ -292,10 +324,29 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 				pendingSso = null;
 				queueMicrotask(() => editSso(context, null, () => context.show({ name: "main", section: "vault" }), "", undefined, offer));
 			}
+			if (screen.name === "main" && screen.section === "vault" && pendingCard && account && !account.locked) {
+				const offer = pendingCard;
+				pendingCard = null;
+				void (async () => {
+					const saved = () => account.entries.find((entry) => entry.kind === "card" && entry.id === offer.entryId) ?? null;
+					if (offer.entryId !== undefined && !saved()) await account.refresh().catch(() => undefined);
+					if (context.account !== account || account.locked) return;
+					await editCard(context, saved(), () => context.show({ name: "main", section: "vault" }), "", false, undefined, offer);
+				})();
+			}
 			if (screen.name === "main" && screen.section === "vault" && pendingLogin && account && !account.locked) {
 				const offer = pendingLogin;
 				pendingLogin = null;
-				queueMicrotask(() => editEntry(context, null, () => context.show({ name: "main", section: "vault" }), undefined, "", undefined, offer));
+				void (async () => {
+					const saved = () => account.entries.find((entry) => entry.kind === "login" && entry.id === offer.entryId) ?? null;
+					if (offer.entryId !== undefined && !saved()) await account.refresh().catch(() => undefined);
+					if (context.account !== account || account.locked) return;
+					editEntry(context, saved(), () => context.show({ name: "main", section: "vault" }), undefined, "", undefined, offer);
+				})();
+			}
+			if (screen.name === "main" && screen.section === "vault" && pendingSshKey && account && !account.locked) {
+				pendingSshKey = false;
+				queueMicrotask(() => editKeyItem(context, "ssh-key", null, () => context.show({ name: "main", section: "vault" })));
 			}
 		},
 
@@ -305,7 +356,7 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 			if (account instanceof RestAccount) void account.reportClient(clientKind(), version).catch(() => undefined);
 
 			if (method === "password") void platform.biometrics?.renew(account.snapshot()).catch(() => undefined);
-			const openingSso = pendingSso !== null || pendingLogin !== null;
+			const openingSso = pendingSso !== null || pendingLogin !== null || pendingCard !== null || pendingSshKey;
 			context.show({ name: "main", section: "vault" });
 			refreshInBackground(account);
 			if (method === "password" && !openingSso) context.offerSecurityUpgrade();
@@ -313,7 +364,7 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 
 		offerSecurityUpgrade() {
 			const account = context.account;
-			if (!account?.canUpgradeSecurity || passkeyChannel || autofillRequest || offeredUpgrade.has(account)) return;
+			if (!account?.canUpgradeSecurity || passkeyChannel || autofillRequest || options.mainView || offeredUpgrade.has(account)) return;
 
 			offeredUpgrade.add(account);
 			upgradeSecurity(context, true);

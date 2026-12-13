@@ -5,7 +5,7 @@ import { register, remindUsername, signIn } from "../../core/connect.ts";
 import { button, setBusy } from "../components/button.ts";
 import { confirmDialog } from "../components/dialog.ts";
 import { onRepeatedClicks, openDiagnostics } from "../components/diagnostics.ts";
-import { fingerprintUnlock } from "../components/fingerprint.ts";
+import { fingerprintPrompt } from "../components/fingerprint.ts";
 import { checkbox, formError, passwordField, textField } from "../components/fields.ts";
 import { toast } from "../components/toast.ts";
 import { strengthMeter, strengthOf } from "../components/visuals.ts";
@@ -660,11 +660,12 @@ export function lockedView(context: Context): HTMLElement {
 	});
 	const biometrics = context.platform.biometrics;
 	const fingerprint = biometrics
-		? fingerprintUnlock({
-				account,
+		? fingerprintPrompt({
 				biometrics,
+				purpose: "unlock",
 				compact,
-				onUnlocked: () => context.unlocked("fingerprint"),
+				accept: (keys) => account.unlockWith(keys),
+				onAccepted: () => context.unlocked("fingerprint"),
 			})
 		: null;
 
