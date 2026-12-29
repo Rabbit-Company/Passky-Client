@@ -16,7 +16,7 @@ import { cx, h, type Child } from "../dom.ts";
 import { describeError, t } from "../i18n.ts";
 import { icon } from "../icons.ts";
 import { legalLink, withNodes } from "../legal.ts";
-import { accountPlace, storageChoice, vaultChooser, vaultNameField, vaultWarning } from "./local-vault.ts";
+import { accountPlace, forgetVaultChoice, storageChoice, vaultChooser, vaultNameField, vaultWarning } from "./local-vault.ts";
 
 const servers = [
 	{ label: "serverEurope", url: "https://eu.passky.org" },
@@ -256,6 +256,7 @@ function switchLink(question: string, label: string, onClick: () => void, compac
 }
 
 function enter(context: Context, account: Account): Promise<void> {
+	if (context.platform.vaults) forgetVaultChoice(context.platform.vaults);
 	return context.updateSettings({ server: account.server, username: account.username }).then(() => {
 		context.setAccount(account);
 		context.show({ name: "main", section: "vault" });
@@ -408,7 +409,7 @@ export function signInView(context: Context): HTMLElement {
 	const server = serverPicker(context.settings.server, compact, () => applyMode(), vaults !== null);
 	const local = () => vaults !== null && server.value() === LOCAL_SERVER;
 	// A browser keeps a vault only as a copy of the one in a storage, so a file alone is not opened there.
-	const chooser = vaults ? vaultChooser(vaults, lastLocal ? context.settings.username : "", compact, { file: !vaults.needsStorage }) : null;
+	const chooser = vaults ? vaultChooser(vaults, lastLocal ? context.settings.username : "", compact, { file: !vaults.needsStorage, keep: true }) : null;
 	const username = textField({
 		compact,
 		label: t("username"),

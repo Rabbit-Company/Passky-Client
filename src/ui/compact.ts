@@ -34,6 +34,31 @@ export function readForm(root: ParentNode): FormState {
 	return { values, choices, focused };
 }
 
+export function formMode(root: ParentNode): string {
+	return [...readForm(root).choices].map(([group, index]) => `${group}=${index}`).join("\n");
+}
+
+export function measureModes(root: ParentNode): Map<string, number> {
+	const heights = new Map<string, number>();
+	const measure = () => {
+		const needed = neededHeight(root);
+		if (needed !== null) heights.set(formMode(root), needed);
+	};
+
+	measure();
+	for (const group of radioGroups(root)) {
+		const radios = [...group.querySelectorAll<HTMLElement>("[role=radio]")];
+		const chosen = radios.findIndex((radio) => radio.getAttribute("aria-checked") === "true");
+		for (const [index, radio] of radios.entries()) {
+			if (index === chosen) continue;
+			radio.click();
+			measure();
+		}
+		radios[chosen]?.click();
+	}
+	return heights;
+}
+
 export function restoreForm(root: ParentNode, state: FormState): void {
 	for (const group of radioGroups(root)) {
 		const index = state.choices.get(group.getAttribute("aria-label")!);

@@ -169,6 +169,18 @@ export function storageChoice(compact: boolean, vault: () => string): { root: HT
 	return { root: h("div", { class: "space-y-2", attrs: { "data-storage-choice": "" } }, choose, place), value: () => chosen };
 }
 
+interface WaitingChoice {
+	picked: { name: string; text: string; path?: string } | null;
+	stored: StorageSettings | null;
+	selected: string;
+	keepSynced: boolean;
+}
+const waitingChoices = new WeakMap<VaultFiles, WaitingChoice>();
+
+export function forgetVaultChoice(files: VaultFiles): void {
+	waitingChoices.delete(files);
+}
+
 /**
  * Chooses the local vault to open: one of this device, a file from elsewhere, such as a copy from another computer,
  * or a vault in a storage. `remembered` is the vault that was open last. `options` leave out the storage, or the
@@ -178,10 +190,11 @@ export function vaultChooser(
 	files: VaultFiles,
 	remembered: string,
 	compact: boolean,
-	options: { storage?: boolean; file?: boolean; exclude?: string | null } = {},
+	options: { storage?: boolean; file?: boolean; exclude?: string | null; keep?: boolean } = {},
 ): { root: HTMLElement; value(): VaultChoice | null } {
+	const waiting = options.keep ? waitingChoices.get(files) : undefined;
 	let names: string[] = [];
-	let picked: { name: string; text: string; path?: string } | null = null;
+	let picked: { name: string; text: string; path?: string } | null = waiting?.picked ?? null;
 	// For a file in a folder that another program carries to the other devices. Off, so a file is only read by default.
 	const keepSynced = checkbox({ label: t("localVaultKeepSynced"), name: "keep-synced" });
 	const synced = h(
@@ -190,8 +203,15 @@ export function vaultChooser(
 		keepSynced.root,
 		h("p", { class: cx(compact ? "text-xs" : "text-sm", "text-gray-600 dark:text-gray-400") }, t("localVaultKeepSyncedHint")),
 	);
-	let stored: StorageSettings | null = null;
-	let selected = remembered;
+	keepSynced.input.checked = waiting?.keepSynced === true;
+	let stored: StorageSettings | null = waiting?.stored ?? null;
+	let selected = waiting?.selected ?? remembered;
+	const remember = () => {
+		if (!options.keep) return;
+		if (picked || stored) waitingChoices.set(files, { picked, stored, selected, keepSynced: keepSynced.input.checked });
+		else waitingChoices.delete(files);
+	};
+	keepSynced.input.addEventListener("change", remember);
 	// Until the vaults of this device are known, the remembered one stays chosen.
 	let listed = false;
 	const list = h("div");
@@ -205,6 +225,7 @@ export function vaultChooser(
 		if (listed && !choices.some((choice) => choice.value === selected)) selected = choices[0]?.value ?? "";
 		// Only where the device can keep hold of the file, and only on the sign in screen.
 		synced.hidden = !(selected === FROM_FILE && picked?.path && options.storage !== false);
+		remember();
 
 		replace(
 			list,

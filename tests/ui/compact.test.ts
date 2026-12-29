@@ -27,14 +27,16 @@ const happyDOM = (
 ).happyDOM;
 
 const contentHeights = { register: 820, signIn: 560, locked: 380 };
+const customServerHeight = 150;
 const measure = HTMLElement.prototype.getBoundingClientRect;
 
 HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
 	if (!this.hasAttribute("data-auth-content")) return measure.call(this);
+	const address = this.querySelector("input[name=server]");
 	const height = this.querySelector("input[name=email]")
 		? contentHeights.register
 		: this.querySelector("input[name=username]:not([hidden])")
-			? contentHeights.signIn
+			? contentHeights.signIn + (address && !address.closest("[hidden]") ? customServerHeight : 0)
 			: contentHeights.locked;
 	return {
 		x: 0,
@@ -108,7 +110,7 @@ describe.skipIf(serverMissing)("the compact layout", () => {
 		expect(compact()).toBe(true);
 		expect(field("username").placeholder).toBe("Username");
 
-		await resize(1024, 600);
+		await resize(1024, 720);
 		expect(compact()).toBe(false);
 	});
 
@@ -124,6 +126,48 @@ describe.skipIf(serverMissing)("the compact layout", () => {
 
 		context.show({ name: "sign-in" });
 		expect(compact()).toBe(false);
+	});
+
+	test("is the same for every kind of server, and goes by the one that needs the most room", async () => {
+		await resize(1024, 720);
+		await start();
+		expect(compact()).toBe(false);
+		type("username", "switcher");
+		for (const choice of ["Custom", "Europe", "America", "Custom"]) {
+			radio(choice).click();
+			await Bun.sleep(60);
+			expect(compact()).toBe(false);
+			expect(radio(choice).getAttribute("aria-checked")).toBe("true");
+		}
+		expect(field("username").value).toBe("switcher");
+
+		radio("Europe").click();
+		await resize(1024, 640);
+		expect(compact()).toBe(true);
+		for (const choice of ["Custom", "America", "Europe"]) {
+			radio(choice).click();
+			await Bun.sleep(60);
+			expect(compact()).toBe(true);
+		}
+
+		await resize(1024, 720);
+		expect(compact()).toBe(false);
+		expect(radio("Europe").getAttribute("aria-checked")).toBe("true");
+		expect(field("username").value).toBe("switcher");
+	});
+
+	test("starts compact when only the form that is shown would fit", async () => {
+		await resize(1024, 640);
+		await start();
+		expect(radio("Europe").getAttribute("aria-checked")).toBe("true");
+		expect(compact()).toBe(true);
+
+		const store = memoryStore();
+		await store.set("settings", JSON.stringify({ server: "https://passky.example.com" }));
+		await start({ store });
+		expect(radio("Custom").getAttribute("aria-checked")).toBe("true");
+		expect(compact()).toBe(true);
+		expect(field("server").value).toBe("https://passky.example.com");
 	});
 
 	test("is used in phone sized windows", async () => {

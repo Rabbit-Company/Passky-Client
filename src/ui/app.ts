@@ -22,7 +22,7 @@ import { savePasswordView } from "./views/save-password.ts";
 import { showAgentPrompt } from "./components/agent-prompt.ts";
 import { titleBar } from "./components/title-bar.ts";
 import { blockContextMenu } from "./context-menu.ts";
-import { narrowQuery, neededHeight, readForm, restoreForm } from "./compact.ts";
+import { formMode, measureModes, narrowQuery, neededHeight, readForm, restoreForm, type FormState } from "./compact.ts";
 import { toast } from "./components/toast.ts";
 import { watchForUpdates } from "./components/update-prompt.ts";
 import type { Context, Screen, Section } from "./context.ts";
@@ -107,8 +107,10 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 	const saveChannel = (await platform.autofill?.savePassword?.().catch(() => null)) ?? null;
 	const narrow = window.matchMedia(narrowQuery);
 	const availableHeight = () => root.clientHeight || window.innerHeight;
-	const fullHeights = new Map<AuthScreen, number>();
-	const wantsCompact = (name: AuthScreen) => platform.compactOnly || narrow.matches || (fullHeights.get(name) ?? 0) > availableHeight();
+	const fullHeights = new Map<AuthScreen, Map<string, number>>();
+	const tooTall = (name: AuthScreen) => Math.max(0, ...(fullHeights.get(name)?.values() ?? [])) > availableHeight();
+	const alwaysCompact = () => platform.compactOnly || narrow.matches;
+	let restoring: FormState | null = null;
 
 	let relayoutFrame = 0;
 	const scheduleRelayout = () => {
@@ -117,22 +119,22 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 	};
 	const contentWatch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(scheduleRelayout);
 
-	const renderAuth = (name: AuthScreen) => {
+	const renderAuth = (name: AuthScreen, form: FormState | null = null) => {
 		contentWatch?.disconnect();
-		context.compact = wantsCompact(name);
-		replace(root, authViews[name](context));
+		const draw = (compact: boolean) => {
+			context.compact = compact;
+			replace(root, authViews[name](context));
+			if (form) restoreForm(root, form);
+		};
+
+		draw(alwaysCompact() || tooTall(name));
 		if (context.compact) return;
+
+		fullHeights.set(name, measureModes(root));
+		if (tooTall(name)) return draw(true);
 
 		const content = root.querySelector("[data-auth-content]");
 		if (content) contentWatch?.observe(content);
-
-		const needed = neededHeight(root);
-		if (needed === null) return;
-		fullHeights.set(name, needed);
-		if (needed <= availableHeight()) return;
-
-		context.compact = true;
-		replace(root, authViews[name](context));
 	};
 	let savedAt = 0;
 	// The saved session is shared by every window of the extension, so only a window that held the account may clear it.
@@ -382,7 +384,7 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 									? autofillPicker(context, autofillRequest)
 									: shell(context, screen.section, sections[screen.section](context)),
 				);
-			else renderAuth(screen.name);
+			else renderAuth(screen.name, restoring);
 			if (screen.name === "main" && screen.section === "vault" && pendingSso && account && !account.locked) {
 				const offer = pendingSso;
 				pendingSso = null;
@@ -544,14 +546,17 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 
 		if (!context.compact) {
 			const needed = neededHeight(root);
-			if (needed !== null) fullHeights.set(name, needed);
+			if (needed !== null) fullHeights.set(name, new Map(fullHeights.get(name)).set(formMode(root), needed));
 		}
-		if (wantsCompact(name) === context.compact) return;
+		if ((alwaysCompact() || tooTall(name)) === context.compact) return;
 		if (root.querySelector("[data-second-factor], [type=submit][aria-busy=true]") || document.querySelector("dialog[open]")) return;
 
-		const form = readForm(root);
-		context.show(current);
-		restoreForm(root, form);
+		restoring = readForm(root);
+		try {
+			context.show(current);
+		} finally {
+			restoring = null;
+		}
 	};
 
 	window.addEventListener("resize", scheduleRelayout);

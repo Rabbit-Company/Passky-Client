@@ -126,10 +126,17 @@ pub fn run() {
 				});
 
 			#[cfg(desktop)]
-			let builder = builder
-				.inner_size(1100.0, 720.0)
-				.min_inner_size(360.0, 560.0)
-				.decorations(!commands::custom_title_bar_enabled());
+			let builder = {
+				let available = app
+					.primary_monitor()
+					.ok()
+					.flatten()
+					.map(|monitor| f64::from(monitor.work_area().size.height) / monitor.scale_factor());
+				builder
+					.inner_size(1100.0, window_height(available))
+					.min_inner_size(360.0, MIN_WINDOW_HEIGHT)
+					.decorations(!commands::custom_title_bar_enabled())
+			};
 
 			let builder = match profile::directory() {
 				Some(directory) => builder.data_directory(directory.join("webview")),
@@ -143,9 +150,37 @@ pub fn run() {
 		.expect("error while running Passky");
 }
 
+#[cfg(desktop)]
+const WINDOW_HEIGHT: f64 = 800.0;
+#[cfg(desktop)]
+const MIN_WINDOW_HEIGHT: f64 = 560.0;
+#[cfg(desktop)]
+const WINDOW_FRAME: f64 = 48.0;
+
+#[cfg(desktop)]
+fn window_height(available: Option<f64>) -> f64 {
+	match available {
+		Some(height) if height.is_finite() => WINDOW_HEIGHT
+			.min(height - WINDOW_FRAME)
+			.max(MIN_WINDOW_HEIGHT),
+		_ => WINDOW_HEIGHT,
+	}
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[cfg(desktop)]
+	#[test]
+	fn a_new_window_is_never_taller_than_the_screen() {
+		assert_eq!(window_height(None), 800.0);
+		assert_eq!(window_height(Some(1080.0)), 800.0);
+		assert_eq!(window_height(Some(848.0)), 800.0);
+		assert_eq!(window_height(Some(728.0)), 680.0);
+		assert_eq!(window_height(Some(500.0)), 560.0);
+		assert_eq!(window_height(Some(f64::NAN)), 800.0);
+	}
 
 	#[test]
 	fn only_app_urls_are_navigable() {

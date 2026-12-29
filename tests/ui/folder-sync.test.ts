@@ -19,6 +19,8 @@ const fast = { memory: 19_456, iterations: 2, parallelism: 1 };
 const login = (website: string) => emptyEntry({ website, username: "ana", password: "4d7f2a9c1e8b" });
 const path = "/Users/ana/Dropbox/Passky/Personal.passky";
 
+const happyDOM = (window as unknown as { happyDOM: { setViewport(size: { width: number; height: number }): void } }).happyDOM;
+
 const s3 = fakeS3();
 const storage: StorageSettings = { ...s3.settings, object: "Personal.passky" };
 const opened: LocalAccount[] = [];
@@ -223,6 +225,34 @@ describe("opening a vault file on the sign in screen", () => {
 		await account.sync();
 		await elsewhere.sync();
 		expect(elsewhere.entries.map((entry) => entry.website).sort()).toEqual(["from-this-device.example", "lanternfold.net"]);
+	});
+
+	test("keeps the file and the choice when the window changes its layout", async () => {
+		const { context } = await picked();
+		input("keep-synced").click();
+		const select = () => root.querySelector<HTMLSelectElement>("select[name=vault]")!;
+		expect(select().selectedOptions[0]!.textContent).toBe("Personal (from a file)");
+
+		happyDOM.setViewport({ width: 400, height: 800 });
+		window.dispatchEvent(new Event("resize"));
+		await Bun.sleep(60);
+		expect(context.compact).toBe(true);
+		expect(select().selectedOptions[0]!.textContent).toBe("Personal (from a file)");
+		expect(keepSynced().hidden).toBe(false);
+		expect(input("keep-synced").checked).toBe(true);
+
+		happyDOM.setViewport({ width: 1024, height: 768 });
+		window.dispatchEvent(new Event("resize"));
+		await Bun.sleep(60);
+		expect(context.compact).toBe(false);
+		expect(input("keep-synced").checked).toBe(true);
+
+		const account = await unlock(context);
+		expect(account.syncPlace).toEqual({ path });
+		context.setAccount(null);
+		context.show({ name: "sign-in" });
+		await until(() => root.querySelector("select[name=vault]") !== null);
+		expect([...select().options].map((option) => option.textContent)).toEqual(["Personal"]);
 	});
 
 	test("does not offer it where the app can not keep hold of the file", async () => {
