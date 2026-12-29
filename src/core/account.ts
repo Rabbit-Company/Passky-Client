@@ -16,6 +16,7 @@ import type { KdfPins } from "./kdf-pins.ts";
 import type { VaultAnchors } from "./vault-anchors.ts";
 import type { KeyValueStore } from "../platform/storage.ts";
 import type { AccountSnapshot } from "./snapshot.ts";
+import type { ExportFile } from "./exporters.ts";
 import { withIdentityKind } from "./identities.ts";
 import { deletedAt, markDeleted, passwordHistory, rememberPassword, removedForGoodAt, unmarkDeleted, withPasswordHistory } from "./item-history.ts";
 import { entryTitle, withLoginName } from "./login-name.ts";
@@ -163,6 +164,11 @@ export abstract class Account {
 		return false;
 	}
 
+	/** Whether this is a local vault, which lives in a file on the device and has no server. */
+	get local(): boolean {
+		return false;
+	}
+
 	async sharing(_store: KeyValueStore): Promise<SharingClient | null> {
 		return null;
 	}
@@ -228,6 +234,14 @@ export abstract class Account {
 
 	encryptedEntries(): readonly StoredEncryptedEntry[] {
 		return this.stored;
+	}
+
+	/**
+	 * The file a local vault is kept in, to save a copy of it somewhere else. It stays encrypted, and only the master
+	 * password reads it. Null for an account on a server, which has no file of its own.
+	 */
+	backupFile(): ExportFile | null {
+		return null;
 	}
 
 	/** Calls `listener` every time the vault locks. Returns how to stop listening. */

@@ -6,6 +6,7 @@ import type { Account } from "../core/account.ts";
 import { lockedSnapshot } from "../core/snapshot-lock.ts";
 import type { AccountSnapshot } from "../core/snapshot.ts";
 import { t } from "../ui/i18n.ts";
+import { autofillVaultFiles } from "./autofill-vault.ts";
 import { takeFrom, type KeyValueStore } from "./storage.ts";
 import { SIGNAL_QUEUE_KEY } from "../core/passkey-signals.ts";
 
@@ -46,6 +47,8 @@ export async function iosAutofillPlatform(bridge: AutofillBridge): Promise<Platf
 		set: async (key, value) => void (await bridge.postMessage({ command: "storeSet", key, value })),
 		remove: async (key) => void (await bridge.postMessage({ command: "storeRemove", key })),
 	};
+	// A local vault comes with the saved session, and goes back to the app through the store the two share.
+	const vaults = autofillVaultFiles(store);
 
 	return {
 		name: "app",
@@ -56,15 +59,23 @@ export async function iosAutofillPlatform(bridge: AutofillBridge): Promise<Platf
 		openUrl: async () => undefined,
 		saveFile: () => Promise.reject(new Error("unavailable")),
 		securityKeys: null,
+		vaults,
+		storageSend: null,
+		vaultFolders: null,
+		allowStorage: null,
 		// AutoFill saves the vault without its keys after it changed, so the next AutoFill starts from it. Signing out is
 		// for the app, so AutoFill never clears it.
 		session: {
 			async load() {
 				const locked = await biometric<string | null>(bridge, "biometricLoad");
 				saved = locked ?? "";
-				return locked ? { snapshot: JSON.parse(locked), lockAt: 0 } : null;
+				const snapshot = locked ? JSON.parse(locked) : null;
+				vaults.hold(snapshot);
+				return locked ? { snapshot, lockAt: 0 } : null;
 			},
 			async save(snapshot) {
+				// The saved session of a local vault is the app's. What AutoFill changed waits in the shared store.
+				if ((snapshot as AccountSnapshot).kind === "local") return;
 				const locked = JSON.stringify(lockedSnapshot(snapshot as AccountSnapshot));
 				if (locked === saved) return;
 				await bridge.postMessage({ command: "biometricSave", locked });
@@ -197,6 +208,8 @@ export function withoutSignIn(fetcher: typeof fetch): typeof fetch {
 
 /** The next AutoFill reads the vault the app saved, so what AutoFill added goes in there too. */
 async function keepVault(bridge: AutofillBridge, account: Account): Promise<void> {
+	// A local vault saved itself to where the app takes it in.
+	if (account.local) return;
 	await bridge.postMessage({ command: "biometricSave", locked: JSON.stringify(lockedSnapshot(account.snapshot() as AccountSnapshot)) });
 }
 

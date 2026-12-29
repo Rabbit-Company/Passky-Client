@@ -27,7 +27,27 @@ export interface LegacySnapshot {
 	syncedAt?: number;
 }
 
-export type AccountSnapshot = RestSnapshot | LegacySnapshot;
+/** A local vault. Its items are not here: they stay in the vault file, which this only names. */
+export interface LocalSnapshot {
+	kind: "local";
+	/** The name of the vault file on this device. */
+	name: string;
+	/** The ID in that file, so another vault that took its name is not mistaken for it. */
+	id: string;
+	keys: { vaultKey: string } | null;
+	/**
+	 * Names the vault file as this device last saw it. Nothing is restored from it: it makes two snapshots differ
+	 * once the vault changed, which is what the browser extension watches its saved session for.
+	 */
+	version?: string;
+	/**
+	 * The vault file itself, still encrypted. Only where AutoFill runs outside the app and has no other way to the
+	 * vault, see `VaultFiles.inbox`.
+	 */
+	file?: string;
+}
+
+export type AccountSnapshot = RestSnapshot | LegacySnapshot | LocalSnapshot;
 
 export class SnapshotError extends Error {}
 

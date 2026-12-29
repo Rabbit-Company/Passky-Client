@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Subprocess } from "bun";
@@ -7,6 +7,7 @@ import type { Subprocess } from "bun";
 import { Passky, createKdf, emptyEntry } from "@rabbit-company/passky-api";
 import { QRCode } from "@rabbit-company/qrcode";
 
+import { VaultFile } from "../../src/vault-file/index.ts";
 import { freePort, startServer } from "../support/server.ts";
 import { WebDriver } from "./webdriver.ts";
 
@@ -433,5 +434,62 @@ describe.skipIf(!enabled)("Passky in the Tauri webview", () => {
 		expect(await driver.text("[role=alert]")).toContain("weaker security");
 		expect(requests).toEqual(["/api/v1/server", "/api/v1/accounts/e2etauri/kdf"]);
 		fake.stop(true);
+	});
+
+	test("keeps a local vault as an encrypted file in its own folder", async () => {
+		const chooseLocal = () =>
+			driver.execute<boolean>(
+				"const local = [...document.querySelectorAll('[role=radio]')].find((radio) => radio.textContent.trim().startsWith('Local')); local?.click(); return !!local",
+			);
+		const file = join(profile, "vaults", "E2E Vault.passky");
+		const backups = join(profile, "vaults", "backups", "E2E Vault");
+
+		await clickButton("Create account");
+		await driver.waitFor("return !!document.querySelector('input[name=vault-name]')");
+		expect(await chooseLocal()).toBe(true);
+		await driver.waitFor("return document.querySelector('input[name=vault-name]').value !== ''");
+		await fill("input[name=vault-name]", "E2E Vault");
+		await fill("input[name=password]", password);
+		await fill("input[name=confirm]", password);
+		await driver.click("input[name=understand]");
+		await driver.click("form button[type=submit]");
+
+		await driver.waitFor("return !!document.querySelector('aside')");
+		expect(await driver.text("aside")).toContain("E2E Vault");
+		expect(await driver.text("aside")).toContain("Local vault");
+		expect(await driver.text("aside")).not.toContain("Sharing");
+		expect(existsSync(file)).toBe(true);
+		expect(existsSync(backups)).toBe(false);
+
+		await addLogin();
+		await driver.waitFor("return !!document.querySelector('dialog[open] input[name=website]')");
+		await fill("dialog[open] input[name=website]", "lanternfold.net");
+		await fill("dialog[open] input[name=entry-username]", "ana");
+		await fill("dialog[open] input[name=entry-password]", "Secret-Password-3!");
+		await driver.click("dialog[open] button[type=submit]");
+		await driver.waitFor("return !document.querySelector('dialog[open]') && document.querySelectorAll('ul[role=list] li button').length === 1");
+
+		// The file holds the login, readable only with the master password, and the file from before is kept.
+		const saved = readFileSync(file, "utf8");
+		expect(saved).not.toContain("lanternfold");
+		const opened = await VaultFile.open(saved, password);
+		expect((await opened.decrypt()).entries.map((entry) => entry.website)).toEqual(["lanternfold.net"]);
+		expect(readdirSync(backups).length).toBe(1);
+
+		// After signing out, the sign in screen offers the vault again and the master password opens it.
+		await clickButton("Lock");
+		await clickButton("Sign out");
+		await driver.waitFor("return !!document.querySelector('select[name=vault]')");
+		expect(await driver.execute("return document.querySelector('select[name=vault]').value")).toBe("E2E Vault");
+		await fill("input[name=password]", "Not-The-Master-Password-1!");
+		await driver.click("form button[type=submit]");
+		await driver.waitFor("return document.querySelector('[role=alert]:not([hidden])') !== null");
+		expect(await driver.text("[role=alert]")).toContain("Master password is incorrect.");
+
+		await fill("input[name=password]", password);
+		await driver.click("form button[type=submit]");
+		await driver.waitFor("return document.querySelectorAll('ul[role=list] li button').length === 1");
+		expect(await driver.text("ul[role=list]")).toContain("lanternfold.net");
+		await driver.screenshot(join(screenshots, "tauri-local-vault.png"));
 	});
 });

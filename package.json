@@ -42,6 +42,7 @@
 		"@rabbit-company/qrcode": "^1.3.0",
 		"@rabbit-company/totp": "^1.0.1",
 		"@rabbit-company/webauthn": "^1.1.0",
+		"@rabbit-company/xchacha20": "^2.4.0",
 		"@tauri-apps/api": "^2.13.0",
 		"@tauri-apps/plugin-clipboard-manager": "^2.5.0"
 	},

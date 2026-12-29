@@ -1,6 +1,8 @@
 import { sessionEnded, sessionRevoked, type Account } from "../core/account.ts";
 import { restore } from "../core/connect.ts";
 import type { AccountSnapshot } from "../core/snapshot.ts";
+import type { VaultFiles } from "../core/vault-files.ts";
+import { browserVaults } from "../platform/browser-vault-files.ts";
 import { SESSION_KEY, type ExtensionApi } from "../platform/extension-api.ts";
 
 const CHECK_EVERY = 10_000;
@@ -20,11 +22,11 @@ const active = (stored: Stored): stored is { snapshot: AccountSnapshot; lockAt: 
 
 const unchanged = (before: Stored, now: Stored): boolean => active(before) && active(now) && JSON.stringify(now.snapshot) === JSON.stringify(before.snapshot);
 
-/** The unlocked vault from the saved session, or null. */
-export async function openVault(api: ExtensionApi): Promise<Account | null> {
+/** The unlocked vault from the saved session, or null. `files` are the local vaults this browser keeps. */
+export async function openVault(api: ExtensionApi, files: VaultFiles | null = browserVaults()): Promise<Account | null> {
 	const stored = await readSession(api);
 	if (!active(stored)) return null;
-	const opened = await restore(stored.snapshot, null).catch(() => null);
+	const opened = await restore(stored.snapshot, null, undefined, files).catch(() => null);
 	return opened && !opened.locked && unchanged(stored, await readSession(api)) ? opened : null;
 }
 
@@ -43,8 +45,11 @@ async function refreshed(account: Account): Promise<boolean> {
 	}
 }
 
-/** Opens the vault like {@link openVault}, after asking the server whether another window or device changed it. */
-export function freshVault(api: ExtensionApi, wait = WAIT): () => Promise<Account | null> {
+/**
+ * Opens the vault like {@link openVault}, after asking the server whether another window or device changed it. A
+ * local vault is read from the copy this browser keeps, and its storage is asked once a minute at most.
+ */
+export function freshVault(api: ExtensionApi, wait = WAIT, files: VaultFiles | null = browserVaults()): () => Promise<Account | null> {
 	let nextCheck = 0;
 	let checking: Promise<void> | null = null;
 	let cached: { source: string; account: Account } | null = null;
@@ -64,7 +69,7 @@ export function freshVault(api: ExtensionApi, wait = WAIT): () => Promise<Accoun
 		if (!active(before)) return;
 		let source = JSON.stringify(before.snapshot);
 		if (source === waitsForPerson) return;
-		const account = await restore(before.snapshot, null).catch(() => null);
+		const account = await restore(before.snapshot, null, undefined, files).catch(() => null);
 		if (!account || account.locked) return;
 		const renewed = await refreshed(account).catch((caught: unknown) => {
 			if (caught instanceof NeedsPerson) waitsForPerson = source;
@@ -103,6 +108,6 @@ export function freshVault(api: ExtensionApi, wait = WAIT): () => Promise<Accoun
 		}
 		if (cached?.source === JSON.stringify(stored.snapshot)) return cached.account;
 		clear();
-		return openVault(api);
+		return openVault(api, files);
 	};
 }

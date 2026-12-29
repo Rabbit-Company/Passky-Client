@@ -872,6 +872,160 @@ export const en = {
 	viewOnly: "You can view this folder but not change it.",
 	folderCreated: "Shared folder created.",
 	sharingSaved: "Saved.",
+
+	serverLocal: "Local vault",
+	serverLocalShort: "Local",
+	localVault: "Local vault",
+	localVaultOnDevice: "Local vault on this device",
+	lockedSubtitleLocal: "Local vault {name}",
+	localVaultName: "Vault name",
+	localVaultNameHint: "Letters, numbers, spaces, - and _. It becomes the name of the vault file.",
+	localVaultDefaultName: "Personal",
+	localVaultSelect: "Vault",
+	localVaultNone: "There is no local vault on this device yet.",
+	localVaultOpenFile: "Open a vault file",
+	localVaultFromFile: "{name} (from a file)",
+	localVaultChoose: "Choose a vault first.",
+	localVaultIntro: "A local vault is a file on this device, encrypted with your master password. It needs no account and no server.",
+	localVaultWarning: "Nobody can recover it. If you forget the master password or lose the file, your items are gone. Keep a copy of the file somewhere safe.",
+	localVaultUnderstand: "I understand that nobody can recover this vault for me.",
+	localVaultUnderstandRequired: "Please confirm that you understand this.",
+	createVault: "Create vault",
+	createVaultTitle: "Create a local vault",
+	creatingVault: "Creating vault",
+	vaultFile: "Vault file",
+	vaultFileRow: "Your vault is one encrypted file on this device. Save a copy somewhere else, so you still have it when this device is lost or breaks.",
+	saveCopy: "Save a copy",
+	deleteVault: "Delete vault",
+	deleteVaultRow: "Remove the vault file and its earlier versions from this device.",
+	deleteVaultTitle: "Delete this vault?",
+	deleteVaultText: "The vault file and every item in it will be deleted from this device. It can not be undone.",
+	typeVaultName: "Type {name} to confirm",
+	vaultErrorNotAVault: "This file is not a Passky vault.",
+	vaultErrorNewer: "This vault was saved by a newer version of Passky. Update Passky to open it.",
+	vaultErrorTooLarge: "This file is too large to be a vault.",
+	vaultErrorUnsafe: "This vault file asks for password settings that Passky does not accept.",
+	vaultErrorDamaged: "The vault file is damaged.",
+	vaultErrorFull: "The vault is full.",
+	vaultErrorDifferent: "The file belongs to another vault.",
+	vaultErrorExists: "A vault with this name already exists.",
+	vaultErrorChanged: "Another program changed the vault file. Please try again.",
+	vaultErrorMissing: "The vault file is no longer on this device.",
+	vaultErrorName: "Use letters, numbers, spaces, - and _ for the name.",
+	earlierVersions: "Earlier versions",
+	earlierVersionsRow: "Passky keeps earlier versions of this vault on this device. A new master password removes them.",
+	earlierVersionsNone: "There are no earlier versions yet.",
+	earlierVersionsText: "Choose the version the vault should go back to.",
+	restoreVersionTitle: "Go back to this version?",
+	restoreVersionText: "The vault becomes what it was on {date}. Changes made since then are undone. The vault as it is now is kept as an earlier version.",
+	versionRestored: "The vault is back to the earlier version.",
+	sharingLocal: "Sharing needs a Passky server. A local vault stays on this device.",
+	vaultErrorFile: "Passky could not read or save the vault file. Nothing was changed.",
+	syncGroup: "Sync",
+	syncOffTitle: "Sync with your own storage",
+	syncOffRow:
+		"Keep this vault the same on all your devices through storage that you own, such as Cloudflare R2 or any other S3 compatible storage. Only the encrypted vault file leaves this device.",
+	syncSetUp: "Set up",
+	syncSetUpTitle: "Sync with your storage",
+	syncSetUpText:
+		"Passky keeps a copy of the encrypted vault file in your bucket and brings every device that syncs with it to the same state. The storage never gets your master password or anything it could read. The access keys are kept inside the vault.",
+	syncEndpoint: "Endpoint",
+	syncEndpointHint: "The address of the S3 API, such as https://<account>.r2.cloudflarestorage.com",
+	syncEndpointError: "Enter an address that starts with https://",
+	syncFieldError: "This value is not valid.",
+	syncRegion: "Region",
+	syncRegionHint: "Use auto for Cloudflare R2.",
+	syncBucket: "Bucket",
+	syncAccessKey: "Access key ID",
+	syncSecretKey: "Secret access key",
+	syncObject: "File name in the bucket",
+	syncObjectHint: "Every device that should have this vault uses the same name.",
+	syncStart: "Start syncing",
+	syncStarted: "This vault now syncs with your storage.",
+	syncOnTitle: "Syncing with {place}",
+	syncWaiting: "Waiting for the first sync",
+	syncSyncing: "Syncing",
+	syncSyncedNow: "Up to date with your storage",
+	syncSyncedAgo: "Last synced with your storage {time}",
+	syncNow: "Sync now",
+	syncStop: "Stop syncing",
+	syncStopRow: "This device stops syncing. The copy in your storage and your other devices stay as they are.",
+	syncStopTitle: "Stop syncing?",
+	syncStopText: "The vault stays on this device and no longer follows your other devices. The copy in your storage is not deleted.",
+	syncStopped: "This vault no longer syncs on this device.",
+	syncOtherPasswordTitle: "Master password changed",
+	syncOtherPasswordText:
+		"This vault got a new master password on another device. Enter the new master password to go on syncing. This device uses it from then on.",
+	syncOtherPasswordWrong: "This master password does not open the copy in your storage.",
+	syncOtherPasswordDone: "This device now uses the new master password.",
+	syncEnterPassword: "Enter password",
+	syncReplace: "Replace copy",
+	syncReplaceTitle: "Replace the copy in your storage?",
+	syncReplaceText:
+		"The copy in your storage is replaced with the vault on this device. Do this only when the copy in the storage is not one you trust, such as an old copy that came back. Your other devices take the new copy in the next time they sync.",
+	syncReplaced: "The copy in your storage was replaced.",
+	syncUseThisDevice: "Use the vault on this device instead",
+	localVaultBrowserIntro:
+		"A local vault needs no account and no server. It is one file, encrypted with your master password, that is kept in a storage of your own, such as Cloudflare R2 or another S3 storage. This browser keeps a copy of it.",
+	localVaultBrowserWarning:
+		"Nobody can recover it. If you forget the master password, your items are gone. A browser can clear what it keeps at any time, so the vault always syncs with your storage.",
+	localVaultChooseStorage: "Choose your storage",
+	localVaultStorageChosen: "Kept in {place}",
+	localVaultStorageRequired: "Choose the storage that keeps this vault.",
+	syncNewTitle: "Your storage",
+	syncNewText: "Enter where the new vault is kept. Passky saves the encrypted file there.",
+	syncCorsHint:
+		"The bucket has to let this website in. Add {origin} to its CORS rules with the methods GET, PUT and DELETE, all headers allowed and the ETag header exposed.",
+	syncChange: "Change storage",
+	syncChangeRow: "Use new access keys or another place for this vault.",
+	syncChangeTitle: "Change storage",
+	syncChangeText: "From now on the vault syncs with the storage you enter here. A copy in the old place stays there.",
+	syncChanged: "Storage changed",
+	syncAccessRefused: "Passky needs your permission to reach this storage.",
+	syncFolderSetUp: "Choose a folder",
+	syncFolderTitle: "Sync through a folder",
+	syncFolderRow: "Keep a copy of the vault file in a folder that Dropbox, Syncthing, iCloud Drive or a similar program carries to your other devices.",
+	syncFolderText:
+		"Passky keeps an encrypted copy of this vault in the file below and takes in what your other devices write there. On each of them, open that file on the sign in screen and choose to keep it in sync.",
+	syncFolderChangeText: "From now on the vault syncs with the file below. The old file stays where it is.",
+	syncOnFolderTitle: "Syncing through a folder",
+	localVaultKeepSynced: "Keep this vault in sync with the file",
+	localVaultKeepSyncedHint: "For a file in a folder that Dropbox, Syncthing or a similar program carries to your other devices.",
+	syncDeleteAlso: "Also delete the copy in your storage",
+	syncDeleteAlsoFolder: "Also delete the file in the folder",
+	syncDeleteAlsoHint: "A device that still syncs this vault puts its copy there again.",
+	syncErrorFolder: "The file in the folder could not be read or written. Check that the folder is still there.",
+	localVaultGet: "Get from your storage",
+	localVaultFromStorage: "{name} (from your storage)",
+	syncGetTitle: "Get a vault from your storage",
+	syncGetText: "Enter where the vault is kept. Passky gets the encrypted file from there, and the master password you enter on the sign in screen opens it.",
+	syncErrorUnreachable: "The storage could not be reached. Check the endpoint and your internet connection.",
+	syncErrorDenied: "The storage refused the access keys. Check the access key ID and the secret access key, and that the key may read and write this bucket.",
+	syncErrorNoBucket: "The storage has no bucket with this name.",
+	syncErrorChanged: "Another device was syncing at the same moment. Please try again.",
+	syncErrorSettings: "These storage settings are not valid.",
+	syncErrorTooLarge: "The file in the storage is larger than a vault may be.",
+	syncErrorUnconditional:
+		"This storage does not refuse to write over a file that changed in the meantime. Two devices could lose each other's changes, so Passky does not sync with it.",
+	syncErrorFailed: "The storage answered with an error. Please try again later.",
+	syncErrorOtherKey: "The copy in your storage has another master password than this device.",
+	syncErrorDifferentVault: "The storage already holds another vault under this file name. Choose another file name.",
+	syncErrorOlderCopy: "The copy in your storage is from before the master password was changed, or was not written by your devices. Passky did not take it in.",
+	syncErrorNotAVault: "The file in the storage is not a Passky vault, or it is damaged.",
+	transferLocalTitle: "Local vaults",
+	transferLocalText: "Copy items between this vault and the local vaults on this device. Nothing is removed from where it comes from.",
+	transferFromVault: "Bring in a local vault",
+	transferFromVaultText: "Copy the items of a local vault or a vault file into the vault that is open now.",
+	transferFromVaultDialog:
+		"Choose the vault and enter its master password. Its items are copied into the vault that is open now, and the vault they come from stays as it is.",
+	transferVaultFileText: "This is a Passky vault file. Enter its master password to copy its items into the vault that is open now.",
+	transferVaultPassword: "Master password of that vault",
+	transferToVault: "Copy to a new local vault",
+	transferToVaultText: "Make a local vault on this device with everything this account holds.",
+	transferToVaultDialog:
+		"A new local vault is made on this device with a copy of every item, also the ones in Recently deleted. Your account on the server stays as it is. Sharing and second factors belong to the server and are not copied.",
+	transferToVaultDone: "The local vault {name} was made: {items}. Sign out and choose Local vault to open it.",
+	transferToVaultFailed: "Items that could not be copied: {count}.",
 } as const;
 
 export const errors: Partial<Record<ErrorCode, string>> = {
@@ -1035,6 +1189,40 @@ function isAbort(error: unknown): boolean {
 	return error instanceof DOMException && (error.name === "NotAllowedError" || error.name === "AbortError");
 }
 
+/** What went wrong with a local vault or its file (src/vault-file, src/core/vault-files.ts), by the reason the error gives. */
+const vaultErrors: Record<string, MessageKey> = {
+	"not-a-vault": "vaultErrorNotAVault",
+	"newer-version": "vaultErrorNewer",
+	"too-large": "vaultErrorTooLarge",
+	"unsafe-kdf": "vaultErrorUnsafe",
+	"wrong-password": "wrongPassword",
+	damaged: "vaultErrorDamaged",
+	full: "vaultErrorFull",
+	"different-vault": "vaultErrorDifferent",
+	exists: "vaultErrorExists",
+	changed: "vaultErrorChanged",
+	missing: "vaultErrorMissing",
+	"invalid-name": "vaultErrorName",
+	failed: "vaultErrorFile",
+	"not-newer": "syncErrorOlderCopy",
+};
+
+/** What went wrong with the storage a local vault syncs with, by the reason the sync gives. */
+const storageErrors: Record<string, MessageKey> = {
+	unreachable: "syncErrorUnreachable",
+	denied: "syncErrorDenied",
+	"no-bucket": "syncErrorNoBucket",
+	changed: "syncErrorChanged",
+	"invalid-settings": "syncErrorSettings",
+	"too-large": "syncErrorTooLarge",
+	unconditional: "syncErrorUnconditional",
+	failed: "syncErrorFailed",
+	"other-key": "syncErrorOtherKey",
+	"different-vault": "syncErrorDifferentVault",
+	"older-copy": "syncErrorOlderCopy",
+	"not-a-vault": "syncErrorNotAVault",
+};
+
 /** Turns an error into a message for the user, and keeps it in the error log. */
 export function describeError(error: unknown): string {
 	if (!isAbort(error)) recordError(error);
@@ -1044,6 +1232,18 @@ export function describeError(error: unknown): string {
 /** The message for an error from Passky or the server, or `null` when the error does not say what went wrong. Does not log it. */
 export function errorText(error: unknown): string | null {
 	if (isAbort(error)) return t("securityKeyCancelled");
+
+	// Told apart by name, so the pages that never open a local vault do not load its code.
+	if (error instanceof Error && (error.name === "VaultFileError" || error.name === "VaultFilesError") && "reason" in error) {
+		const key = vaultErrors[String(error.reason)];
+		return key ? t(key) : null;
+	}
+	if (error instanceof Error && error.name === "StorageAccessError") return t("syncAccessRefused");
+	if (error instanceof Error && error.name === "FolderError") return t("syncErrorFolder");
+	if (error instanceof Error && (error.name === "S3Error" || error.name === "SyncError") && "reason" in error) {
+		const key = storageErrors[String(error.reason)];
+		return key ? t(key) : null;
+	}
 
 	if (error && typeof error === "object" && "code" in error && typeof error.code === "string") {
 		if (error.code === "KDF_DOWNGRADE") return t("errorKdfDowngrade");

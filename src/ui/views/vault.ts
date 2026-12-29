@@ -177,7 +177,11 @@ export function vaultView(context: Context): HTMLElement {
 			sshOffer,
 			suggested,
 			list,
-			syncNote(() => context.account?.syncedAt ?? null, "px-4 py-3"),
+			syncNote(
+				() => context.account?.syncedAt ?? null,
+				"px-4 py-3",
+				() => context.account?.local ?? false,
+			),
 		),
 	);
 	const detailPane = h("div", {

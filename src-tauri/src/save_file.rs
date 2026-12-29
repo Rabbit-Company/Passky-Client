@@ -2,7 +2,7 @@
 use std::path::PathBuf;
 
 #[cfg(target_os = "linux")]
-async fn choose(window: &tauri::WebviewWindow, name: &str) -> Option<PathBuf> {
+pub(crate) async fn choose(window: &tauri::WebviewWindow, name: &str) -> Option<PathBuf> {
 	rfd::AsyncFileDialog::new()
 		.set_file_name(name)
 		.set_parent(window)
@@ -12,7 +12,7 @@ async fn choose(window: &tauri::WebviewWindow, name: &str) -> Option<PathBuf> {
 }
 
 #[cfg(all(desktop, not(target_os = "linux")))]
-async fn choose(window: &tauri::WebviewWindow, name: &str) -> Option<PathBuf> {
+pub(crate) async fn choose(window: &tauri::WebviewWindow, name: &str) -> Option<PathBuf> {
 	let (sender, receiver) = tokio::sync::oneshot::channel();
 	let name = name.to_string();
 	let parent = window.clone();

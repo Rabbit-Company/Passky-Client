@@ -1,6 +1,8 @@
 import { SecretClipboard } from "../core/clipboard.ts";
 import { sessionEnded, sessionRevoked, type Account, type SignInChallenge } from "../core/account.ts";
 import { restore } from "../core/connect.ts";
+import { LocalAccount } from "../core/local-account.ts";
+import { s3Opener } from "../core/vault-storage.ts";
 import { RestAccount } from "../core/rest-account.ts";
 import { recordError, shareErrors, watchErrors } from "../core/error-log.ts";
 import { readKeyData } from "../core/items.ts";
@@ -9,7 +11,7 @@ import { IdleTimer } from "../core/idle.ts";
 import { KdfPins } from "../core/kdf-pins.ts";
 import { VaultAnchors } from "../core/vault-anchors.ts";
 import { loadSettings, saveSettings } from "../core/settings.ts";
-import { checkOnReturn, nextPollDelay } from "../core/poll.ts";
+import { RETURN_CHECK_AFTER, STORAGE_CHECK_EVERY, checkOnReturn, nextPollDelay } from "../core/poll.ts";
 import type { Platform } from "../platform/platform.ts";
 import { clearBackLayers, closeTopLayer } from "./back.ts";
 import { autofillPicker } from "./views/autofill-picker.ts";
@@ -27,6 +29,7 @@ import type { Context, Screen, Section } from "./context.ts";
 import { setDateFormat, setTimeFormat } from "./dates.ts";
 import { replace } from "./dom.ts";
 import { resolveLanguage, setLanguage, t } from "./i18n.ts";
+import { storageAccess } from "./views/local-vault.ts";
 import { lockedView, registerView, renewView, signInView } from "./views/auth.ts";
 import { forgetCopiedPasswords, generatorView } from "./views/generator.ts";
 import { settingsView, upgradeSecurity } from "./views/settings.ts";
@@ -72,6 +75,10 @@ export interface AppOptions {
 }
 
 export async function startApp(root: HTMLElement, platform: Platform, version: string, options: AppOptions = {}): Promise<Context> {
+	if (platform.storageSend || platform.vaultFolders) LocalAccount.storage = s3Opener(platform.storageSend, platform.vaultFolders?.open);
+	// A page reaches a storage only when the bucket lets its address in, and an extension only with a permission.
+	storageAccess.note = () => (platform.name === "web" ? t("syncCorsHint", { origin: location.origin }) : null);
+	storageAccess.allow = platform.allowStorage ?? (async () => true);
 	watchErrors();
 	shareErrors(platform.errorStore);
 	const settings = await loadSettings(platform.store);
@@ -88,6 +95,7 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 	};
 
 	let current: Screen = { name: "sign-in" };
+	let stopWatchingSync: (() => void) | null = null;
 	let initialSection =
 		options.mainView || options.ssoOffer || options.loginOffer || options.cardOffer || options.newSshKey ? undefined : options.initialSection;
 	let pendingSso = options.ssoOffer ?? null;
@@ -298,6 +306,16 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 		setAccount(account) {
 			if (context.account !== account) void context.account?.signOut().catch(() => undefined);
 			if (context.account) context.account.onEntriesChanged = null;
+			stopWatchingSync?.();
+			// What a local vault takes in from its storage is shown as soon as it is there.
+			stopWatchingSync =
+				account instanceof LocalAccount
+					? account.watchSync(() => {
+							const status = account.syncStatus;
+							if (status.state !== "synced" || !status.pulled || context.account !== account) return;
+							if (current.name === "main" && !document.querySelector("dialog[open]")) context.show(current);
+						})
+					: null;
 			context.account = account;
 			// Saved right away, because the browser extension suggests logins from the saved copy and a popup can close at any moment.
 			if (account)
@@ -487,10 +505,37 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 			checking = false;
 		}
 	};
-	const pollLater = () => setTimeout(() => void checkForChanges().finally(pollLater), nextPollDelay());
+	let lastStorageCheck = 0;
+	/**
+	 * Brings a local vault up to date, unless it was in the last `after` milliseconds: with its file, which another
+	 * window or AutoFill may have changed, and with the storage it syncs with.
+	 */
+	const checkStorage = (after: number) => {
+		const account = context.account;
+		if (!(account instanceof LocalAccount) || account.locked || document.visibilityState === "hidden") return;
+		if (Date.now() - lastStorageCheck < after) return;
+		lastStorageCheck = Date.now();
+		void account
+			.catchUp()
+			.then((changed) => {
+				if (changed && context.account === account && current.name === "main" && !document.querySelector("dialog[open]")) context.show(current);
+			})
+			.catch(() => undefined)
+			.then(() => {
+				const state = account.syncStatus.state;
+				if (state !== "off" && state !== "syncing") void account.syncQuietly();
+			});
+	};
+	const pollLater = () =>
+		setTimeout(() => {
+			checkStorage(STORAGE_CHECK_EVERY);
+			void checkForChanges().finally(pollLater);
+		}, nextPollDelay());
 	// Desktop windows stay visible behind other windows, so focus counts as coming back too.
 	const checkWhenBack = () => {
-		if (document.visibilityState === "visible" && checkOnReturn(lastCheck)) void checkForChanges();
+		if (document.visibilityState !== "visible") return;
+		checkStorage(RETURN_CHECK_AFTER);
+		if (checkOnReturn(lastCheck)) void checkForChanges();
 	};
 
 	const relayout = () => {
@@ -573,7 +618,7 @@ async function restoreSession(platform: Platform) {
 	if (!stored) return null;
 
 	try {
-		const account = await restore(stored.snapshot as AccountSnapshot, platform.securityKeys, new VaultAnchors(platform.store));
+		const account = await restore(stored.snapshot as AccountSnapshot, platform.securityKeys, new VaultAnchors(platform.store), platform.vaults);
 		if (stored.lockAt <= Date.now()) account.lock();
 		return account;
 	} catch (caught) {

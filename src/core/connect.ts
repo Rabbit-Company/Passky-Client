@@ -2,8 +2,10 @@ import { Passky, PasskyApiError, PasskyServer, ErrorCode, type KdfParameters } f
 
 import { AccountError, type Account, type SignInOptions, type SignInResult } from "./account.ts";
 import { LegacyAccount } from "./legacy-account.ts";
+import { LocalAccount } from "./local-account.ts";
 import { RestAccount } from "./rest-account.ts";
 import { SnapshotError, type AccountSnapshot } from "./snapshot.ts";
+import type { VaultFiles } from "./vault-files.ts";
 
 type Server = { kind: "rest"; passky: Passky; url: string; securityKeys: boolean } | { kind: "legacy"; api: PasskyServer; url: string };
 
@@ -79,8 +81,14 @@ export async function remindUsername(url: string, email: string): Promise<void> 
 	if (result.error !== ErrorCode.SUCCESS && result.error !== ErrorCode.EMAIL_NOT_FOUND) throw new AccountError(result.error);
 }
 
-export async function restore(snapshot: AccountSnapshot, securityKeys: SignInOptions["securityKeys"], anchors?: SignInOptions["anchors"]): Promise<Account> {
+export async function restore(
+	snapshot: AccountSnapshot,
+	securityKeys: SignInOptions["securityKeys"],
+	anchors?: SignInOptions["anchors"],
+	vaults: VaultFiles | null = null,
+): Promise<Account> {
 	if (snapshot?.kind === "rest") return RestAccount.restore(snapshot, securityKeys, anchors);
 	if (snapshot?.kind === "legacy") return LegacyAccount.restore(snapshot);
+	if (snapshot?.kind === "local") return LocalAccount.restore(snapshot, vaults);
 	throw new SnapshotError();
 }

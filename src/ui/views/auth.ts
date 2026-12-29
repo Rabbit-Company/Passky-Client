@@ -2,6 +2,8 @@ import { ErrorCode, Validate } from "@rabbit-company/passky-api";
 
 import { AccountError, type Account, type SignInChallenge } from "../../core/account.ts";
 import { register, remindUsername, signIn } from "../../core/connect.ts";
+import { LocalAccount } from "../../core/local-account.ts";
+import { LOCAL_SERVER, validVaultName, vaultName } from "../../core/vault-files.ts";
 import { button, setBusy } from "../components/button.ts";
 import { confirmDialog } from "../components/dialog.ts";
 import { onRepeatedClicks, openDiagnostics } from "../components/diagnostics.ts";
@@ -14,13 +16,15 @@ import { cx, h, type Child } from "../dom.ts";
 import { describeError, t } from "../i18n.ts";
 import { icon } from "../icons.ts";
 import { legalLink, withNodes } from "../legal.ts";
+import { accountPlace, storageChoice, vaultChooser, vaultNameField, vaultWarning } from "./local-vault.ts";
 
 const servers = [
 	{ label: "serverEurope", url: "https://eu.passky.org" },
 	{ label: "serverAmerica", url: "https://us.passky.org" },
 ] as const;
 
-const minimumMasterPasswordBits = 75;
+/** How strong a new master password has to be, in bits. */
+export const minimumMasterPasswordBits = 75;
 
 function busyBar(): HTMLElement {
 	return h(
@@ -54,9 +58,14 @@ function layout(
 	context: Context,
 	options: { title: string; subtitle: string; version?: boolean },
 	...content: Child[]
-): { root: HTMLElement; subtitle(text: string): void } {
+): { root: HTMLElement; title(text: string): void; subtitle(text: string): void } {
 	const { compact } = context;
-	const { title, subtitle } = options;
+	const { subtitle } = options;
+	const title = h("h1", { class: compact ? "text-base font-bold tracking-tight" : "mt-3 text-2xl font-bold tracking-tight" }, options.title);
+	const setters = {
+		title: (text: string) => void (title.textContent = text),
+		subtitle: (text: string) => void (caption.textContent = text),
+	};
 	const version = options.version ? versionLabel(context) : null;
 	const caption = h(
 		"p",
@@ -77,17 +86,12 @@ function layout(
 			h(
 				"div",
 				{ class: "mx-auto w-full max-w-sm" },
-				h(
-					"header",
-					{ class: "mb-4 flex items-center gap-3" },
-					logo(context, "size-8"),
-					h("div", { class: "min-w-0" }, h("h1", { class: "text-base font-bold tracking-tight" }, title), caption),
-				),
+				h("header", { class: "mb-4 flex items-center gap-3" }, logo(context, "size-8"), h("div", { class: "min-w-0" }, title, caption)),
 				...content,
 			),
 			version,
 		);
-		return { root, subtitle: (text) => void (caption.textContent = text) };
+		return { root, ...setters };
 	}
 
 	const root = h(
@@ -101,7 +105,7 @@ function layout(
 		h(
 			"div",
 			{ class: "w-full max-w-md", attrs: { "data-auth-content": "" } },
-			h("div", { class: "mb-6 text-center" }, logo(context, "mx-auto size-12"), h("h1", { class: "mt-3 text-2xl font-bold tracking-tight" }, title), caption),
+			h("div", { class: "mb-6 text-center" }, logo(context, "mx-auto size-12"), title, caption),
 			h(
 				"div",
 				{
@@ -115,7 +119,7 @@ function layout(
 		version,
 	);
 
-	return { root, subtitle: (text) => void (caption.textContent = text) };
+	return { root, ...setters };
 }
 
 function unencrypted(address: string): boolean {
@@ -123,14 +127,24 @@ function unencrypted(address: string): boolean {
 	return url !== null && url.protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
 }
 
-function serverPicker(current: string, compact = false, onChange?: (selected: string) => void): { root: HTMLElement; value(): string; validate(): boolean } {
+/**
+ * Chooses where the vault is kept: one of the official servers, another server, or with `local` a local vault on
+ * this device, which gives {@link LOCAL_SERVER}.
+ */
+function serverPicker(
+	current: string,
+	compact = false,
+	onChange?: (selected: string) => void,
+	local = false,
+): { root: HTMLElement; value(): string; validate(): boolean } {
 	const known = servers.find((server) => server.url === current);
-	let selected: string = known ? known.url : "custom";
+	const wasLocal = current === LOCAL_SERVER;
+	let selected: string = known ? known.url : wasLocal ? (local ? LOCAL_SERVER : servers[0].url) : "custom";
 	const custom = textField({
 		label: t("serverAddress"),
 		name: "server",
 		type: "url",
-		value: known ? "" : current,
+		value: known || wasLocal ? "" : current,
 		placeholder: "https://passky.example.com",
 		inputMode: "url",
 		required: false,
@@ -160,6 +174,7 @@ function serverPicker(current: string, compact = false, onChange?: (selected: st
 			value: "custom",
 			label: compact ? t("serverCustomShort") : t("serverCustom"),
 		},
+		...(local ? [{ value: LOCAL_SERVER, label: compact ? t("serverLocalShort") : t("serverLocal") }] : []),
 	];
 
 	const buttons = choices.map((choice) =>
@@ -200,7 +215,8 @@ function serverPicker(current: string, compact = false, onChange?: (selected: st
 		h(
 			"div",
 			{
-				class: "flex gap-1 rounded-lg bg-gray-100 p-1 dark:bg-white/5",
+				// Four choices take two rows, so their names fit in every language.
+				class: cx(local ? "grid grid-cols-2" : "flex", "gap-1 rounded-lg bg-gray-100 p-1 dark:bg-white/5"),
 				attrs: { role: "radiogroup", "aria-label": t("server") },
 			},
 			buttons,
@@ -385,12 +401,19 @@ export function followsNetwork(context: Context): boolean {
 
 export function signInView(context: Context): HTMLElement {
 	const compact = context.compact;
-	const server = serverPicker(context.settings.server, compact);
+	const vaults = context.platform.vaults;
+	// For a local vault the settings remember its name where a server account has its username.
+	const lastLocal = context.settings.server === LOCAL_SERVER;
+	let applyMode = (): void => undefined;
+	const server = serverPicker(context.settings.server, compact, () => applyMode(), vaults !== null);
+	const local = () => vaults !== null && server.value() === LOCAL_SERVER;
+	// A browser keeps a vault only as a copy of the one in a storage, so a file alone is not opened there.
+	const chooser = vaults ? vaultChooser(vaults, lastLocal ? context.settings.username : "", compact, { file: !vaults.needsStorage }) : null;
 	const username = textField({
 		compact,
 		label: t("username"),
 		name: "username",
-		value: context.settings.username,
+		value: lastLocal ? "" : context.settings.username,
 		autocomplete: "off",
 		maxLength: 30,
 	});
@@ -417,6 +440,7 @@ export function signInView(context: Context): HTMLElement {
 		},
 		t("forgotUsername"),
 	);
+	const forgotRow = h("div", { class: "flex justify-end" }, forgot);
 
 	const form = h(
 		"form",
@@ -429,6 +453,31 @@ export function signInView(context: Context): HTMLElement {
 					if (!server.validate()) return;
 
 					error.show(null);
+					if (vaults && chooser && local()) {
+						const choice = chooser.value();
+						if (!choice) return error.show(t("localVaultChoose"));
+
+						setBusy(submit, true, t("unlocking"));
+						try {
+							// A vault from elsewhere is kept on this device only once the master password opened it.
+							const account =
+								"storage" in choice
+									? await LocalAccount.download(vaults, choice.storage, password.value())
+									: "text" in choice
+										? choice.folder
+											? // The vault stays in sync with the file it came from.
+												await LocalAccount.download(vaults, { path: choice.folder }, password.value(), choice.name)
+											: await LocalAccount.adopt(vaults, choice.name, choice.text, password.value())
+										: await LocalAccount.open(vaults, choice.name, password.value());
+							return await enter(context, account);
+						} catch (caught) {
+							error.show(describeError(caught));
+							setBusy(submit, false, t("unlock"));
+							password.input.select();
+						}
+						return;
+					}
+
 					setBusy(submit, true, t("signingIn"));
 
 					try {
@@ -457,13 +506,25 @@ export function signInView(context: Context): HTMLElement {
 		},
 		server.root,
 		username.root,
+		chooser?.root ?? null,
 		password.root,
-		h("div", { class: "flex justify-end" }, forgot),
+		forgotRow,
 		error.root,
 		submit,
 	);
 
-	queueMicrotask(() => (context.settings.username ? password.input : username.input).focus());
+	applyMode = () => {
+		const vault = local();
+		// A field that is hidden must not ask to be filled in, or the form would never send.
+		username.root.hidden = username.input.disabled = vault;
+		forgotRow.hidden = vault;
+		if (chooser) chooser.root.hidden = !vault;
+		error.show(null);
+		if (submit.getAttribute("aria-busy") !== "true") setBusy(submit, false, vault ? t("unlock") : t("signIn"));
+	};
+	applyMode();
+
+	queueMicrotask(() => (local() || context.settings.username ? password.input : username.input).focus());
 
 	const card = layout(
 		context,
@@ -514,10 +575,22 @@ export function registerView(context: Context): HTMLElement {
 		}),
 		name: "terms",
 	});
-	// The terms cover the official servers. Whoever runs another server sets their own.
-	const server = serverPicker(context.settings.server, compact, (selected) => {
-		terms.root.hidden = !servers.some((official) => official.url === selected);
-	});
+	const vaults = context.platform.vaults;
+	let applyMode = (): void => undefined;
+	// The terms cover the official servers. Whoever runs another server sets their own, and a local vault has none.
+	const server = serverPicker(
+		context.settings.server,
+		compact,
+		(selected) => {
+			terms.root.hidden = !servers.some((official) => official.url === selected);
+			applyMode();
+		},
+		vaults !== null,
+	);
+	const local = () => vaults !== null && server.value() === LOCAL_SERVER;
+	const name = vaults ? vaultNameField(vaults, compact) : null;
+	const warning = vaults ? vaultWarning(compact, vaults.needsStorage === true) : null;
+	const place = vaults?.needsStorage ? storageChoice(compact, () => name?.value() ?? "") : null;
 	const username = textField({
 		compact,
 		hintOnFocus: true,
@@ -562,16 +635,31 @@ export function registerView(context: Context): HTMLElement {
 	});
 
 	const validate = (): boolean => {
+		const account: [boolean, () => void][] = local()
+			? [[validVaultName(vaultName(name!.value())), () => name!.setError(t("vaultErrorName"))]]
+			: [
+					[Validate.masterUsername(username.value().trim()), () => username.setError(t("usernameHint"))],
+					[Validate.email(email.value().trim()), () => email.setError(describeError(new AccountError(ErrorCode.INVALID_EMAIL)))],
+				];
 		const checks: [boolean, () => void][] = [
-			[Validate.masterUsername(username.value().trim()), () => username.setError(t("usernameHint"))],
-			[Validate.email(email.value().trim()), () => email.setError(describeError(new AccountError(ErrorCode.INVALID_EMAIL)))],
+			...account,
 			[strengthOf(password.value()).bits >= minimumMasterPasswordBits, () => password.setError(t("passwordTooWeak"))],
 			[password.value() === confirm.value(), () => confirm.setError(t("passwordsDoNotMatch"))],
 		];
 
-		for (const field of [username, email, password, confirm]) field.setError(null);
+		for (const field of [username, email, password, confirm, ...(name ? [name] : [])]) field.setError(null);
 		const failed = checks.filter(([valid]) => !valid);
 		failed.forEach(([, report]) => report());
+
+		if (local() && failed.length === 0 && place && !place.value()) {
+			error.show(t("localVaultStorageRequired"));
+			return false;
+		}
+
+		if (local() && failed.length === 0 && !warning!.confirmed()) {
+			error.show(t("localVaultUnderstandRequired"));
+			return false;
+		}
 
 		if (!terms.root.hidden && !terms.input.checked) {
 			error.show(t("termsRequired"));
@@ -591,19 +679,24 @@ export function registerView(context: Context): HTMLElement {
 					error.show(null);
 					if (!validate()) return;
 
-					setBusy(submit, true, t("creatingAccount"));
+					const vault = local();
+					setBusy(submit, true, vault ? t("creatingVault") : t("creatingAccount"));
 					try {
 						await enter(
 							context,
-							await register(server.value(), username.value(), email.value(), password.value(), {
-								pins: context.pins,
-								securityKeys: context.platform.securityKeys,
-								anchors: context.anchors,
-							}),
+							vault
+								? place
+									? await LocalAccount.createSynced(vaults!, name!.value(), password.value(), place.value()!)
+									: await LocalAccount.create(vaults!, name!.value(), password.value())
+								: await register(server.value(), username.value(), email.value(), password.value(), {
+										pins: context.pins,
+										securityKeys: context.platform.securityKeys,
+										anchors: context.anchors,
+									}),
 						);
 					} catch (caught) {
 						error.show(describeError(caught));
-						setBusy(submit, false, t("createAccount"));
+						setBusy(submit, false, vault ? t("createVault") : t("createAccount"));
 					}
 				},
 			},
@@ -611,19 +704,37 @@ export function registerView(context: Context): HTMLElement {
 		server.root,
 		username.root,
 		email.root,
+		name?.root ?? null,
+		place?.root ?? null,
 		h("div", { class: "space-y-2" }, password.root, meter.root),
 		confirm.root,
 		terms.root,
+		warning?.root ?? null,
 		error.root,
 		submit,
 	);
 
-	return layout(
+	const card = layout(
 		context,
 		{ title: t("createAccountTitle"), subtitle: t("tagline"), version: true },
 		form,
 		switchLink(t("haveAccount"), t("signIn"), () => context.show({ name: "sign-in" }), compact),
-	).root;
+	);
+
+	applyMode = () => {
+		const vault = local();
+		// A field that is hidden must not ask to be filled in, or the form would never send.
+		for (const field of [username, email]) field.root.hidden = field.input.disabled = vault;
+		if (name) name.root.hidden = name.input.disabled = !vault;
+		if (warning) warning.root.hidden = !vault;
+		if (place) place.root.hidden = !vault;
+		error.show(null);
+		card.title(vault ? t("createVaultTitle") : t("createAccountTitle"));
+		if (submit.getAttribute("aria-busy") !== "true") setBusy(submit, false, vault ? t("createVault") : t("createAccount"));
+	};
+	applyMode();
+
+	return card.root;
 }
 
 /**
@@ -727,10 +838,9 @@ export function lockedView(context: Context): HTMLElement {
 		context,
 		{
 			title: t("lockedTitle"),
-			subtitle: t("lockedSubtitle", {
-				username: account.username,
-				server: new URL(account.server).host,
-			}),
+			subtitle: account.local
+				? t("lockedSubtitleLocal", { name: account.username })
+				: t("lockedSubtitle", { username: account.username, server: accountPlace(account) }),
 		},
 		form,
 	).root;

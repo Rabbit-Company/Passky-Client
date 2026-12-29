@@ -16,15 +16,17 @@ export function timeAgo(at: number, now = Date.now()): string {
 	return format.format(-Math.floor(elapsed / DAY), "day");
 }
 
-export function syncText(syncedAt: number, now = Date.now()): string {
+/** `storage` says that the vault syncs with a storage of its owner and not with a server. */
+export function syncText(syncedAt: number, now = Date.now(), storage = false): string {
+	if (storage) return now - syncedAt < MINUTE ? t("syncSyncedNow") : t("syncSyncedAgo", { time: timeAgo(syncedAt, now) });
 	return now - syncedAt < MINUTE ? t("syncedNow") : t("syncedAgo", { time: timeAgo(syncedAt, now) });
 }
 
 /**
- * When the vault on this device last matched the server. It keeps itself current while it is shown, and stays hidden
- * until the vault was loaded from the server once.
+ * When the vault on this device last matched the server, or the storage a local vault syncs with. It keeps itself
+ * current while it is shown, and stays hidden until the vault was loaded from there once.
  */
-export function syncNote(syncedAt: () => number | null, className = ""): HTMLElement {
+export function syncNote(syncedAt: () => number | null, className = "", storage: () => boolean = () => false): HTMLElement {
 	const note = h("p", { class: cx("text-center text-xs", className) });
 
 	const update = () => {
@@ -32,7 +34,7 @@ export function syncNote(syncedAt: () => number | null, className = ""): HTMLEle
 		note.hidden = at === null;
 		if (at === null) return;
 		const stale = Date.now() - at >= STALE_AFTER;
-		note.textContent = syncText(at);
+		note.textContent = syncText(at, Date.now(), storage());
 		note.classList.toggle("text-amber-700", stale);
 		note.classList.toggle("dark:text-amber-400", stale);
 		note.classList.toggle("text-gray-500", !stale);

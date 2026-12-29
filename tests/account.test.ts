@@ -15,6 +15,7 @@ import { generateTOTP } from "@rabbit-company/totp";
 import { AccountError, sessionRevoked, type Account, type SecurityKeys, type SignInResult } from "../src/core/account.ts";
 import { connect, register, restore, signIn } from "../src/core/connect.ts";
 import { lockedSnapshot, snapshotKeys } from "../src/core/snapshot-lock.ts";
+import type { LegacySnapshot, RestSnapshot } from "../src/core/snapshot.ts";
 import { KdfPins } from "../src/core/kdf-pins.ts";
 import { passwordHistory } from "../src/core/item-history.ts";
 import { LegacyAccount } from "../src/core/legacy-account.ts";
@@ -167,7 +168,7 @@ for (const backend of backends) {
 				await account.refresh();
 				expect(account.syncedAt!).toBeGreaterThan(synced);
 
-				const snapshot = lockedSnapshot(account.snapshot() as never);
+				const snapshot = lockedSnapshot(account.snapshot() as never) as RestSnapshot | LegacySnapshot;
 				expect(snapshot.syncedAt).toBe(account.syncedAt!);
 				expect((await restore(snapshot, null)).syncedAt).toBe(account.syncedAt);
 			});

@@ -10,6 +10,9 @@ import type { CardFill } from "./fill-card.ts";
 import type { IdentityFill, IdentityFillOutcome } from "./fill-identity.ts";
 import type { KeyValueStore } from "./storage.ts";
 import type { BreachLookup } from "../core/breach.ts";
+import type { VaultFiles } from "../core/vault-files.ts";
+import type { VaultFolders } from "../core/vault-storage.ts";
+import type { S3Send } from "../vault-sync/index.ts";
 
 export interface SessionStore {
 	load(): Promise<{ snapshot: unknown; lockAt: number } | null>;
@@ -205,6 +208,27 @@ export interface Platform {
 	saveFile(file: ExportFile): Promise<void>;
 	securityKeys: SecurityKeys | null;
 	session: SessionStore | null;
+	/**
+	 * The local vaults of this device, or null where Passky keeps none. A browser keeps them only as copies of what
+	 * a storage holds, see `VaultFiles.needsStorage`.
+	 */
+	vaults: VaultFiles | null;
+	/**
+	 * Sends the requests of a local vault's sync to its storage, or null where the `fetch` of the page does. The app
+	 * sends them itself, so a bucket needs no setup that lets a page in.
+	 */
+	storageSend: S3Send | null;
+	/**
+	 * The folders a local vault can sync through, with a program such as Dropbox or Syncthing carrying the file to
+	 * the other devices. Null where Passky can not keep hold of a file outside its own folder: in browsers, on
+	 * phones and in the sandboxes of the Mac App Store, Flatpak and Snap.
+	 */
+	vaultFolders: VaultFolders | null;
+	/**
+	 * Asks the browser to let Passky reach the storage at this address, and tells whether it may. Has to be called
+	 * while the person clicks. Null where nothing has to be asked.
+	 */
+	allowStorage: ((endpoint: string) => Promise<boolean>) | null;
 	currentTab(): Promise<BrowserTab | null>;
 	sshAgent: SshAgent | null;
 	biometrics: Biometrics | null;

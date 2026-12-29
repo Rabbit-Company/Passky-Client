@@ -771,6 +771,7 @@ export function sharingView(context: Context): HTMLElement {
 	};
 
 	const start = async () => {
+		if (account.local) return show(card(muted(t("sharingLocal"))));
 		if (!account.supportsSharing) return show(card(muted(account.capabilities.itemTypes ? t("sharingUpgradeFirst") : t("sharingUnavailable"))));
 
 		try {

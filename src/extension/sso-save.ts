@@ -1,4 +1,5 @@
 import { restore } from "../core/connect.ts";
+import { browserVaults } from "../platform/browser-vault-files.ts";
 import { knownSsoProviders, ssoProvider } from "../core/sso.ts";
 import { hostname, normalizeWebsite } from "../core/website.ts";
 import { siteDomain } from "../core/site-domain.ts";
@@ -24,7 +25,7 @@ export function ssoSaveBroker(api: ExtensionApi): void {
 	const saved = async (provider: string, site: string) => {
 		const stored = (await api.storage.session.get(SESSION_KEY))[SESSION_KEY] as { snapshot?: AccountSnapshot; lockAt?: number } | undefined;
 		if (!stored?.snapshot || typeof stored.lockAt !== "number" || stored.lockAt <= Date.now()) return false;
-		const vault = await restore(stored.snapshot, null).catch(() => null);
+		const vault = await restore(stored.snapshot, null, undefined, browserVaults()).catch(() => null);
 		if (!vault || vault.locked) return false;
 		const matches = () =>
 			vault.entries.some((entry) => {

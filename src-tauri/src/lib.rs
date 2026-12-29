@@ -7,7 +7,10 @@ mod profile;
 mod save_file;
 mod security_key;
 mod ssh_agent;
+mod storage_request;
 mod updater;
+mod vault_files;
+mod vault_folders;
 
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 
@@ -84,7 +87,22 @@ pub fn run() {
 			biometrics::biometric_disable,
 			updater::update_supported,
 			updater::update_check,
-			updater::update_install
+			updater::update_install,
+			vault_files::vault_list,
+			vault_files::vault_read,
+			vault_files::vault_write,
+			vault_files::vault_remove,
+			vault_files::vault_backups,
+			vault_files::vault_backup_read,
+			vault_files::vault_sync_read,
+			vault_files::vault_sync_write,
+			vault_files::vault_choose,
+			vault_folders::vault_folder_available,
+			vault_folders::vault_folder_choose,
+			vault_folders::vault_folder_read,
+			vault_folders::vault_folder_write,
+			vault_folders::vault_folder_remove,
+			storage_request::storage_request
 		])
 		.setup(|app| {
 			use tauri::Manager;

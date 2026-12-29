@@ -3,6 +3,7 @@ import type { Context, Section } from "../context.ts";
 import { cx, h } from "../dom.ts";
 import { t, type MessageKey } from "../i18n.ts";
 import { icon, type IconName } from "../icons.ts";
+import { accountPlace } from "./local-vault.ts";
 
 const navigation: {
 	section: Section;
@@ -46,6 +47,8 @@ function lock(context: Context): void {
 export function shell(context: Context, active: Section, content: HTMLElement): HTMLElement {
 	const account = context.account!;
 
+	// Sharing goes through a server, so a local vault does not offer it.
+	const items = navigation.filter((item) => item.section !== "sharing" || !account.local);
 	const link = (item: (typeof navigation)[number], compact: boolean) =>
 		h(
 			"button",
@@ -84,7 +87,7 @@ export function shell(context: Context, active: Section, content: HTMLElement): 
 		h(
 			"nav",
 			{ class: "mt-8 flex-1 space-y-1", attrs: { "aria-label": t("appName") } },
-			navigation.map((item) => link(item, false)),
+			items.map((item) => link(item, false)),
 		),
 		h(
 			"div",
@@ -96,7 +99,7 @@ export function shell(context: Context, active: Section, content: HTMLElement): 
 				"div",
 				{ class: "min-w-0 flex-1" },
 				h("p", { class: "truncate text-sm font-semibold" }, account.username),
-				h("p", { class: "truncate text-xs text-gray-500 dark:text-gray-400" }, new URL(account.server).host),
+				h("p", { class: "truncate text-xs text-gray-500 dark:text-gray-400" }, accountPlace(account)),
 			),
 			h(
 				"button",
@@ -153,7 +156,7 @@ export function shell(context: Context, active: Section, content: HTMLElement): 
 		{
 			class: "flex border-t border-gray-200 bg-white lg:hidden dark:border-white/10 dark:bg-gray-900",
 		},
-		navigation.map((item) => link(item, true)),
+		items.map((item) => link(item, true)),
 	);
 
 	return h(

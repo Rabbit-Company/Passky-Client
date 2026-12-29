@@ -1,5 +1,7 @@
 import { forgetBreaches } from "../breaches.ts";
 import type { SecurityKeyInfo } from "../../core/account.ts";
+import { LocalAccount, type VaultVersion } from "../../core/local-account.ts";
+import { defaultObjectName, isFolder, type SyncPlace } from "../../core/vault-storage.ts";
 import { RestAccount } from "../../core/rest-account.ts";
 import type {
 	AppAutofill,
@@ -18,16 +20,18 @@ import { metaLine } from "../components/meta.ts";
 import { autoLockOptions, clipboardClearOptions, passwordAgeOptions, themes, type Settings } from "../../core/settings.ts";
 import { button, setBusy } from "../components/button.ts";
 import { confirmDialog, openDialog } from "../components/dialog.ts";
-import { formError, passwordField, switchControl, textField } from "../components/fields.ts";
+import { checkbox, formError, passwordField, switchControl, textField } from "../components/fields.ts";
+import { syncText } from "../components/sync-note.ts";
 import { toast } from "../components/toast.ts";
 import { showUpdate } from "../components/update-prompt.ts";
 import { qrCode, strengthMeter, strengthOf } from "../components/visuals.ts";
 import type { Context } from "../context.ts";
 import { formatDate, formatDateTime, formatTime } from "../dates.ts";
 import { cx, h, replace, type Child } from "../dom.ts";
-import { describeError, languages, passwordCount, plural, t, type Language, type MessageKey } from "../i18n.ts";
+import { describeError, errorText, languages, passwordCount, plural, t, type Language, type MessageKey } from "../i18n.ts";
 import { icon, type IconName } from "../icons.ts";
 import { openLegal } from "../legal.ts";
+import { accountPlace, allowStorage, storageFields } from "./local-vault.ts";
 import { pageHeader } from "./shell.ts";
 import { premiumStoreUrl } from "../../core/premium-store.ts";
 
@@ -596,7 +600,11 @@ function accountCard(context: Context): HTMLElement {
 			"div",
 			{ class: "min-w-0 flex-1" },
 			h("p", { class: "truncate text-base font-semibold" }, account.username),
-			h("p", { class: "truncate text-xs text-gray-500 dark:text-gray-400" }, t("connectedTo", { server: new URL(account.server).host })),
+			h(
+				"p",
+				{ class: "truncate text-xs text-gray-500 dark:text-gray-400" },
+				account.local ? t("localVaultOnDevice") : t("connectedTo", { server: accountPlace(account) }),
+			),
 			h(
 				"div",
 				{ class: "mt-2 flex flex-wrap gap-1.5" },
@@ -678,6 +686,32 @@ function securitySection(context: Context, rerender: () => void): HTMLElement {
 		),
 	);
 
+	// A second factor guards signing in to a server. A local vault has none to sign in to.
+	const secondFactors: Child[] = account.local
+		? []
+		: [
+				row({
+					icon: "device-phone-mobile",
+					title: t("authenticatorApp"),
+					description: account.profile.totp ? t("twoFactorOn") : t("twoFactorOff"),
+					action: totpAction,
+				}),
+				account.capabilities.securityKeys ? securityKeysRow(context, rerender) : null,
+				row(
+					{
+						icon: "key",
+						title: t("yubiKeys"),
+						description: account.profile.yubiKeys.length > 0 ? t("yubiKeysLinked", { count: account.profile.yubiKeys.length }) : t("yubiKeysText"),
+						action: small(t("add"), () => yubiKeyDialog(context, rerender), {
+							icon: "plus",
+							name: t("addYubiKey"),
+						}),
+					},
+					account.profile.yubiKeys.length > 0 ? yubiKeyList : null,
+				),
+				backupCodesRow(context, rerender),
+			];
+
 	return group(
 		t("security"),
 		"normal",
@@ -691,26 +725,7 @@ function securitySection(context: Context, rerender: () => void): HTMLElement {
 			}),
 		}),
 		context.platform.biometrics ? fingerprintRow(context, context.platform.biometrics) : null,
-		row({
-			icon: "device-phone-mobile",
-			title: t("authenticatorApp"),
-			description: account.profile.totp ? t("twoFactorOn") : t("twoFactorOff"),
-			action: totpAction,
-		}),
-		account.capabilities.securityKeys ? securityKeysRow(context, rerender) : null,
-		row(
-			{
-				icon: "key",
-				title: t("yubiKeys"),
-				description: account.profile.yubiKeys.length > 0 ? t("yubiKeysLinked", { count: account.profile.yubiKeys.length }) : t("yubiKeysText"),
-				action: small(t("add"), () => yubiKeyDialog(context, rerender), {
-					icon: "plus",
-					name: t("addYubiKey"),
-				}),
-			},
-			account.profile.yubiKeys.length > 0 ? yubiKeyList : null,
-		),
-		backupCodesRow(context, rerender),
+		...secondFactors,
 	);
 }
 
@@ -1238,7 +1253,10 @@ function autofillSection(context: Context): HTMLElement | null {
 	);
 }
 
-function accountSection(context: Context, rerender: () => void): HTMLElement {
+function accountSection(context: Context, rerender: () => void): HTMLElement | null {
+	// A local vault has no plan and no limit.
+	if (context.account!.local) return null;
+
 	const profile = context.account!.profile;
 	const premium = profile.premiumExpires && new Date(profile.premiumExpires) > new Date();
 	const plan = premium ? t("premium") : profile.maxPasswords === null ? t("unlimitedPlan") : t("freePlan", { count: profile.maxPasswords });
@@ -1610,8 +1628,352 @@ function sessionsSection(context: Context): HTMLElement | null {
 	return section;
 }
 
+/** The earlier versions the device kept of a local vault, to go back to one. `done` runs after the vault went back. */
+async function earlierVersions(account: LocalAccount, done: () => void): Promise<void> {
+	const versions = await account.versions();
+
+	const goBack = (version: VaultVersion) => {
+		handle.close();
+		withPassword({
+			title: t("restoreVersionTitle"),
+			text: t("restoreVersionText", { date: formatDateTime(new Date(version.savedAt)) }),
+			confirm: t("restore"),
+			icon: "arrow-uturn-left",
+			onConfirm: async (password) => {
+				await account.restoreVersion(version.time, password);
+				toast(t("versionRestored"), "success");
+				done();
+			},
+		});
+	};
+
+	const handle = openDialog({
+		title: t("earlierVersions"),
+		content:
+			versions.length === 0
+				? h("p", { class: "text-sm text-gray-600 dark:text-gray-400" }, t("earlierVersionsNone"))
+				: h(
+						"div",
+						{ class: "space-y-3" },
+						h("p", { class: "text-sm text-gray-600 dark:text-gray-400" }, t("earlierVersionsText")),
+						h(
+							"ul",
+							{ class: "relative max-h-80 space-y-2 overflow-y-auto", attrs: { "data-versions": "" } },
+							versions.map((version) =>
+								h(
+									"li",
+									{ class: "flex items-center justify-between gap-3 rounded-lg bg-gray-50 py-1.5 pr-1.5 pl-3 dark:bg-white/5" },
+									h(
+										"div",
+										{ class: "min-w-0" },
+										h("p", { class: "truncate text-sm font-medium" }, formatDateTime(new Date(version.savedAt))),
+										h("p", { class: "text-xs text-gray-500 dark:text-gray-400" }, passwordCount(version.items)),
+									),
+									button({ label: t("restore"), variant: "ghost", size: "sm", onClick: () => goBack(version) }),
+								),
+							),
+						),
+					),
+	});
+}
+
+/** Whether a failed sync says this about the copy in the storage. */
+const syncFailedWith = (error: unknown, reason: string): boolean =>
+	error instanceof Error && error.name === "SyncError" && "reason" in error && error.reason === reason;
+
+/**
+ * Puts the vault of this device in the place of the copy in the storage, for a copy this device does not take in.
+ * `settings` name the storage while the vault does not sync with it yet.
+ */
+function replaceStoredCopy(account: LocalAccount, settings: SyncPlace | null, done: () => void): void {
+	withPassword({
+		title: t("syncReplaceTitle"),
+		text: t("syncReplaceText"),
+		confirm: t("syncReplace"),
+		danger: true,
+		icon: "exclamation-triangle",
+		onConfirm: async (password) => {
+			await account.replaceStoredCopy(password, settings ?? undefined);
+			toast(t("syncReplaced"), "success");
+			done();
+		},
+	});
+}
+
+/**
+ * Asks for the master password the vault got on another device, and moves this device on to it. `settings` name
+ * the storage while the vault does not sync with it yet.
+ */
+function newMasterPassword(account: LocalAccount, settings: SyncPlace | null, done: () => void): void {
+	const password = passwordField({ label: t("newMasterPassword"), name: "password", autocomplete: "off" });
+	const instead = h(
+		"button",
+		{
+			type: "button",
+			class: "text-sm font-medium text-indigo-600 hover:text-indigo-500 dark:text-indigo-400",
+			on: {
+				click: () => {
+					handle.close();
+					replaceStoredCopy(account, settings, done);
+				},
+			},
+		},
+		t("syncUseThisDevice"),
+	);
+
+	const handle = confirmDialog({
+		title: t("syncOtherPasswordTitle"),
+		text: t("syncOtherPasswordText"),
+		confirm: t("continue"),
+		icon: "key",
+		extra: h("div", { class: "space-y-3" }, password.root, instead),
+		canConfirm: () => {
+			const entered = password.value().length > 0;
+			password.setError(entered ? null : t("enterMasterPassword"));
+			return entered;
+		},
+		onConfirm: async () => {
+			if (!(await failing(account.takeOverPassword(password.value(), settings ?? undefined)))) throw new Error(t("syncOtherPasswordWrong"));
+			toast(t("syncOtherPasswordDone"), "success");
+			done();
+		},
+	});
+	queueMicrotask(() => password.input.focus());
+}
+
+/** Asks where the vault should sync to and starts syncing. */
+/** Asks where the vault syncs to and starts syncing there. With a storage set already, it changes to the new one. */
+function setUpSync(account: LocalAccount, done: () => void): void {
+	const place = account.syncPlace;
+	const current = place && !isFolder(place) ? place : null;
+	const fields = storageFields(current ?? { object: defaultObjectName(account.username) });
+
+	withPassword({
+		title: current ? t("syncChangeTitle") : t("syncSetUpTitle"),
+		text: current ? t("syncChangeText") : t("syncSetUpText"),
+		confirm: current ? t("save") : t("syncStart"),
+		icon: "server",
+		extra: fields.root,
+		canConfirm: fields.check,
+		onConfirm: async (password) => {
+			const settings = fields.value();
+			await allowStorage(settings);
+			try {
+				await account.startSync(settings, password);
+			} catch (caught) {
+				if (!syncFailedWith(caught, "other-key")) throw caught;
+				// The storage has this vault with another master password. That one is asked for once this dialog closed.
+				setTimeout(() => newMasterPassword(account, settings, done));
+				return;
+			}
+			toast(current ? t("syncChanged") : t("syncStarted"), "success");
+			done();
+		},
+	});
+}
+
+/** Where a local vault syncs to and how the last sync went, with what to do about one that failed. */
+/**
+ * Asks which file in a folder the vault syncs through, then for the master password, and starts syncing there. With
+ * a place set already, the vault moves to the new file.
+ */
+async function setUpFolderSync(context: Context, account: LocalAccount, done: () => void): Promise<void> {
+	const folders = context.platform.vaultFolders;
+	if (!folders) return;
+	const changing = account.syncPlace !== null;
+	// The dialog of the system comes first: the app only takes a path that was picked there.
+	const path = await folders.choose(account.username);
+	if (path === null) return;
+	const settings = { path };
+
+	withPassword({
+		title: changing ? t("syncChangeTitle") : t("syncFolderTitle"),
+		text: changing ? t("syncFolderChangeText") : t("syncFolderText"),
+		confirm: changing ? t("save") : t("syncStart"),
+		icon: "folder",
+		extra: h("p", { class: "rounded-lg bg-gray-50 p-3 font-mono text-sm break-all dark:bg-white/5", attrs: { "data-folder-path": "" } }, path),
+		onConfirm: async (password) => {
+			try {
+				await account.startSync(settings, password);
+			} catch (caught) {
+				if (!syncFailedWith(caught, "other-key")) throw caught;
+				// The file holds this vault with another master password. That one is asked for once this dialog closed.
+				setTimeout(() => newMasterPassword(account, settings, done));
+				return;
+			}
+			toast(changing ? t("syncChanged") : t("syncStarted"), "success");
+			done();
+		},
+	});
+}
+
+function syncSection(context: Context, rerender: () => void): HTMLElement | null {
+	const account = context.account;
+	if (!(account instanceof LocalAccount)) return null;
+	const settings = account.syncPlace;
+	const throughFolder = () => void setUpFolderSync(context, account, rerender).catch((caught) => toast(describeError(caught), "error"));
+
+	if (!settings)
+		return group(
+			t("syncGroup"),
+			"normal",
+			row({
+				icon: "server",
+				title: t("syncOffTitle"),
+				description: t("syncOffRow"),
+				action: small(t("syncSetUp"), () => setUpSync(account, rerender), { name: t("syncSetUpTitle") }),
+			}),
+			context.platform.vaultFolders
+				? row({
+						icon: "folder",
+						title: t("syncFolderTitle"),
+						description: t("syncFolderRow"),
+						action: small(t("syncFolderSetUp"), throughFolder, { name: t("syncFolderTitle") }),
+					})
+				: null,
+		);
+
+	const status = h("p", { attrs: { "data-sync-status": "", role: "status" } });
+	const actions = h("div", { class: "flex shrink-0 flex-col items-end gap-1.5" });
+	// An extension can lose the permission to reach the storage, and gets it back with a click.
+	const syncNow = () =>
+		void (isFolder(settings) ? Promise.resolve() : allowStorage(settings)).then(() => account.sync()).catch((caught) => toast(describeError(caught), "error"));
+
+	const update = () => {
+		const current = account.syncStatus;
+		const failed = current.state === "failed" ? current.error : null;
+		status.className = failed ? "text-red-600 dark:text-red-400" : "";
+		status.textContent =
+			current.state === "failed"
+				? (errorText(failed) ?? t("errorGeneric"))
+				: current.state === "synced"
+					? syncText(current.at, Date.now(), true)
+					: current.state === "syncing"
+						? t("syncSyncing")
+						: t("syncWaiting");
+
+		replace(
+			actions,
+			h(
+				"div",
+				{ class: "contents" },
+				syncFailedWith(failed, "other-key")
+					? small(t("syncEnterPassword"), () => newMasterPassword(account, null, rerender), { variant: "primary" })
+					: syncFailedWith(failed, "older-copy")
+						? small(t("syncReplace"), () => replaceStoredCopy(account, null, rerender))
+						: null,
+				small(t("syncNow"), syncNow, { icon: "arrow-path", disabled: current.state === "syncing" }),
+			),
+		);
+	};
+
+	const section = group(
+		t("syncGroup"),
+		"normal",
+		row({
+			icon: isFolder(settings) ? "folder" : "server",
+			title: isFolder(settings) ? t("syncOnFolderTitle") : t("syncOnTitle", { place: new URL(settings.endpoint).host }),
+			description: h(
+				"span",
+				{ class: "block space-y-0.5" },
+				h("span", { class: "block break-all", attrs: { "data-sync-place": "" } }, isFolder(settings) ? settings.path : `${settings.bucket}/${settings.object}`),
+				status,
+			),
+			action: actions,
+		}),
+		row({
+			icon: "pencil-square",
+			title: t("syncChange"),
+			description: t("syncChangeRow"),
+			action: small(t("change"), () => (isFolder(settings) ? throughFolder() : setUpSync(account, rerender)), { name: t("syncChangeTitle") }),
+		}),
+		// What a browser keeps can be gone tomorrow, so a vault there never stops syncing.
+		context.platform.vaults?.needsStorage
+			? null
+			: row({
+					icon: "x-mark",
+					title: t("syncStop"),
+					description: t("syncStopRow"),
+					action: small(
+						t("syncStop"),
+						() =>
+							confirmDialog({
+								title: t("syncStopTitle"),
+								text: t("syncStopText"),
+								confirm: t("syncStop"),
+								icon: "server",
+								onConfirm: async () => {
+									await failing(account.stopSync());
+									toast(t("syncStopped"), "success");
+									rerender();
+								},
+							}),
+						{ name: t("syncStopTitle") },
+					),
+				}),
+	);
+
+	let shown = false;
+	const stop = account.watchSync(() => {
+		if (!section.isConnected) return void (shown && stop());
+		shown = true;
+		update();
+	});
+	update();
+	return section;
+}
+
+/** The copy of a local vault to keep somewhere else, since the file on this device is the only one. */
+function vaultFileSection(context: Context, rerender: () => void): HTMLElement | null {
+	const account = context.account!;
+	const file = account.backupFile();
+	if (!file) return null;
+
+	return group(
+		t("vaultFile"),
+		"normal",
+		row({
+			icon: "document-text",
+			title: file.name,
+			description: t("vaultFileRow"),
+			action: small(
+				t("saveCopy"),
+				() => void context.platform.saveFile(account.backupFile() ?? file).catch((caught) => toast(describeError(caught), "error")),
+				{
+					icon: "arrow-down-tray",
+				},
+			),
+		}),
+		account instanceof LocalAccount
+			? row({
+					icon: "clock",
+					title: t("earlierVersions"),
+					description: t("earlierVersionsRow"),
+					action: small(t("restore"), () => void earlierVersions(account, rerender).catch((caught) => toast(describeError(caught), "error")), {
+						name: t("earlierVersions"),
+					}),
+				})
+			: null,
+	);
+}
+
 function dangerSection(context: Context): HTMLElement {
 	const account = context.account!;
+	const texts = account.local
+		? {
+				title: t("deleteVault"),
+				row: t("deleteVaultRow"),
+				question: t("deleteVaultTitle"),
+				text: t("deleteVaultText"),
+				type: t("typeVaultName", { name: account.username }),
+			}
+		: {
+				title: t("deleteAccount"),
+				row: t("deleteAccountRow"),
+				question: t("deleteAccountTitle"),
+				text: t("deleteAccountText"),
+				type: t("typeUsername", { username: account.username }),
+			};
 
 	return group(
 		t("dangerZone"),
@@ -1643,36 +2005,48 @@ function dangerSection(context: Context): HTMLElement {
 		row({
 			icon: "exclamation-triangle",
 			tone: "danger",
-			title: t("deleteAccount"),
-			description: t("deleteAccountRow"),
+			title: texts.title,
+			description: texts.row,
 			action: small(
 				t("delete"),
 				() => {
 					const confirmation = textField({
-						label: t("typeUsername", { username: account.username }),
+						label: texts.type,
 						name: "confirm-username",
 					});
+					// The copy that the vault syncs with stays unless the person asks for it to go too.
+					const place = account instanceof LocalAccount ? account.syncPlace : null;
+					const storedCopy = place ? checkbox({ label: t(isFolder(place) ? "syncDeleteAlsoFolder" : "syncDeleteAlso"), name: "delete-stored-copy" }) : null;
 					withPassword({
-						title: t("deleteAccountTitle"),
-						text: t("deleteAccountText"),
-						confirm: t("deleteAccount"),
+						title: texts.question,
+						text: texts.text,
+						confirm: texts.title,
 						danger: true,
 						icon: "exclamation-triangle",
-						extra: confirmation.root,
+						extra: storedCopy
+							? h(
+									"div",
+									{ class: "space-y-3" },
+									confirmation.root,
+									storedCopy.root,
+									h("p", { class: "text-sm text-gray-600 dark:text-gray-400" }, t("syncDeleteAlsoHint")),
+								)
+							: confirmation.root,
 						canConfirm: () => {
-							const matches = confirmation.value().trim().toLowerCase() === account.username;
-							confirmation.setError(matches ? null : t("typeUsername", { username: account.username }));
+							const matches = confirmation.value().trim().toLowerCase() === account.username.toLowerCase();
+							confirmation.setError(matches ? null : texts.type);
 							return matches;
 						},
 						onConfirm: async (password) => {
-							await account.deleteAccount(context.pins, password);
+							if (account instanceof LocalAccount) await account.deleteAccount(context.pins, password, { storedCopy: storedCopy?.input.checked === true });
+							else await account.deleteAccount(context.pins, password);
 							await context.updateSettings({ username: "" });
 							context.setAccount(null);
 							context.show({ name: "sign-in" });
 						},
 					});
 				},
-				{ variant: "danger", name: t("deleteAccount") },
+				{ variant: "danger", name: texts.title },
 			),
 		}),
 	);
@@ -1689,6 +2063,8 @@ export function settingsView(context: Context): HTMLElement {
 			pageHeader(t("settings")),
 			accountCard(context),
 			securitySection(context, render),
+			vaultFileSection(context, render),
+			syncSection(context, render),
 			vaultSection(context),
 			securityCheckSection(context),
 			autofillSection(context),

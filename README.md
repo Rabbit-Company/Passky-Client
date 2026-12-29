@@ -74,6 +74,7 @@ The `latest` tag follows the main branch. To stay on releases, use a version tag
 ## Features
 
 - **One vault for everything:** logins, passkeys, SSH keys, PGP keys, secure notes, payment cards and identities, all encrypted on your device.
+- **Local vaults:** keep a vault as one encrypted file, with no account and no server, and sync it between your devices through storage you own. See [Local vaults](#local-vaults).
 - **Passkeys:** create and sign in with passkeys in Chrome, Firefox and on Android.
 - **Autofill:** fill logins, two factor codes and payment cards with the browser extension, and logins in Android apps and browsers. Website help puts a Passky button into login fields when you have a saved login for the site, and into fields for an SSH public key. Click it or press the down arrow to choose one. In Settings you choose which of its actions are on, such as filling or copying two factor codes, and whether the menu opens without the button.
 - **Identities:** keep your name, contact details and addresses, and let the browser extension fill them into checkout and contact forms, from the Passky button in the field or from its popup. It also knows separate fields for the house number and the country code of a phone number. Tax, national ID, passport and driving licence numbers can be kept too, but are never filled into websites.
@@ -107,6 +108,37 @@ The `latest` tag follows the main branch. To stay on releases, use a version tag
     </td>
   </tr>
 </table>
+
+## Local vaults
+
+A local vault needs no account and no server. It is one file, encrypted with your master password, and it is free and has no limits. Choose **Local** as the server on the sign in screen to open or create one.
+
+- **Where the file is kept:** the desktop apps and the iPhone and iPad app keep it in their own folder. The web vault and the browser extension keep a copy in the browser, and there a vault always syncs with a storage of your own, because a browser can clear what it keeps at any time. The Android app has no local vaults yet.
+- **Nobody can recover it:** if you forget the master password, the vault is lost. Save a copy of the file from Settings or sync it with your storage, so that a lost or broken device does not take the vault with it.
+- **Sync with your own storage:** Settings can sync a vault with S3 compatible storage, such as Cloudflare R2 or Amazon S3. Passky keeps one encrypted object there, and the storage never sees anything else. Other devices get the vault with **Get from your storage** on the sign in screen. Every write names the copy it replaces, so two devices never write over each other, and Passky refuses a storage that does not check this.
+- **Sync through a folder:** the desktop apps can also keep a copy of the vault file in a folder that Dropbox, Syncthing, iCloud Drive or a similar program carries to your other computers. On each of them, open that file on the sign in screen and tick **Keep this vault in sync with the file**. Every computer still keeps its own vault in Passky's folder and only exchanges copies through that file, so an old or damaged file in the folder takes nothing away. Passky only reads and writes a file you picked in a file dialog. The Mac App Store, Flatpak and Snap builds do not have this yet, because their sandbox does not let Passky keep hold of such a file.
+- **Changes from two devices:** the items of both are kept. When both changed the same item, the later change wins. The apps keep the last ten saved copies of the file and one a day for thirty days before them, which Settings can go back to.
+- **Access keys:** the address and the access keys of the storage are saved inside the encrypted vault, so every device that opens the vault can sync it. Use keys that reach only that one bucket. A folder is somewhere else on every computer, so each one remembers its own.
+- **A new master password:** it is saved to the storage first, and your other devices then ask for it. A device never goes back to an earlier master password. If someone may know the old one, also give the vault new access keys with **Change storage**.
+- **Moving:** Import and export can copy an account into a new local vault, and bring the items of a local vault or a vault file into the vault that is open.
+- **Deleting:** Delete vault removes the vault from this device. The copy in your storage or folder stays, unless you tick the box that deletes it too. A device that still syncs the vault puts its copy there again.
+
+Passky can be open twice on one computer, for example the installed app and the portable one. A save then waits for the other copy to finish, so neither writes over the other.
+
+The apps and the browser extension reach the storage themselves. The extension asks for your permission for its address. A website can only reach a bucket that lets it in, so for the web vault add a CORS rule like this one to the bucket, with the address of the web vault you use:
+
+```json
+[
+	{
+		"AllowedOrigins": ["https://vault.passky.org"],
+		"AllowedMethods": ["GET", "PUT", "DELETE"],
+		"AllowedHeaders": ["*"],
+		"ExposeHeaders": ["ETag"]
+	}
+]
+```
+
+The file is one line of JSON. The master password becomes a key with Argon2id (64 MiB, 3 iterations, 4 lanes), that key opens the vault key, and the vault key seals the whole content with XChaCha20-Poly1305. The content is padded to a multiple of 16 KiB, so the file shows its rough size and nothing else. [src/vault-file/format.ts](src/vault-file/format.ts) describes it in full.
 
 ## Security
 
@@ -180,7 +212,7 @@ bunx tauri android build --debug --apk --target x86_64
 ## Security rules
 
 - The interface is built only through `src/ui/dom.ts`. Text is always inserted as text, event attributes and unsafe links are refused, and a test fails the build if any other file uses `innerHTML`, `eval` or similar.
-- The vault key and decrypted passwords live in memory only. Settings and the key derivation parameters of upgraded accounts are the only things stored on the device.
+- The vault key and decrypted passwords live in memory only. Settings and the key derivation parameters of upgraded accounts are the only things stored on the device. A local vault adds its encrypted file, the earlier copies of it and a note about its last sync.
 - The Content Security Policy allows scripts only from the app itself. `wasm-unsafe-eval` is needed to compile WebAssembly and does not allow `eval`.
 - The Tauri window can only use the clipboard and open https links through one command. It can not navigate away from the app or open new windows.
 

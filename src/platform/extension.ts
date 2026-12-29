@@ -10,6 +10,8 @@ import { enableSiteFeature } from "../extension/site-access.ts";
 import { clearLoginSecrets } from "../extension/login-broker.ts";
 import { PASSKEY_ORIGINS, PASSKEY_SCRIPTS, PASSKEY_SITES_KEY, POPUP_PORT, type PasskeyRequest } from "../extension/passkey-messages.ts";
 import { SSO_IGNORED_KEY, SSO_SCRIPT, SSO_THEME_KEY } from "../extension/sso-capture.ts";
+import { browserVaults } from "./browser-vault-files.ts";
+import { pickVaultFile } from "./pick-vault-file.ts";
 import type { PasskeyProvider, Platform, SsoDetection, WaitingPasskey } from "./platform.ts";
 import { localStore, type KeyValueStore } from "./storage.ts";
 import { webPlatform } from "./web.ts";
@@ -58,6 +60,64 @@ async function waitingPasskey(api: ExtensionApi): Promise<WaitingPasskey | null>
 	};
 }
 
+/**
+ * Asks the browser to let the extension reach a storage, which it may without any rule at the bucket once the
+ * person allows the address. The browser answers at once when it is allowed already. Nothing is awaited before
+ * the question, because Firefox only takes it while the click is still being handled.
+ */
+export function allowStorage(api: ExtensionApi, endpoint: string): Promise<boolean> {
+	let url: URL;
+	try {
+		url = new URL(endpoint);
+	} catch {
+		return Promise.resolve(false);
+	}
+	// The extension may only ask for the addresses its manifest names: encrypted ones, and localhost. A storage on
+	// another address of this computer has to let the extension in by itself.
+	if (url.protocol !== "https:" && url.hostname !== "localhost") return Promise.resolve(true);
+	const origin = `${url.protocol}//${url.hostname}/*`;
+	return api.permissions
+		.request({ origins: [origin] })
+		.then(async (allowed) => {
+			if (allowed) await rememberStorage(api, origin).catch(() => undefined);
+			return allowed;
+		})
+		.catch(() => false);
+}
+
+/** The addresses of storages the person allowed, the newest last. */
+const STORAGE_ORIGINS_KEY = "storageOrigins";
+/** More than anyone syncs with. An address that falls out is asked for again when it is needed. */
+const MAX_STORAGE_ORIGINS = 8;
+
+async function storageOrigins(api: ExtensionApi): Promise<string[]> {
+	const stored = (await api.storage.local.get(STORAGE_ORIGINS_KEY))[STORAGE_ORIGINS_KEY];
+	return Array.isArray(stored) ? stored.filter((origin): origin is string => typeof origin === "string") : [];
+}
+
+async function rememberStorage(api: ExtensionApi, origin: string): Promise<void> {
+	const origins = [...(await storageOrigins(api)).filter((known) => known !== origin), origin].slice(-MAX_STORAGE_ORIGINS);
+	await api.storage.local.set({ [STORAGE_ORIGINS_KEY]: origins });
+}
+
+/**
+ * Turning off a feature that reads websites takes back the permission for every encrypted address, and a browser
+ * may count the address of a storage among them. Then the sync of a local vault would stop without a word. So the
+ * addresses of the storages are asked for again right away. A browser that does not take the question at this
+ * point, as Firefox may, is asked the next time the person syncs from the settings.
+ */
+export async function keepStorageAccess(api: ExtensionApi): Promise<void> {
+	const missing: string[] = [];
+	for (const origin of await storageOrigins(api)) if (!(await api.permissions.contains({ origins: [origin] }))) missing.push(origin);
+	if (missing.length > 0) await api.permissions.request({ origins: missing }).catch(() => false);
+}
+
+/** Takes back the permission to read websites, and keeps the one for the storages of local vaults. */
+async function removeSiteAccess(api: ExtensionApi): Promise<void> {
+	await api.permissions.remove({ origins: PASSKEY_ORIGINS });
+	await keepStorageAccess(api).catch(() => undefined);
+}
+
 function passkeyProvider(api: ExtensionApi): PasskeyProvider {
 	const registered = async () =>
 		(
@@ -71,7 +131,7 @@ function passkeyProvider(api: ExtensionApi): PasskeyProvider {
 		enable: () => enableSiteFeature(api, "passkeys"),
 		async disable() {
 			await api.scripting.unregisterContentScripts({ ids: [...PASSKEY_SCRIPTS] }).catch(() => undefined);
-			if ((await api.scripting.getRegisteredContentScripts({ ids: [SSO_SCRIPT] })).length === 0) await api.permissions.remove({ origins: PASSKEY_ORIGINS });
+			if ((await api.scripting.getRegisteredContentScripts({ ids: [SSO_SCRIPT] })).length === 0) await removeSiteAccess(api);
 		},
 		remember: (sites) => api.storage.session.set({ [PASSKEY_SITES_KEY]: sites }),
 	};
@@ -94,8 +154,7 @@ function ssoDetection(api: ExtensionApi): SsoDetection {
 		enable: () => enableSiteFeature(api, "sso"),
 		async disable() {
 			await api.scripting.unregisterContentScripts({ ids: [SSO_SCRIPT] }).catch(() => undefined);
-			if ((await api.scripting.getRegisteredContentScripts({ ids: [...PASSKEY_SCRIPTS] })).length === 0)
-				await api.permissions.remove({ origins: PASSKEY_ORIGINS });
+			if ((await api.scripting.getRegisteredContentScripts({ ids: [...PASSKEY_SCRIPTS] })).length === 0) await removeSiteAccess(api);
 		},
 	};
 }
@@ -164,6 +223,11 @@ export function extensionPlatform(api: ExtensionApi = extensionApi(), view: Exte
 						window.close();
 					}
 				: null,
+		// The windows of the extension and its background read the same copies (src/extension/fresh-vault.ts).
+		vaults: browserVaults({ pick: pickVaultFile, persist: () => void navigator.storage?.persist?.().catch(() => undefined) }),
+		storageSend: null,
+		vaultFolders: null,
+		allowStorage: (endpoint) => allowStorage(api, endpoint),
 		session: {
 			async load() {
 				const stored = (await api.storage.session.get(SESSION_KEY))[SESSION_KEY] as { snapshot?: unknown; lockAt?: unknown } | undefined;
@@ -173,7 +237,8 @@ export function extensionPlatform(api: ExtensionApi = extensionApi(), view: Exte
 			async save(snapshot, lockAt) {
 				await api.storage.session.set({ [SESSION_KEY]: { snapshot, lockAt } });
 				const state = snapshot as { kind?: string; session?: { keys?: unknown }; keys?: unknown } | null;
-				if ((state?.kind === "rest" && state.session?.keys === null) || (state?.kind === "legacy" && state.keys === null)) await clearLoginSecrets(api);
+				if ((state?.kind === "rest" && state.session?.keys === null) || ((state?.kind === "legacy" || state?.kind === "local") && state.keys === null))
+					await clearLoginSecrets(api);
 				await api.alarms.create(LOCK_ALARM, { when: lockAt });
 			},
 			async clear() {

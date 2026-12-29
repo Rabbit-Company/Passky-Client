@@ -1,6 +1,8 @@
 import { authenticate, isSupported, register } from "@rabbit-company/webauthn/browser";
 
 import { h } from "../ui/dom.ts";
+import { browserVaults } from "./browser-vault-files.ts";
+import { pickVaultFile } from "./pick-vault-file.ts";
 import type { Platform } from "./platform.ts";
 import { localStore } from "./storage.ts";
 import { clearText, copyText } from "./web-clipboard.ts";
@@ -24,6 +26,11 @@ export function webPlatform(): Platform {
 			setTimeout(() => URL.revokeObjectURL(url), 1000);
 		},
 		session: null,
+		// A page reaches a storage with its own `fetch`, so the bucket has to let this website in (CORS).
+		vaults: browserVaults({ pick: pickVaultFile, persist: () => void navigator.storage?.persist?.().catch(() => undefined) }),
+		storageSend: null,
+		vaultFolders: null,
+		allowStorage: null,
 		currentTab: async () => null,
 		sshAgent: null,
 		biometrics: null,

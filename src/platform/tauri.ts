@@ -26,8 +26,13 @@ import {
 	type WindowControls,
 } from "./platform.ts";
 import { loopbackOnly } from "./loopback.ts";
-import { localStore, sharedStore, takeFrom } from "./storage.ts";
+import { pickVaultFile } from "./pick-vault-file.ts";
+import { localStore, sharedStore, takeFrom, type KeyValueStore } from "./storage.ts";
+import { storageSender, type StorageAnswer } from "./storage-send.ts";
+import { FolderError, type VaultFolders } from "../core/vault-storage.ts";
+import { S3Error } from "../vault-sync/index.ts";
 import { SIGNAL_QUEUE_KEY } from "../core/passkey-signals.ts";
+import { VaultFilesError, storeInbox, type StoredVaultFile, type VaultFiles, type VaultFilesReason } from "../core/vault-files.ts";
 import { breachLookup } from "../core/breach.ts";
 
 export function isTauri(): boolean {
@@ -145,6 +150,70 @@ function biometricSession(): SessionStore {
 	};
 }
 
+const vaultFileReasons: readonly VaultFilesReason[] = ["exists", "changed", "missing", "invalid-name", "too-large"];
+
+type FolderCopy = { state: "missing" } | { state: "unchanged" } | { state: "copy"; text: string; tag: string };
+
+/**
+ * The folders a vault can sync through (src-tauri/src/vault_folders.rs). The app only takes a path that the person
+ * picked in a file dialog, so nothing here can name a file of its own accord.
+ */
+function vaultFolders(): VaultFolders {
+	const call = <T>(command: string, args: Record<string, unknown>): Promise<T> =>
+		invoke<T>(command, args).catch((caught: unknown) => {
+			const code = typeof caught === "string" ? caught : String(caught);
+			// The sync starts over with the copy that is there now.
+			if (code === "changed") throw new S3Error("changed");
+			if (code === "too-large") throw new S3Error("too-large");
+			if (code === "forbidden" || code === "unavailable") throw new S3Error("invalid-settings");
+			throw new FolderError(code);
+		});
+
+	return {
+		choose: (vault) => call<string | null>("vault_folder_choose", { name: vault }),
+		open: (path) => ({
+			async read(known) {
+				const found = await call<FolderCopy>("vault_folder_read", { path, known: known ?? null });
+				return found.state === "missing" ? null : found.state === "unchanged" ? "unchanged" : { text: found.text, tag: found.tag };
+			},
+			write: (text, replaces) => call<string>("vault_folder_write", { path, text, replaces }),
+			remove: () => call<void>("vault_folder_remove", { path }),
+			// Nothing to try out: a write that names the copy it replaces is what the app does itself.
+			check: async () => void (await call<FolderCopy>("vault_folder_read", { path, known: null })),
+		}),
+	};
+}
+
+/**
+ * The local vaults, which the app keeps as files in its own folder (src-tauri/src/vault_files.rs). `shared` is the
+ * store the iOS app shares with AutoFill, which runs outside the app there.
+ */
+function vaultFiles(shared: KeyValueStore | null): VaultFiles {
+	const call = <T>(command: string, args: Record<string, unknown> = {}): Promise<T> =>
+		invoke<T>(command, args).catch((reason) => {
+			const known = vaultFileReasons.find((candidate) => candidate === reason);
+			return Promise.reject(known ? new VaultFilesError(known) : new VaultFilesError("failed", String(reason)));
+		});
+
+	return {
+		...(shared ? { inbox: storeInbox(shared) } : {}),
+		list: () => call<string[]>("vault_list"),
+		read: (name) => call<StoredVaultFile | null>("vault_read", { name }),
+		write: (name, text, replaces, options) => call<string>("vault_write", { name, text, replaces, forgetBackups: options?.forgetBackups === true }),
+		backups: (name) => call<number[]>("vault_backups", { name }),
+		readBackup: (name, time) => call<string | null>("vault_backup_read", { name, time }),
+		readSync: (name) => call<string | null>("vault_sync_read", { name }),
+		writeSync: (name, text) => call<void>("vault_sync_write", { name, text }),
+		remove: (name) => call<void>("vault_remove", { name }),
+		choose: shared
+			? pickVaultFile
+			: async () => {
+					const chosen = await call<{ name: string; text: string; path: string | null } | null>("vault_choose");
+					return chosen && { name: chosen.name, text: chosen.text, ...(chosen.path ? { path: chosen.path } : {}) };
+				},
+	};
+}
+
 export function isAndroid(): boolean {
 	return /Android/i.test(navigator.userAgent);
 }
@@ -211,6 +280,11 @@ export async function tauriPlatform(): Promise<Platform> {
 						content: file.content,
 					}).then(() => undefined),
 		session: biometricsAvailable ? biometricSession() : null,
+		// On the computers and on iOS. Android follows.
+		vaults: android ? null : vaultFiles(ios ? store : null),
+		storageSend: android ? null : storageSender((request) => invoke<StorageAnswer>("storage_request", { ...request })),
+		vaultFolders: !android && !ios && (await invoke<boolean>("vault_folder_available").catch(() => false)) ? vaultFolders() : null,
+		allowStorage: null,
 		biometrics: biometricStatus && biometricsAvailable ? biometrics(biometricStatus.method) : null,
 		compactOnly: false,
 		openInTab: null,
