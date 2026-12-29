@@ -43,7 +43,17 @@ pub async fn save_file(
 	Ok(true)
 }
 
-#[cfg(mobile)]
+#[cfg(target_os = "ios")]
+#[tauri::command]
+pub async fn save_file(
+	window: tauri::WebviewWindow,
+	name: String,
+	content: String,
+) -> Result<bool, String> {
+	crate::ios::save_file(window, &name, &content).await
+}
+
+#[cfg(target_os = "android")]
 #[tauri::command]
 pub async fn save_file(_name: String, _content: String) -> Result<bool, String> {
 	Err("unavailable".into())

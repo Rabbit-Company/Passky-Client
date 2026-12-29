@@ -1,0 +1,1 @@
+Passwords, passkeys and two factor codes in one encrypted vault. Fill them on iPhone, iPad and Mac with Face ID or Touch ID, and use your own server if you like.

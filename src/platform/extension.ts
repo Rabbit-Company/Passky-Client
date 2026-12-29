@@ -6,12 +6,14 @@ import { readSettings } from "../core/settings.ts";
 import { ERRORS_KEY, extensionApi, LOCK_ALARM, SESSION_KEY, type ExtensionApi } from "./extension-api.ts";
 import { readBrowserHelp, setBrowserHelp } from "../extension/browser-help.ts";
 import { backgroundClipboard } from "../extension/clipboard-clear.ts";
+import { enableSiteFeature } from "../extension/site-access.ts";
 import { clearLoginSecrets } from "../extension/login-broker.ts";
 import { PASSKEY_ORIGINS, PASSKEY_SCRIPTS, PASSKEY_SITES_KEY, POPUP_PORT, type PasskeyRequest } from "../extension/passkey-messages.ts";
 import { SSO_IGNORED_KEY, SSO_SCRIPT, SSO_THEME_KEY } from "../extension/sso-capture.ts";
 import type { PasskeyProvider, Platform, SsoDetection, WaitingPasskey } from "./platform.ts";
 import { localStore, type KeyValueStore } from "./storage.ts";
 import { webPlatform } from "./web.ts";
+import { breachLookup } from "../core/breach.ts";
 
 export type ExtensionView = "popup" | "tab" | "passkey" | "create";
 
@@ -57,14 +59,6 @@ async function waitingPasskey(api: ExtensionApi): Promise<WaitingPasskey | null>
 }
 
 function passkeyProvider(api: ExtensionApi): PasskeyProvider {
-	const scripts = [
-		{ id: PASSKEY_SCRIPTS[0], js: ["passkey-page.js"], world: "MAIN" as const },
-		{
-			id: PASSKEY_SCRIPTS[1],
-			js: ["passkey-bridge.js"],
-			world: "ISOLATED" as const,
-		},
-	];
 	const registered = async () =>
 		(
 			await api.scripting.getRegisteredContentScripts({
@@ -74,20 +68,7 @@ function passkeyProvider(api: ExtensionApi): PasskeyProvider {
 
 	return {
 		enabled: async () => (await api.permissions.contains({ origins: PASSKEY_ORIGINS })) && (await registered()),
-		async enable() {
-			if (!(await api.permissions.request({ origins: PASSKEY_ORIGINS }))) return false;
-			await api.scripting.unregisterContentScripts({ ids: [...PASSKEY_SCRIPTS] }).catch(() => undefined);
-			await api.scripting.registerContentScripts(
-				scripts.map((script) => ({
-					...script,
-					matches: PASSKEY_ORIGINS,
-					runAt: "document_start" as const,
-					allFrames: false,
-					persistAcrossSessions: true,
-				})),
-			);
-			return true;
-		},
+		enable: () => enableSiteFeature(api, "passkeys"),
 		async disable() {
 			await api.scripting.unregisterContentScripts({ ids: [...PASSKEY_SCRIPTS] }).catch(() => undefined);
 			if ((await api.scripting.getRegisteredContentScripts({ ids: [SSO_SCRIPT] })).length === 0) await api.permissions.remove({ origins: PASSKEY_ORIGINS });
@@ -110,14 +91,7 @@ function ssoDetection(api: ExtensionApi): SsoDetection {
 		},
 		enabled: async () =>
 			(await api.permissions.contains({ origins: PASSKEY_ORIGINS })) && (await api.scripting.getRegisteredContentScripts({ ids: [SSO_SCRIPT] })).length > 0,
-		async enable() {
-			if (!(await api.permissions.request({ origins: PASSKEY_ORIGINS }))) return false;
-			await api.scripting.unregisterContentScripts({ ids: [SSO_SCRIPT] }).catch(() => undefined);
-			await api.scripting.registerContentScripts([
-				{ id: SSO_SCRIPT, js: ["sso-capture.js"], matches: PASSKEY_ORIGINS, runAt: "document_start", allFrames: false, persistAcrossSessions: true },
-			]);
-			return true;
-		},
+		enable: () => enableSiteFeature(api, "sso"),
 		async disable() {
 			await api.scripting.unregisterContentScripts({ ids: [SSO_SCRIPT] }).catch(() => undefined);
 			if ((await api.scripting.getRegisteredContentScripts({ ids: [...PASSKEY_SCRIPTS] })).length === 0)
@@ -156,7 +130,8 @@ export function extensionPlatform(api: ExtensionApi = extensionApi(), view: Exte
 		store: extensionStore(api),
 		copy: web.copy,
 		clearClipboard: web.clearClipboard,
-		backgroundClipboard: backgroundClipboard(api),
+		// Safari can not read the clipboard from an extension, so it can not check what to clear once the popup closed.
+		backgroundClipboard: process.env.PASSKY_TARGET === "safari" ? null : backgroundClipboard(api),
 		openUrl: async (url) => void (await api.tabs.create({ url })),
 		saveFile: web.saveFile,
 		securityKeys: null,
@@ -164,9 +139,13 @@ export function extensionPlatform(api: ExtensionApi = extensionApi(), view: Exte
 		biometrics: null,
 		compactOnly: view !== "tab",
 		passkeyProvider: passkeyProvider(api),
+		credentialIdentities: null,
+		passkeySignals: null,
+		breachLookup,
 		ssoDetection: ssoDetection(api),
 		waitingPasskey: view === "popup" ? () => waitingPasskey(api) : null,
 		updater: null,
+		premiumSales: process.env.PASSKY_TARGET !== "safari",
 		errorStore: {
 			read: async () => (await api.storage.session.get(ERRORS_KEY))[ERRORS_KEY],
 			write: (entries) => api.storage.session.set({ [ERRORS_KEY]: entries }),

@@ -22,6 +22,13 @@ pub fn socket_path() -> Option<PathBuf> {
 		.filter(|value| !value.is_empty())
 		.unwrap_or_else(|| APP_ID.to_string());
 
+	// In the Mac App Store sandbox HOME is the app's own container, and the usual path in it is longer than the 104
+	// bytes a socket path may have. A folder at the top of the container keeps it short, and it has its own folder
+	// because the sandbox does not let Passky close the container itself to other users.
+	if cfg!(target_os = "macos") && std::env::var_os("APP_SANDBOX_CONTAINER_ID").is_some() {
+		return std::env::var_os("HOME").map(|home| PathBuf::from(home).join("ssh").join("agent.sock"));
+	}
+
 	if cfg!(target_os = "macos") {
 		return std::env::var_os("HOME").map(|home| {
 			PathBuf::from(home)

@@ -18,7 +18,7 @@ Get the newest version from the [releases page](https://github.com/Rabbit-Compan
 
 | Platform        | File                                                                                                      |
 | --------------- | --------------------------------------------------------------------------------------------------------- |
-| Windows         | `.exe` installer or `.msi`                                                                                |
+| Windows         | `.exe` installer or `.msi`, or `x64-portable.zip` to run Passky without installing it                     |
 | macOS           | `.dmg`, one app for Apple Silicon and Intel                                                               |
 | Linux           | `.AppImage`, `.deb`, `.rpm` or `.flatpak`                                                                 |
 | Android         | `.apk`                                                                                                    |
@@ -27,6 +27,15 @@ Get the newest version from the [releases page](https://github.com/Rabbit-Compan
 | Self-hosting    | `web.zip`, the web vault to serve from your own domain, or the `rabbitcompany/passky-client` Docker image |
 
 Passky works with the official servers in Europe and America, or with your own [Passky Server](https://github.com/Rabbit-Company/Passky-Server).
+
+### Portable Windows app
+
+Unzip `x64-portable.zip` anywhere, for example on a USB drive, and start `Passky.exe`. It needs no installer. The `portable.txt` file beside it makes Passky keep everything it stores in a `data` folder beside itself and not on the computer, so your settings travel with the folder.
+
+- Only use it on computers you trust. A computer you do not control can record your master password as you type it.
+- Windows Hello belongs to one computer, so the portable app is unlocked with the master password.
+- Passky tells you about new versions. To update, replace `Passky.exe` with the one from the new zip and keep the `data` folder.
+- It needs WebView2, which Windows 11 and an up to date Windows 10 already have.
 
 ### Installing test builds
 
@@ -188,8 +197,8 @@ sequenceDiagram
     opt Account already has 32 sessions
         Cache->>Cache: Remove oldest session and its token
     end
-    Server-->>Client: Session token and key exchange ciphertext | 30 minute idle limit | 12 hour maximum
-    loop Every 30 to 60 seconds while open and unlocked
+    Server-->>Client: Session token and key exchange ciphertext | web: 4 hour idle limit, 24 hour maximum | apps: 14 day idle limit, 30 day maximum
+    loop Every 15 to 30 seconds while visible and unlocked, and when Passky comes back to the front
         Client->>Server: GET /passwords?since=revision&check=1 with bearer token and HMAC-SHA-512 proof
         Server->>Cache: Verify token, IP and one-time proof | extend idle limit
         Server->>DB: Read users.vault_index_revision
@@ -211,7 +220,7 @@ sequenceDiagram
     end
 ```
 
-The server stores an HMAC of the client IP for each session, not the IP itself. If no HMAC key is configured, the server generates one at startup and sessions end after a restart. Multiple server instances need the same configured key. Each account can have 32 active REST and legacy sessions. A successful sign-in beyond that limit ends the oldest session. Settings shows client type, version and activity times. These client labels are supplied by the app and are not proof of device identity. On Passky Server 10.2 the session is also bound to a key the app and the server agree on at sign in with a hybrid post-quantum key exchange (X448 and ML-KEM-1024). The key never crosses the network, and every request carries a one-time HMAC-SHA-512 proof made with it, so a copied token is refused. A locked or closed client does not poll. A revoked session is remembered until it would have ended, so its client asks for the master password instead of renewing with the keys it holds. A device that was lost while unlocked still holds those keys, so after revoking it, change the master password too. Older servers continue to work without revision polling or the active sessions screen.
+The server stores an HMAC of the client IP for each session, not the IP itself. If no HMAC key is configured, the server generates one at startup and sessions end after a restart. Multiple server instances need the same configured key. Each account can have 32 active REST and legacy sessions. A successful sign-in beyond that limit ends the oldest session. Settings shows client type, version and activity times. These client labels are supplied by the app and are not proof of device identity. On Passky Server 10.2 the session is also bound to a key the app and the server agree on at sign in with a hybrid post-quantum key exchange (X448 and ML-KEM-1024). The key never crosses the network, and every request carries a one-time HMAC-SHA-512 proof made with it, so a copied token is refused. A Passky app or extension can be set to stay signed in when the device changes networks. This takes effect at the next sign in and needs the device key, and the session list marks such sessions. The web app always stays on its IP. A locked, closed or hidden client does not poll. A revoked session is remembered until it would have ended, so its client asks for the master password instead of renewing with the keys it holds. A device that was lost while unlocked still holds those keys, so after revoking it, change the master password too. Older servers continue to work without revision polling or the active sessions screen.
 
 ## License
 

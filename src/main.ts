@@ -9,16 +9,24 @@ import { extensionPlatform } from "./platform/extension.ts";
 import { createLoginView } from "./ui/views/create-login.ts";
 import { passkeyApproval } from "./ui/views/passkey-approval.ts";
 import type { Platform } from "./platform/platform.ts";
+import { iosAutofillBridge, iosAutofillPlatform } from "./platform/ios-autofill.ts";
 import { isTauri, tauriPlatform } from "./platform/tauri.ts";
 import { webPlatform } from "./platform/web.ts";
 import { startApp } from "./ui/app.ts";
 
 const target = process.env.PASSKY_TARGET;
-const extension = target === "chromium" || target === "firefox";
+const extension = target === "chromium" || target === "firefox" || target === "safari";
 const parameters = new URLSearchParams(location.search);
 const view = (["tab", "passkey", "create"] as const).find((name) => name === parameters.get("view")) ?? "popup";
 if (extension && view !== "popup") document.documentElement.classList.remove("popup");
-const platform: Platform = extension ? extensionPlatform(undefined, view) : isTauri() ? await tauriPlatform() : webPlatform();
+const autofillBridge = extension ? null : iosAutofillBridge();
+const platform: Platform = extension
+	? extensionPlatform(undefined, view)
+	: autofillBridge
+		? await iosAutofillPlatform(autofillBridge)
+		: isTauri()
+			? await tauriPlatform()
+			: webPlatform();
 const passkeyRequest = extension && view === "passkey" ? parameters.get("request") : null;
 const createRequest = extension && view === "create" ? (parameters.get("request") ?? "") : null;
 const ssoOffer = extension && view === "tab" && parameters.get("sso") ? await readSsoOffer(extensionApi(), parameters.get("sso")!).catch(() => null) : null;

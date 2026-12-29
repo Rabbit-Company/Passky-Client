@@ -78,7 +78,7 @@ describe.skipIf(serverMissing)("the Android back button", () => {
 	test("closes the top dialog first, then the open item, then leaves the app", async () => {
 		[...root.querySelectorAll<HTMLButtonElement>("ul[role=list] li button")].find((row) => row.textContent?.includes("burrowgate.org"))!.click();
 		await settle();
-		button("Delete")!.click();
+		button("Move to folder")!.click();
 		await settle();
 		expect(state()).toEqual({ dialog: true, menu: false, item: "burrowgate.org" });
 

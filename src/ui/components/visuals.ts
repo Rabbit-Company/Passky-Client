@@ -47,13 +47,17 @@ const strengthLevels: { minimum: number; label: MessageKey; color: string }[] = 
 	{ minimum: 100, label: "strengthVeryStrong", color: "bg-emerald-600" },
 ];
 
-export function strengthOf(password: string): {
+/** How strong a password is. `known` is its exact strength in bits when it is known, such as for a generated passphrase. */
+export function strengthOf(
+	password: string,
+	known?: number | null,
+): {
 	bits: number;
 	level: number;
 	label: string;
 	color: string;
 } {
-	const bits = password ? PasswordEntropy.calculate(password) : 0;
+	const bits = !password ? 0 : (known ?? PasswordEntropy.calculate(password));
 	const level = strengthLevels.findLastIndex((candidate) => bits >= candidate.minimum);
 	const chosen = strengthLevels[level]!;
 
@@ -73,7 +77,7 @@ export function strengthHint(password: string): MessageKey | null {
 
 export function strengthMeter(options: { hints?: boolean } = {}): {
 	root: HTMLElement;
-	update(password: string): void;
+	update(password: string, known?: number | null): void;
 } {
 	const bars = strengthLevels.slice(1).map(() =>
 		h("span", {
@@ -94,8 +98,8 @@ export function strengthMeter(options: { hints?: boolean } = {}): {
 		hint,
 	);
 
-	const update = (password: string) => {
-		const strength = strengthOf(password);
+	const update = (password: string, known?: number | null) => {
+		const strength = strengthOf(password, known);
 		bars.forEach(
 			(bar, index) =>
 				(bar.className = `h-1.5 flex-1 rounded-full transition-colors ${password && index < Math.max(strength.level, 1) ? strength.color : "bg-gray-200 dark:bg-white/10"}`),

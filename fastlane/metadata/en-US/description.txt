@@ -1,0 +1,24 @@
+Passky keeps your passwords, passkeys, SSH keys, PGP keys, secure notes, payment cards and identities in one vault that is encrypted on your device. One master password opens it on all your devices, and you can use the official servers or run your own Passky Server.
+
+ON IPHONE AND IPAD
+- Fill logins, passkeys and verification codes in Safari and in apps with Password AutoFill
+- Save new logins and get strong passwords when you sign up (iOS 26.2 and newer)
+- Create passkeys and sign in with them
+- Unlock with Face ID or Touch ID
+
+ON MAC
+- The Passky extension for Safari fills logins and passkeys on websites
+- Unlock with Touch ID
+- A built-in SSH agent signs with the SSH keys in your vault, after you allow it
+
+EVERYWHERE
+- Everything is encrypted with XChaCha20-Poly1305, with keys made from your master password by Argon2id
+- Sessions are bound to your device with a post-quantum key exchange, so a stolen session token is useless
+- Share folders with people you verified, protected by post-quantum encryption
+- Built-in authenticator for two factor codes
+- Sign in with a security key, an authenticator app or a YubiKey, with backup codes
+- Find weak, reused and old passwords
+- Import from other password managers, browsers and CSV files
+- Available in English, Slovenian, German and French
+
+Passky is open source. It is also available for Windows, Linux, Android, Chrome and Firefox, and in any browser at vault.passky.org.

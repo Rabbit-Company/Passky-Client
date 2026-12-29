@@ -49,6 +49,7 @@ const outline = [
 	"ellipsis-vertical",
 	"calendar-days",
 	"language",
+	"arrow-uturn-left",
 ] as const;
 
 const pathPattern = /<path\b[^>]*\bd="([^"]+)"[^>]*>/g;

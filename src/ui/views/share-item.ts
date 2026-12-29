@@ -5,6 +5,7 @@ import { selectField } from "../components/fields.ts";
 import { toast } from "../components/toast.ts";
 import type { Context } from "../context.ts";
 import { describeError, t } from "../i18n.ts";
+import { withoutOwnersData } from "../../core/item-history.ts";
 import { entryTitle } from "../../core/login-name.ts";
 
 function writable(folder: FolderSummary): folder is FolderSummary & { name: string } {
@@ -57,7 +58,8 @@ export async function shareEntry(context: Context, entry: StoredEntry): Promise<
 		],
 		onSubmit: async () => {
 			try {
-				await sharing.addItem(chosen, emptyEntry({ ...fields, folder: "", favorite: false }));
+				// The earlier passwords stay with their owner: the people of the folder get the login as it is now.
+				await sharing.addItem(chosen, emptyEntry({ ...fields, data: withoutOwnersData(fields.data), folder: "", favorite: false }));
 				await account.rememberSharing(store);
 			} catch (caught) {
 				throw new Error(describeError(caught));

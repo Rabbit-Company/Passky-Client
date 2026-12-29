@@ -27,6 +27,8 @@ window.postMessage = ((data: unknown) => {
 	);
 }) as typeof window.postMessage;
 
+const bridgeListeners: [string, EventListener][] = [];
+
 function installFresh(): void {
 	seen = [];
 	native = [];
@@ -48,7 +50,18 @@ function installFresh(): void {
 			port.postMessage(await respond(request));
 		});
 	});
-	installPasskeyBridge(fake.api);
+	// The bridge of an earlier test would answer as well, so it goes first.
+	for (const [type, listener] of bridgeListeners.splice(0)) window.removeEventListener(type, listener);
+	const add = window.addEventListener;
+	window.addEventListener = ((type: string, listener: EventListener, options?: AddEventListenerOptions) => {
+		bridgeListeners.push([type, listener]);
+		add.call(window, type, listener, options);
+	}) as typeof window.addEventListener;
+	try {
+		installPasskeyBridge(fake.api);
+	} finally {
+		window.addEventListener = add;
+	}
 	installPasskeyHook();
 }
 
@@ -240,5 +253,142 @@ describe("the page passkey hook", () => {
 				publicKey: { challenge: bytes("challenge") },
 			}),
 		).rejects.toMatchObject({ name: "AbortError" });
+	});
+});
+
+describe("the page passkey hook after a password sign-in", () => {
+	test("passes the passkey a site asks for after a password sign-in to Passky, and the browser gets it when Passky steps aside", async () => {
+		respond = async () => ({ status: "fallback" });
+		const request = {
+			mediation: "conditional",
+			publicKey: {
+				rp: { name: "Example" },
+				user: { id: bytes("u"), name: "octocat", displayName: "Octocat" },
+				challenge: bytes("a challenge of enough length"),
+				pubKeyCredParams: [{ type: "public-key" as const, alg: -7 }],
+			},
+		} as CredentialCreationOptions;
+
+		await navigator.credentials.create(request);
+		expect(seen).toHaveLength(1);
+		expect(seen[0]).toMatchObject({ kind: "create", conditional: true, options: { user: { name: "octocat" } } });
+		expect(native).toEqual([{ kind: "create", options: request }]);
+
+		seen = [];
+		await navigator.credentials.create({ publicKey: (request as { publicKey: PublicKeyCredentialCreationOptions }).publicKey }).catch(() => undefined);
+		expect(seen[0]).not.toHaveProperty("conditional");
+	});
+
+	test("tells sites that passkeys can be made after a password sign-in", async () => {
+		const scope = window as unknown as { PublicKeyCredential?: unknown };
+		const before = scope.PublicKeyCredential;
+		scope.PublicKeyCredential = class {
+			static getClientCapabilities = async () => ({ hybridTransport: true, conditionalCreate: false });
+		};
+		try {
+			installFresh();
+			const capabilities = await (scope.PublicKeyCredential as { getClientCapabilities(): Promise<Record<string, boolean>> }).getClientCapabilities();
+			expect(capabilities).toEqual({ hybridTransport: true, conditionalCreate: true, conditionalGet: true });
+		} finally {
+			scope.PublicKeyCredential = before;
+		}
+	});
+
+	test("shows a short notice only after Passky saved a passkey this way", async () => {
+		respond = async (request) => {
+			const options = (request as Extract<PasskeyRequest, { kind: "create" }>).options;
+			const created = await createPasskey({ ...options, rp: { id: rpId } }, origin, [], { silent: true });
+			return { status: "ok", response: created.response };
+		};
+		const notices = () => [...document.documentElement.children].filter((element) => element instanceof HTMLElement && element.dataset.theme);
+		const ask = (mediation?: string) =>
+			navigator.credentials.create({
+				...(mediation ? { mediation } : {}),
+				publicKey: {
+					rp: { name: "Example" },
+					user: { id: bytes("u"), name: "octocat", displayName: "Octocat" },
+					challenge: bytes("a challenge of enough length"),
+					pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+				},
+			} as CredentialCreationOptions);
+
+		await ask();
+		await Bun.sleep(20);
+		expect(notices()).toHaveLength(0);
+
+		await ask("conditional");
+		await Bun.sleep(20);
+		expect(notices()).toHaveLength(1);
+		notices().forEach((notice) => notice.remove());
+	});
+});
+
+describe("the page passkey hook for website updates", () => {
+	type Signals = {
+		signalUnknownCredential(options: unknown): Promise<void>;
+		signalAllAcceptedCredentials(options: unknown): Promise<void>;
+		signalCurrentUserDetails(options: unknown): Promise<void>;
+	};
+	const scope = window as unknown as { PublicKeyCredential?: unknown };
+
+	async function withCredential(native: Partial<Signals>, run: (target: Signals) => Promise<void>): Promise<void> {
+		const before = scope.PublicKeyCredential;
+		scope.PublicKeyCredential = class {};
+		Object.assign(scope.PublicKeyCredential as object, native);
+		try {
+			installFresh();
+			await run(scope.PublicKeyCredential as Signals);
+		} finally {
+			scope.PublicKeyCredential = before;
+		}
+	}
+
+	test("passes all three updates to Passky, and adds the methods where the browser has none", async () => {
+		respond = async () => ({ status: "fallback" });
+		await withCredential({}, async (target) => {
+			await target.signalUnknownCredential({ rpId, credentialId: "Y3JlZA" });
+			await target.signalAllAcceptedCredentials({ rpId, userId: "dXNlcg", allAcceptedCredentialIds: ["Y3JlZA", "b3RoZXI"] });
+			await target.signalCurrentUserDetails({ rpId, userId: "dXNlcg", name: "ana", displayName: "Ana" });
+			await Bun.sleep(10);
+			expect(seen as unknown[]).toEqual([
+				{ kind: "signal", rpId, signal: { type: "unknown", credentialId: "Y3JlZA" } },
+				{ kind: "signal", rpId, signal: { type: "accepted", userId: "dXNlcg", credentialIds: ["Y3JlZA", "b3RoZXI"] } },
+				{ kind: "signal", rpId, signal: { type: "user", userId: "dXNlcg", name: "ana", displayName: "Ana" } },
+			]);
+		});
+	});
+
+	test("still tells the browser, and gives its answer to the website", async () => {
+		respond = async () => ({ status: "fallback" });
+		const browser: unknown[] = [];
+		await withCredential(
+			{
+				signalUnknownCredential: async (options) => void browser.push(options),
+				signalCurrentUserDetails: async () => {
+					throw new DOMException("The relying party ID is not valid.", "SecurityError");
+				},
+			},
+			async (target) => {
+				await target.signalUnknownCredential({ rpId, credentialId: "Y3JlZA" });
+				expect(browser).toEqual([{ rpId, credentialId: "Y3JlZA" }]);
+				await expect(target.signalCurrentUserDetails({ rpId, userId: "dXNlcg", name: "ana", displayName: "Ana" })).rejects.toMatchObject({
+					name: "SecurityError",
+				});
+				await Bun.sleep(10);
+				expect(seen).toHaveLength(2);
+			},
+		);
+	});
+
+	test("refuses broken updates as browsers do, and sends nothing for them", async () => {
+		respond = async () => ({ status: "fallback" });
+		await withCredential({}, async (target) => {
+			await expect(target.signalUnknownCredential({ rpId, credentialId: "not base64url!" })).rejects.toBeInstanceOf(TypeError);
+			await expect(target.signalAllAcceptedCredentials({ rpId, userId: "dXNlcg", allAcceptedCredentialIds: "Y3JlZA" })).rejects.toBeInstanceOf(TypeError);
+			await expect(target.signalCurrentUserDetails({ rpId, userId: "dXNlcg" })).rejects.toBeInstanceOf(TypeError);
+			await expect(target.signalUnknownCredential(undefined)).rejects.toBeInstanceOf(TypeError);
+			await Bun.sleep(10);
+			expect(seen).toEqual([]);
+		});
 	});
 });

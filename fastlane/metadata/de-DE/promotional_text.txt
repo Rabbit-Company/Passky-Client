@@ -1,0 +1,1 @@
+Passwörter, Passkeys und Zwei-Faktor-Codes in einem verschlüsselten Tresor. Ausfüllen auf iPhone, iPad und Mac mit Face ID oder Touch ID, auf Wunsch mit eigenem Server.

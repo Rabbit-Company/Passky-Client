@@ -82,8 +82,20 @@ mod running {
 		prompts: Arc<Mutex<Option<Channel<PromptEvent>>>>,
 	}
 
+	/// Whether Passky runs in a sandbox that keeps it out of ~/.ssh: Flatpak, Snap or the Mac App Store.
+	fn sandboxed() -> bool {
+		std::env::var_os("FLATPAK_ID").is_some()
+			|| std::env::var_os("SNAP").is_some()
+			|| std::env::var_os("APP_SANDBOX_CONTAINER_ID").is_some()
+			|| std::path::Path::new("/.flatpak-info").exists()
+	}
+
 	/// The user's home folder. A snap points HOME into its own folder, so ~/.ssh/config is under SNAP_REAL_HOME.
+	/// The Mac App Store sandbox points HOME into the app's container, where an ssh config would never be read.
 	fn home() -> Option<PathBuf> {
+		if std::env::var_os("APP_SANDBOX_CONTAINER_ID").is_some() {
+			return None;
+		}
 		["SNAP_REAL_HOME", "HOME"]
 			.into_iter()
 			.find_map(|name| std::env::var_os(name).filter(|value| !value.is_empty()))
@@ -148,9 +160,7 @@ mod running {
 				configured: home().is_some_and(|home| config::installed(&home)),
 				needs_config: true,
 				pageant: None,
-				sandboxed: std::env::var_os("FLATPAK_ID").is_some()
-					|| std::env::var_os("SNAP").is_some()
-					|| std::path::Path::new("/.flatpak-info").exists(),
+				sandboxed: sandboxed(),
 				keys: self.agent.key_count(),
 				error: self.error.clone(),
 				config_line: self.socket.as_deref().and_then(config::block),

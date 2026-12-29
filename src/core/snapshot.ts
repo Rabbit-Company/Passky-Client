@@ -8,6 +8,8 @@ export interface RestSnapshot {
 	serverSupportsSecurityKeys: boolean;
 	session: SessionSnapshot;
 	stored: StoredEncryptedEntry[];
+	/** When this copy of the vault last matched the server, in milliseconds since 1970. */
+	syncedAt?: number;
 }
 
 export interface LegacySnapshot {
@@ -21,6 +23,8 @@ export interface LegacySnapshot {
 	keys: { authenticationHash: string; vaultKey: StoredVaultKey } | null;
 	profile: AccountProfile;
 	stored: StoredEncryptedEntry[];
+	/** When this copy of the vault last matched the server, in milliseconds since 1970. */
+	syncedAt?: number;
 }
 
 export type AccountSnapshot = RestSnapshot | LegacySnapshot;

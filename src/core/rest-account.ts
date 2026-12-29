@@ -28,6 +28,7 @@ import {
 	type SignInResult,
 	type TotpSetup,
 	type VaultProblem,
+	sessionEnded,
 } from "./account.ts";
 import type { KdfPins } from "./kdf-pins.ts";
 import type { KeyValueStore } from "../platform/storage.ts";
@@ -45,6 +46,11 @@ function profileOf(details: AccountDetails): AccountProfile {
 		maxPasswords: details.passwords.max,
 		premiumExpires: details.premiumExpires,
 	};
+}
+
+/** A session label that did not save is left for the next try, but an ended session still has to reach the app. */
+function labelFailed(error: unknown): void {
+	if (sessionEnded(error)) throw error;
 }
 
 function noSecurityKeys(): PasskyApiError {
@@ -89,10 +95,12 @@ export class RestAccount extends Account {
 		securityKeys: SecurityKeys | null,
 		serverSupportsSecurityKeys: boolean,
 		anchors: VaultAnchors | null = null,
+		ipBound = true,
 	): Promise<SignInResult> {
 		const name = username.trim().toLowerCase();
 		const login = await passky.signIn(name, password, {
 			knownKdf: await pins.get(server, name),
+			ipBound,
 		});
 
 		const open = async (session: PasskySession) => {
@@ -141,6 +149,7 @@ export class RestAccount extends Account {
 	static async restore(snapshot: RestSnapshot, securityKeys: SecurityKeys | null, anchors: VaultAnchors | null = null): Promise<RestAccount> {
 		const account = new RestAccount(Session.restore(snapshot.session), snapshot.server, securityKeys, snapshot.serverSupportsSecurityKeys === true, anchors);
 		await account.show(storedRows(snapshot.stored));
+		account.restoreSyncedAt(snapshot.syncedAt);
 		return account;
 	}
 
@@ -151,6 +160,7 @@ export class RestAccount extends Account {
 			serverSupportsSecurityKeys: this.capabilities.securityKeys,
 			session: this.session.snapshot(),
 			stored: [...this.stored],
+			...(this.syncedAt !== null ? { syncedAt: this.syncedAt } : {}),
 		};
 	}
 
@@ -201,7 +211,11 @@ export class RestAccount extends Account {
 
 	async reportClient(client: string, version: string): Promise<void> {
 		this.clientInfo = { client, version };
-		const response = await this.sessionRequest("PATCH", "sessions/current", this.clientInfo);
+		let response = await this.sessionRequest("PATCH", "sessions/current", this.clientInfo);
+		// A server older than this client does not know every kind of client yet, like iOS, so the session gets the
+		// version and the unknown kind.
+		if ((response.status === 400 || response.status === 422) && client !== "unknown")
+			response = await this.sessionRequest("PATCH", "sessions/current", { client: "unknown", version });
 		if (response.status === 404) {
 			this.sessionFeatures = false;
 			return;
@@ -213,7 +227,9 @@ export class RestAccount extends Account {
 
 	async checkForChanges(): Promise<boolean> {
 		if (this.sessionFeatures === false) return false;
-		if (this.clientInfo && this.labeledToken !== this.session.snapshot().token) await this.reportClient(this.clientInfo.client, this.clientInfo.version);
+		// The label only names this device in the session list, so a failed label never stops the work after it.
+		if (this.clientInfo && this.labeledToken !== this.session.snapshot().token)
+			await this.reportClient(this.clientInfo.client, this.clientInfo.version).catch(labelFailed);
 		if (this.sessionFeatures === null) {
 			const response = await this.sessionRequest("GET", "sessions");
 			if (response.status === 404) return ((this.sessionFeatures = false), false);
@@ -229,7 +245,10 @@ export class RestAccount extends Account {
 		const response = await this.sessionRequest("GET", `passwords?since=${revision}&check=1`);
 		if (!response.ok) throw new PasskyApiError("SERVER_UNREACHABLE", "Vault check failed.", response.status);
 		const result = (await response.json()) as { unchanged?: boolean; revision?: number };
-		if (result.unchanged === true && result.revision === revision) return false;
+		if (result.unchanged === true && result.revision === revision) {
+			if (!this.problem) this.markSynced();
+			return false;
+		}
 		await this.refresh();
 		return true;
 	}
@@ -242,16 +261,28 @@ export class RestAccount extends Account {
 	}
 
 	async activeSessions(): Promise<
-		{ id: string; client: string; version: string; createdAt: string; lastSeenAt: string; expiresAt: string; current: boolean }[] | null
+		{ id: string; client: string; version: string; createdAt: string; lastSeenAt: string; expiresAt: string; current: boolean; ipBound?: boolean }[] | null
 	> {
 		if (this.sessionFeatures === false) return null;
-		if (this.clientInfo && this.labeledToken !== this.session.snapshot().token) await this.reportClient(this.clientInfo.client, this.clientInfo.version);
+		// The label only names this device in the session list, so a failed label never stops the work after it.
+		if (this.clientInfo && this.labeledToken !== this.session.snapshot().token)
+			await this.reportClient(this.clientInfo.client, this.clientInfo.version).catch(labelFailed);
 		const response = await this.sessionRequest("GET", "sessions");
 		if (response.status === 404) return ((this.sessionFeatures = false), null);
 		if (!response.ok) throw new PasskyApiError("SERVER_UNREACHABLE", "Sessions could not be loaded.", response.status);
 		this.sessionFeatures = true;
 		const result = (await response.json()) as { sessions?: unknown };
 		return Array.isArray(result.sessions) ? result.sessions : [];
+	}
+
+	/** Whether the server keeps this session on the IP it signed in from. */
+	get ipBound(): boolean {
+		return this.session.ipBound;
+	}
+
+	/** Binds this session to the IP it uses now, so another network needs a new sign in. */
+	async bindToIp(): Promise<void> {
+		if (!this.session.ipBound) await this.session.bindToIp();
 	}
 
 	async revokeSession(id: string): Promise<void> {
@@ -305,7 +336,7 @@ export class RestAccount extends Account {
 
 	/**
 	 * The last sharing state revision this device saw, and the identity it belonged to. A plain number was stored by
-	 * clients before sharing version 2; its identity no longer exists, so it is ignored.
+	 * clients before sharing version 2. Its identity no longer exists, so it is ignored.
 	 */
 	private async knownSharing(store: KeyValueStore): Promise<{ knownRevision: number; knownIdentity: string } | Record<string, never>> {
 		try {
@@ -385,6 +416,7 @@ export class RestAccount extends Account {
 			if (!vault.integrity.older) await this.anchors?.set(this.server, this.username, this.session.vaultRevision);
 			if (!vaultIsIntact(vault.integrity)) this.problem = this.found(vault.integrity, vault.encrypted, []);
 			await this.show(vault.encrypted);
+			if (!this.problem) this.markSynced();
 			return;
 		}
 
@@ -442,7 +474,7 @@ export class RestAccount extends Account {
 		await this.refresh();
 	}
 
-	async update(id: number, entry: Entry): Promise<void> {
+	protected async write(id: number, entry: Entry): Promise<void> {
 		const current = this.find(id);
 		const changes: EntryChange = { id };
 		for (const field of editableFields) if (entry[field] !== current[field]) Object.assign(changes, { [field]: entry[field] });
@@ -452,9 +484,8 @@ export class RestAccount extends Account {
 		await this.refresh();
 	}
 
-	async remove(id: number): Promise<void> {
+	protected async removeRow(id: number): Promise<void> {
 		await this.session.deletePassword(id);
-		await this.refresh();
 	}
 
 	async removeAll(masterPassword: string): Promise<void> {

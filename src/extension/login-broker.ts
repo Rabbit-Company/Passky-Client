@@ -1,11 +1,11 @@
 import { isCardSecretKey } from "./card-broker.ts";
-import { readBrowserHelp } from "./browser-help.ts";
+import { readBrowserHelp, type BrowserHelp } from "./browser-help.ts";
 import { createdLogin, forgetCreatedLogin, openCreateLogin } from "./create-login.ts";
 import { freshVault, openVault } from "./fresh-vault.ts";
 import { siteDomain } from "../core/site-domain.ts";
 import { accountNamesOf, loginEmail } from "../core/login-email.ts";
 import { loginName } from "../core/login-name.ts";
-import { matchesPage, readPage } from "../core/site-match.ts";
+import { matchesPage, readPage, type Page } from "../core/site-match.ts";
 import { snapshotKeys } from "../core/snapshot-lock.ts";
 import { otpCode, parseOtp } from "../core/totp.ts";
 import { hostname } from "../core/website.ts";
@@ -14,6 +14,7 @@ import type { AccountSnapshot } from "../core/snapshot.ts";
 import { fillCredentials } from "../platform/fill.ts";
 import { SESSION_KEY, type ExtensionApi } from "../platform/extension-api.ts";
 import { SSO_IGNORED_KEY } from "./sso-capture.ts";
+import { rememberFill, UPGRADE_PREFIX } from "./passkey-upgrade.ts";
 import {
 	LOGIN_CLEAR,
 	LOGIN_CREATE,
@@ -43,7 +44,7 @@ type Pending = LoginOffer & { site: string; signup: boolean; names?: string[]; r
 
 /** Logins and cards taken from a page, which must not outlive the lock. */
 export function isLoginSecretKey(key: string): boolean {
-	return isCardSecretKey(key) || key.startsWith(PENDING_PREFIX) || key.startsWith(LOGIN_OFFER_PREFIX);
+	return isCardSecretKey(key) || key.startsWith(PENDING_PREFIX) || key.startsWith(LOGIN_OFFER_PREFIX) || key.startsWith(UPGRADE_PREFIX);
 }
 
 export async function clearLoginSecrets(api: ExtensionApi): Promise<void> {
@@ -58,7 +59,12 @@ export async function clearLoginSecrets(api: ExtensionApi): Promise<void> {
 	);
 }
 
-export function loginBroker(api: ExtensionApi, currentVault = freshVault(api)): void {
+export interface LoginBroker {
+	/** Fills the login for the page in the tab when the site has exactly one. Returns whether it did. */
+	fillOnlyLogin(tabId: number, url: string): Promise<boolean>;
+}
+
+export function loginBroker(api: ExtensionApi, currentVault = freshVault(api)): LoginBroker {
 	const forget = async (key: string) => {
 		await api.storage.session.remove(key);
 		await api.alarms.clear(key);
@@ -83,6 +89,23 @@ export function loginBroker(api: ExtensionApi, currentVault = freshVault(api)): 
 		return false;
 	};
 	const maySave = async (signup: boolean) => (await readBrowserHelp(api))[signup ? "saveSignups" : "saveLogins"];
+	const loginsFor = async (page: Page): Promise<StoredEntry[]> => {
+		const vault = await currentVault();
+		return vault ? vault.entries.filter((entry) => entry.kind === "login" && matchesPage(entry.website, page)) : [];
+	};
+	const fill = async (tabId: number, page: Page, entry: StoredEntry, help: BrowserHelp): Promise<false | { filled: true; copyCode: string }> => {
+		if (!hostname(entry.website)) return false;
+		const otp = entry.otp ? parseOtp(entry.otp) : null;
+		const code = otp && (help.fillCodes || help.copyCodes) ? (await otpCode(otp)).code : "";
+		const [filled] = await api.scripting.executeScript({
+			target: { tabId },
+			func: fillCredentials as never,
+			args: [entry.username, entry.password, page.host, help.fillCodes ? code : "", loginEmail(entry)],
+		});
+		if (filled?.result !== "filled" && filled?.result !== "filled-code") return false;
+		await rememberFill(api, tabId, { site: siteDomain(page.host), names: accountNamesOf(entry), folder: entry.folder }).catch(() => undefined);
+		return { filled: true, copyCode: filled.result === "filled" && help.copyCodes ? code : "" };
+	};
 	api.runtime.onMessage.addListener((message, sender, respond) => {
 		const request = message as {
 			type?: unknown;
@@ -149,23 +172,11 @@ export function loginBroker(api: ExtensionApi, currentVault = freshVault(api)): 
 			if (request?.type === LOGIN_GET || request?.type === LOGIN_FILL) {
 				const help = await readBrowserHelp(api);
 				if (!help.suggestLogins) return request.type === LOGIN_GET ? [] : false;
-				const vault = await currentVault();
-				if (!vault) return request.type === LOGIN_GET ? [] : false;
-				const entries = vault.entries.filter((entry) => entry.kind === "login" && matchesPage(entry.website, page));
+				const entries = await loginsFor(page);
 				if (request.type === LOGIN_GET)
 					return entries.map((entry) => ({ id: entry.id, username: entry.username, website: entry.website, name: loginName(entry) }));
 				const entry = entries.find((item) => item.id === request.id);
-				const host = entry ? hostname(entry.website) : null;
-				if (!entry || !host) return false;
-				const otp = entry.otp ? parseOtp(entry.otp) : null;
-				const code = otp && (help.fillCodes || help.copyCodes) ? (await otpCode(otp)).code : "";
-				const [filled] = await api.scripting.executeScript({
-					target: { tabId },
-					func: fillCredentials as never,
-					args: [entry.username, entry.password, page.host, help.fillCodes ? code : "", loginEmail(entry)],
-				});
-				if (filled?.result !== "filled" && filled?.result !== "filled-code") return false;
-				return { filled: true, copyCode: filled.result === "filled" && help.copyCodes ? code : "" };
+				return entry ? fill(tabId, page, entry, help) : false;
 			}
 			const pending = (await api.storage.session.get(key))[key] as Partial<Pending> | undefined;
 			if (!pending || typeof pending.at !== "number" || pending.at > Date.now()) return null;
@@ -244,6 +255,18 @@ export function loginBroker(api: ExtensionApi, currentVault = freshVault(api)): 
 		})().then(respond, () => respond(null));
 		return true;
 	});
+
+	return {
+		async fillOnlyLogin(tabId, url) {
+			const page = readPage(url);
+			const help = await readBrowserHelp(api);
+			if (!page?.secure || !help.suggestLogins) return false;
+			const logins = await loginsFor(page);
+			if (logins.length !== 1) return false;
+			// Without the page script nobody pastes a code, so it is filled in or not used.
+			return (await fill(tabId, page, logins[0]!, { ...help, copyCodes: false })) !== false;
+		},
+	};
 }
 
 export async function readLoginOffer(api: ExtensionApi, id: string): Promise<LoginOffer | null> {

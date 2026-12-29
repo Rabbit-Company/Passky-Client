@@ -1,0 +1,24 @@
+Passky bewahrt Ihre Passwörter, Passkeys, SSH-Schlüssel, PGP-Schlüssel, sicheren Notizen, Zahlungskarten und Identitäten in einem Tresor auf, der auf Ihrem Gerät verschlüsselt wird. Ein Master-Passwort öffnet ihn auf all Ihren Geräten. Sie können die offiziellen Server nutzen oder Ihren eigenen Passky Server betreiben.
+
+AUF IPHONE UND IPAD
+- Anmeldungen, Passkeys und Bestätigungscodes in Safari und in Apps mit dem automatischen Ausfüllen von Passwörtern eintragen
+- Neue Anmeldungen speichern und bei der Registrierung starke Passwörter erhalten (ab iOS 26.2)
+- Passkeys erstellen und sich damit anmelden
+- Mit Face ID oder Touch ID entsperren
+
+AUF DEM MAC
+- Die Passky-Erweiterung für Safari füllt Anmeldungen und Passkeys auf Websites aus
+- Mit Touch ID entsperren
+- Ein eingebauter SSH-Agent signiert mit den SSH-Schlüsseln aus Ihrem Tresor, nachdem Sie es erlaubt haben
+
+ÜBERALL
+- Alles wird mit XChaCha20-Poly1305 verschlüsselt, mit Schlüsseln, die Argon2id aus Ihrem Master-Passwort ableitet
+- Sitzungen sind mit einem Post-Quanten-Schlüsselaustausch an Ihr Gerät gebunden, sodass ein gestohlenes Sitzungstoken nutzlos ist
+- Ordner mit überprüften Personen teilen, geschützt durch Post-Quanten-Verschlüsselung
+- Eingebauter Authenticator für Zwei-Faktor-Codes
+- Anmeldung mit Sicherheitsschlüssel, Authenticator-App oder YubiKey, mit Backup-Codes
+- Schwache, wiederverwendete und alte Passwörter finden
+- Import aus anderen Passwort-Managern, Browsern und CSV-Dateien
+- Verfügbar auf Englisch, Slowenisch, Deutsch und Französisch
+
+Passky ist Open Source. Es gibt Passky auch für Windows, Linux, Android, Chrome und Firefox sowie in jedem Browser unter vault.passky.org.

@@ -1,5 +1,5 @@
 import type { PasskeyAssertion, PasskeyRegistration } from "../core/passkey.ts";
-import { BRIDGE_SOURCE, PAGE_SOURCE, type PasskeyAnswer, type PasskeyRequest } from "./passkey-messages.ts";
+import { BRIDGE_SOURCE, PAGE_SOURCE, type PageRequest, type PasskeyAnswer, type PasskeyRequest, type PasskeySignalRequest } from "./passkey-messages.ts";
 
 type Binary = ArrayBuffer | ArrayBufferView;
 
@@ -21,9 +21,10 @@ export function decode(text: string): ArrayBuffer {
 	return Uint8Array.from(atob(padded), (character) => character.charCodeAt(0)).buffer;
 }
 
-export function creationRequest(options: PublicKeyCredentialCreationOptions): PasskeyRequest {
+export function creationRequest(options: PublicKeyCredentialCreationOptions, conditional = false): PasskeyRequest {
 	return {
 		kind: "create",
+		...(conditional ? { conditional: true } : {}),
 		options: {
 			rp: { id: options.rp.id, name: options.rp.name },
 			user: {
@@ -100,6 +101,60 @@ export function credentialFrom(answer: PasskeyRegistration | PasskeyAssertion, s
 	}) as unknown as Credential;
 }
 
+type SignalMethods = {
+	signalUnknownCredential?: (options: { rpId: string; credentialId: string }) => Promise<void>;
+	signalAllAcceptedCredentials?: (options: { rpId: string; userId: string; allAcceptedCredentialIds: string[] }) => Promise<void>;
+	signalCurrentUserDetails?: (options: { rpId: string; userId: string; name: string; displayName: string }) => Promise<void>;
+};
+
+const BASE64URL = /^[A-Za-z0-9_-]*$/;
+
+/**
+ * Passes the updates a website gives about its passkeys to Passky as well as to the browser. Where the browser has no
+ * such methods, Passky adds them, so websites send their updates there too. Passky checks every update again in the
+ * background, so these checks only give websites the errors that browsers give.
+ */
+function installSignals(scope: Window & typeof globalThis, send: (request: PasskeySignalRequest) => void): void {
+	const target = scope.PublicKeyCredential as (typeof PublicKeyCredential & SignalMethods) | undefined;
+	if (!target) return;
+	const check = (options: Record<string, unknown> | undefined, ids: string[], texts: string[], lists: string[] = []) => {
+		if (!options || typeof options.rpId !== "string") throw new TypeError("The rpId is required.");
+		for (const key of texts) if (typeof options[key] !== "string") throw new TypeError(`The ${key} is required.`);
+		for (const key of ids) if (typeof options[key] !== "string" || !BASE64URL.test(options[key])) throw new TypeError(`The ${key} is not base64url.`);
+		for (const key of lists) {
+			const list = options[key];
+			if (!Array.isArray(list) || !list.every((id) => typeof id === "string" && BASE64URL.test(id))) throw new TypeError(`The ${key} are not base64url.`);
+		}
+		return options as Record<string, unknown> & { rpId: string };
+	};
+	const wrap = <K extends keyof SignalMethods>(name: K, read: (options: Record<string, unknown>) => PasskeySignalRequest) => {
+		const original = target[name]?.bind(target) as ((options: unknown) => Promise<void>) | undefined;
+		(target as SignalMethods)[name] = ((options: unknown) => {
+			const browser = original ? original(options) : null;
+			try {
+				send(read(options as Record<string, unknown>));
+			} catch (error) {
+				if (!browser) return Promise.reject(error);
+			}
+			return browser ?? Promise.resolve();
+		}) as SignalMethods[K];
+	};
+	wrap("signalUnknownCredential", (options) => {
+		const checked = check(options, ["credentialId"], []);
+		return { kind: "signal", rpId: checked.rpId, signal: { type: "unknown", credentialId: checked.credentialId as string } };
+	});
+	wrap("signalAllAcceptedCredentials", (options) => {
+		const checked = check(options, ["userId"], [], ["allAcceptedCredentialIds"]);
+		const credentialIds = [...(checked.allAcceptedCredentialIds as string[])];
+		return { kind: "signal", rpId: checked.rpId, signal: { type: "accepted", userId: checked.userId as string, credentialIds } };
+	});
+	wrap("signalCurrentUserDetails", (options) => {
+		const checked = check(options, ["userId"], ["name", "displayName"]);
+		const signal = { type: "user", userId: checked.userId as string, name: checked.name as string, displayName: checked.displayName as string } as const;
+		return { kind: "signal", rpId: checked.rpId, signal };
+	});
+}
+
 export function installPasskeyHook(scope: Window & typeof globalThis = window): void {
 	const credentials = scope.navigator?.credentials;
 	if (!credentials) return;
@@ -110,7 +165,7 @@ export function installPasskeyHook(scope: Window & typeof globalThis = window): 
 	};
 	let next = 0;
 
-	const ask = (request: PasskeyRequest, signal?: AbortSignal | null, id = `${Date.now()}-${(next += 1)}`) =>
+	const ask = (request: PageRequest, signal?: AbortSignal | null, id = `${Date.now()}-${(next += 1)}`) =>
 		new Promise<PasskeyAnswer>((resolve, reject) => {
 			const listen = (event: MessageEvent) => {
 				if (event.source !== scope || event.data?.source !== BRIDGE_SOURCE || event.data.id !== id) return;
@@ -137,12 +192,21 @@ export function installPasskeyHook(scope: Window & typeof globalThis = window): 
 		if (!options?.publicKey) return original.create(options);
 		let request: PasskeyRequest;
 		try {
-			request = creationRequest(options.publicKey);
+			request = creationRequest(options.publicKey, (options as { mediation?: string }).mediation === "conditional");
 		} catch {
 			return original.create(options);
 		}
 		return handle(request, options.signal, () => original.create(options));
 	};
+
+	// Websites only ask for a passkey after a password sign-in when the browser says that it can make one.
+	const publicKeyCredential = scope.PublicKeyCredential as
+		(typeof PublicKeyCredential & { getClientCapabilities?: () => Promise<Record<string, boolean>> }) | undefined;
+	const capabilities = publicKeyCredential?.getClientCapabilities?.bind(publicKeyCredential);
+	if (publicKeyCredential && capabilities)
+		publicKeyCredential.getClientCapabilities = async () => ({ ...(await capabilities()), conditionalCreate: true, conditionalGet: true });
+
+	installSignals(scope, (request) => void ask(request).catch(() => undefined));
 
 	const conditional = (
 		options: CredentialRequestOptions & {

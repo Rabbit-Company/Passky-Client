@@ -10,7 +10,7 @@ import { isSsoEntry, ssoProvider } from "./sso.ts";
 
 export const WEAK_PASSWORD_BITS = 60;
 
-export type HealthCheck = "weak" | "reused" | "old";
+export type HealthCheck = "weak" | "reused" | "old" | "breached";
 
 export function olderThan(time: string | undefined, months: number, now = Date.now()): boolean {
 	if (!time || months <= 0) return false;
@@ -19,7 +19,13 @@ export function olderThan(time: string | undefined, months: number, now = Date.n
 	return Date.parse(time) < limit.getTime();
 }
 
-export function passwordHealth(entries: readonly StoredEntry[], ageMonths = 0, now = Date.now()): Record<HealthCheck, Set<number>> {
+/** `breaches` holds how often passwords were seen in data breaches, as {@link Account.breaches} does. */
+export function passwordHealth(
+	entries: readonly StoredEntry[],
+	ageMonths = 0,
+	now = Date.now(),
+	breaches: ReadonlyMap<string, number> = new Map(),
+): Record<HealthCheck, Set<number>> {
 	const logins = entries.filter((entry) => entry.kind === "login" && entry.password);
 	const owners = new Map<string, number[]>();
 	for (const entry of logins) owners.set(entry.password, [...(owners.get(entry.password) ?? []), entry.id]);
@@ -28,6 +34,7 @@ export function passwordHealth(entries: readonly StoredEntry[], ageMonths = 0, n
 		weak: new Set(logins.filter((entry) => PasswordEntropy.calculate(entry.password) < WEAK_PASSWORD_BITS).map((entry) => entry.id)),
 		reused: new Set([...owners.values()].filter((ids) => ids.length > 1).flat()),
 		old: new Set(logins.filter((entry) => olderThan(entry.passwordChangedAt, ageMonths, now)).map((entry) => entry.id)),
+		breached: new Set(logins.filter((entry) => (breaches.get(entry.password) ?? 0) > 0).map((entry) => entry.id)),
 	};
 }
 
@@ -88,15 +95,17 @@ export type VaultFilter =
 	| { kind: "unfiled" }
 	| { kind: "folder"; name: string }
 	| { kind: "type"; type: Exclude<EntryKind, "login"> }
-	| { kind: "check"; check: HealthCheck; months?: number };
+	| { kind: "check"; check: HealthCheck; months?: number }
+	/** The items in Recently deleted. The vault passes those instead of the items in use. */
+	| { kind: "deleted" };
 
-export function filterEntries(entries: readonly StoredEntry[], filter: VaultFilter): StoredEntry[] {
+export function filterEntries(entries: readonly StoredEntry[], filter: VaultFilter, breaches?: ReadonlyMap<string, number>): StoredEntry[] {
 	if (filter.kind === "favorites") return entries.filter((entry) => entry.favorite);
 	if (filter.kind === "unfiled") return entries.filter((entry) => !entry.folder);
 	if (filter.kind === "folder") return entries.filter((entry) => entry.folder === filter.name);
 	if (filter.kind === "type") return entries.filter((entry) => entry.kind === filter.type && (filter.type !== "note" || !isSsoEntry(entry)));
 	if (filter.kind === "check") {
-		const flagged = passwordHealth(entries, filter.months ?? 0)[filter.check];
+		const flagged = passwordHealth(entries, filter.months ?? 0, Date.now(), breaches)[filter.check];
 		return entries.filter((entry) => flagged.has(entry.id));
 	}
 

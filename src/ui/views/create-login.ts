@@ -2,7 +2,7 @@ import { emptyEntry, validateEntry } from "@rabbit-company/passky-api";
 
 import { accountOf, LOGIN_EMAIL_MAX, loginEmail, withLoginAccount } from "../../core/login-email.ts";
 import { recordError } from "../../core/error-log.ts";
-import { generatePassword } from "../../core/generator.ts";
+import { generateForLimit } from "../../core/generator.ts";
 import type { CreateLoginChannel, CreateLoginRequest } from "../../extension/create-login.ts";
 import { button, setBusy } from "../components/button.ts";
 import { errorLogLogo } from "../components/error-log.ts";
@@ -50,10 +50,13 @@ function createForm(context: Context, request: CreateLoginRequest, channel: Crea
 
 	// The choices here are for what this website accepts, so they do not become the usual generator settings.
 	const options = { ...context.settings.generator, length: Math.min(context.settings.generator.length, maxLength) };
+	const tooLong = h("p", { class: "text-xs text-gray-500 dark:text-gray-400", hidden: true }, t("passphraseTooLong", { max: maxLength }));
 	const generate = (next = options) => {
-		password.input.value = generatePassword(next).slice(0, maxLength);
+		const generated = generateForLimit(next, maxLength);
+		password.input.value = generated.value;
 		password.reveal(true);
-		meter.update(password.input.value);
+		meter.update(generated.value, generated.strength);
+		tooLong.hidden = !generated.passwordInstead;
 	};
 	const controls = generatorControls(options, generate, maxLength);
 	generate();
@@ -112,7 +115,7 @@ function createForm(context: Context, request: CreateLoginRequest, channel: Crea
 		siteCard(request.website, request.host),
 		shows("username") || !both ? username.root : null,
 		shows("email") ? email.root : null,
-		h("div", { class: "space-y-3" }, password.root, meter.root, controls.root),
+		h("div", { class: "space-y-3" }, password.root, meter.root, tooLong, controls.root),
 		error.root,
 		h("div", { class: "space-y-2" }, save, button({ label: t("cancel"), variant: "secondary", full: true, onClick: () => channel.close() })),
 	);

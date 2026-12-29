@@ -95,6 +95,7 @@ fn parent(pid: i32) -> Option<i32> {
 		.ok()
 }
 
+#[cfg(target_os = "linux")]
 fn shorten(text: String) -> String {
 	if text.chars().count() <= 80 {
 		return text;
@@ -151,6 +152,7 @@ mod tests {
 		assert!(describe(std::process::id() as i32).is_some());
 	}
 
+	#[cfg(target_os = "linux")]
 	#[test]
 	fn shortens_long_commands() {
 		assert_eq!(shorten("ssh git@github.com".into()), "ssh git@github.com");

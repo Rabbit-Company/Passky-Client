@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 
-import { register } from "../../src/core/connect.ts";
+import { register, signIn } from "../../src/core/connect.ts";
+import type { RestAccount } from "../../src/core/rest-account.ts";
 import { readSettings } from "../../src/core/settings.ts";
 import { KdfPins } from "../../src/core/kdf-pins.ts";
 import { memoryStore } from "../../src/platform/storage.ts";
@@ -80,8 +81,9 @@ describe.skipIf(serverMissing)("changing a preference", () => {
 		expect(readSettings(await context.platform.store.get("settings")).timeFormat).toBe("24-hour");
 	});
 
-	test("redraws only the appearance group and keeps the focus", async () => {
+	test("redraws only the group of the changed preference and keeps the focus", async () => {
 		const security = section("Security");
+		const appearance = section("Appearance");
 		const select = root.querySelector<HTMLSelectElement>("select[name=autolock]")!;
 		select.focus();
 		select.selectedIndex = 0;
@@ -89,8 +91,26 @@ describe.skipIf(serverMissing)("changing a preference", () => {
 
 		await until(() => context.settings.autoLockMinutes === 1 && root.querySelector("select[name=autolock]") !== select);
 		expect(section("Security")).toBe(security);
+		expect(section("Appearance")).toBe(appearance);
 		expect(root.querySelector<HTMLSelectElement>("select[name=autolock]")!.value).toBe("1");
 		expect(document.activeElement).toBe(root.querySelector("select[name=autolock]"));
+	});
+
+	test("groups each preference with what it is about", async () => {
+		context.platform.breachLookup = async () => new Response("");
+		context.show({ name: "main", section: "settings" });
+		const titles = [...root.querySelectorAll("section[aria-label]")].map((group) => group.getAttribute("aria-label"));
+		expect(titles.indexOf("Vault")).toBeGreaterThan(titles.indexOf("Security"));
+		expect(titles.indexOf("Security check")).toBeGreaterThan(titles.indexOf("Vault"));
+
+		expect(section("Vault").querySelector("select[name=autolock]")).not.toBeNull();
+		expect(section("Vault").querySelector("select[name=clipboard]")).not.toBeNull();
+		expect(section("Security check").querySelector("select[name=password-age]")).not.toBeNull();
+		expect(section("Security check").querySelector('[role=switch][aria-label="Check for breached passwords"]')).not.toBeNull();
+		expect(section("Appearance").querySelector('[role=switch][aria-label="Show website icons"]')).not.toBeNull();
+		expect(section("Appearance").querySelector("select[name=autolock]")).toBeNull();
+		// The web app has nothing to fill in other apps, so it shows no autofill group.
+		expect(titles).not.toContain("Autofill and passkeys");
 	});
 
 	test("keeps the focus on the chosen theme", async () => {
@@ -167,13 +187,77 @@ describe.skipIf(serverMissing)("ignored sign-in sites", () => {
 		expect(enabled).toBe(false);
 		choice("Help on websites").click();
 		await until(() => !choice("New accounts when you register").disabled);
-		await until(() => root.querySelector('[aria-label="Security"]')?.textContent?.includes("Website helpOn") === true);
+		await until(() => root.querySelector('[aria-label="Autofill and passkeys"]')?.textContent?.includes("Website helpOn") === true);
 		dialog.close();
 	});
 });
 
 describe.skipIf(serverMissing)("the legal links", () => {
 	const click = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === label)!.click();
+
+	test("lets apps stay signed in on other networks from the next sign in, and never the web app", async () => {
+		const network = () => root.querySelector<HTMLButtonElement>('button[aria-label="Stay signed in when your network changes"]');
+		await until(() => section("Active sessions") !== null);
+		expect(network()).toBeNull();
+
+		root = document.createElement("div");
+		document.body.replaceChildren(root);
+		const account = context.account!;
+		context = await startApp(root, testPlatform({ name: "app" }), "10.0.0");
+		context.setAccount(account);
+		context.show({ name: "main", section: "settings" });
+		await until(() => network() !== null);
+		expect(network()!.getAttribute("aria-checked")).toBe("false");
+
+		network()!.click();
+		await until(() => section("Active sessions").textContent!.includes("This applies from your next sign in."));
+		expect(readSettings(await context.platform.store.get("settings")).stayOnNetworkChange).toBe(true);
+		expect((account as RestAccount).ipBound).toBe(true);
+	});
+
+	test("binds a session that follows the network as soon as the choice is turned off", async () => {
+		const username = (context.account as RestAccount).username;
+		const roaming = (
+			await signIn(server.url, username, "correct horse battery staple", {
+				pins: new KdfPins(memoryStore()),
+				securityKeys: null,
+				ipBound: false,
+			})
+		).account as RestAccount;
+		await roaming.reportClient("android", "10.7.0");
+
+		root = document.createElement("div");
+		document.body.replaceChildren(root);
+		context = await startApp(root, testPlatform({ name: "app" }), "10.0.0");
+		await context.updateSettings({ stayOnNetworkChange: true });
+		context.setAccount(roaming);
+		context.show({ name: "main", section: "settings" });
+		const network = () => root.querySelector<HTMLButtonElement>('button[aria-label="Stay signed in when your network changes"]');
+		await until(() => network() !== null);
+		expect(network()!.getAttribute("aria-checked")).toBe("true");
+		await until(() => section("Active sessions").textContent!.includes("Stays signed in on any network"));
+		expect(roaming.ipBound).toBe(false);
+
+		network()!.click();
+		await until(() => roaming.ipBound);
+		expect(readSettings(await context.platform.store.get("settings")).stayOnNetworkChange).toBe(false);
+	});
+
+	test("offer Premium and license keys only where the store allows it", async () => {
+		await until(() => root.textContent!.includes("License key"));
+		expect(root.textContent).toContain("Redeem a license key");
+
+		root = document.createElement("div");
+		document.body.replaceChildren(root);
+		const signedIn = context.account!;
+		context = await startApp(root, testPlatform({ premiumSales: false }), "10.0.0");
+		context.setAccount(signedIn);
+		context.show({ name: "main", section: "settings" });
+		await until(() => root.textContent!.includes("Free plan"));
+		expect(root.textContent).not.toContain("License key");
+		expect(root.textContent).not.toContain("Redeem a license key");
+		expect([...root.querySelectorAll("button")].map((button) => button.textContent?.trim())).not.toContain("Buy");
+	});
 
 	test("open the terms of service and the privacy policy, which Google Play requires inside the app", () => {
 		click("Terms of service");

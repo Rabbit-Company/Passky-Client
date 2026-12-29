@@ -1,5 +1,6 @@
 import { emptyEntry } from "@rabbit-company/passky-api";
 
+import type { Account } from "../../core/account.ts";
 import { PasskeyError, callerRpId, createPasskey, matchingPasskeys, rpIdFor, signPasskey, type PasskeyCaller, type StoredPasskey } from "../../core/passkey.ts";
 import type { PasskeyAnswer, PasskeyRequest } from "../../extension/passkey-messages.ts";
 import type { WaitingPasskey } from "../../platform/platform.ts";
@@ -21,6 +22,8 @@ export interface PasskeyChannel {
 		app?: string;
 	} | null>;
 	answer(answer: PasskeyAnswer): void;
+	/** Runs after a new passkey is in the vault and before the answer, for a channel that has to save the vault itself. */
+	saved?(account: Account): Promise<void>;
 }
 
 function storedPasskeys(context: Context): StoredPasskey[] {
@@ -177,6 +180,7 @@ export function passkeyApproval(context: Context, channel: PasskeyChannel): HTML
 							data: JSON.stringify(passkey),
 						}),
 					);
+					await channel.saved?.(context.account!).catch(() => undefined);
 					finish({ status: "ok", response });
 				} catch (caught) {
 					if (caught instanceof PasskeyError && caught.problem === "excluded")

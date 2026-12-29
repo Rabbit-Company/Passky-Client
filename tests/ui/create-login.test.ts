@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, t
 
 import type { Account } from "../../src/core/account.ts";
 import { register } from "../../src/core/connect.ts";
+import { defaultGeneratorOptions } from "../../src/core/generator.ts";
 import { loginAccount } from "../../src/core/login-email.ts";
 import { KdfPins } from "../../src/core/kdf-pins.ts";
 import type { CreateLoginRequest } from "../../src/extension/create-login.ts";
@@ -93,6 +94,28 @@ describe.skipIf(serverMissing)("creating a login for a sign-up", () => {
 		const entry = account.entries[0]!;
 		expect(entry).toMatchObject({ website: "example.com", username: "alice@example.com", password });
 		expect(events).toEqual([`saved ${entry.id}`, `fill alice@example.com ${password} 1`, "close"]);
+	});
+
+	test("uses a passphrase when it fits the website and says why it made a password when not", async () => {
+		await context.updateSettings({ generator: { ...defaultGeneratorOptions, kind: "passphrase" } });
+		const show = (maxLength: number) => {
+			request = { ...request!, maxLength };
+			const view = createLoginView({ load: async () => request, saved: async () => undefined, fill: async () => "filled", close: () => undefined });
+			root.replaceChildren(view(context));
+		};
+		const note = () => [...root.querySelectorAll("p")].find((p) => p.textContent?.includes("made a password instead"));
+
+		show(16);
+		await until(() => field("entry-password") !== null);
+		expect(field("entry-password").value).toHaveLength(16);
+		expect(note()?.hidden).toBe(false);
+		expect(note()?.textContent).toContain("at most 16 characters");
+
+		show(100);
+		await until(() => field("entry-password") !== null);
+		expect(field("entry-password").value).toMatch(/^[A-Z][a-z-]*\d?(-[A-Z][a-z-]*\d?)+$/);
+		expect(note()?.hidden).toBe(true);
+		await context.updateSettings({ generator: defaultGeneratorOptions });
 	});
 
 	test("keeps what was typed when the vault refreshes", async () => {

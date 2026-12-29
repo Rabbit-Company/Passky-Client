@@ -27,15 +27,37 @@ function toastRegion(): HTMLElement {
 	return region;
 }
 
-export function toast(message: string, kind: "success" | "error" = "success", duration = 3500): void {
-	const item = h(
+/** A button in a toast, such as Undo. It closes the toast when pressed. */
+export interface ToastAction {
+	label: string;
+	run: () => void;
+}
+
+export function toast(message: string, kind: "success" | "error" = "success", duration = 3500, action?: ToastAction): void {
+	const item: HTMLElement = h(
 		"div",
 		{
 			class:
 				"pointer-events-auto flex w-full max-w-sm animate-toast items-start gap-3 rounded-xl bg-white p-4 text-sm shadow-lg ring-1 ring-gray-900/10 dark:bg-gray-800 dark:ring-white/10",
 		},
 		icon(kind === "success" ? "check-circle" : "exclamation-triangle", `size-5 shrink-0 ${kind === "success" ? "text-emerald-500" : "text-red-500"}`),
-		h("p", { class: "text-gray-900 dark:text-gray-100" }, message),
+		h("p", { class: "flex-1 text-gray-900 dark:text-gray-100" }, message),
+		action
+			? h(
+					"button",
+					{
+						type: "button",
+						class: "-my-1 shrink-0 rounded-md px-2 py-1 font-semibold text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-500/10",
+						on: {
+							click: () => {
+								item.remove();
+								action.run();
+							},
+						},
+					},
+					action.label,
+				)
+			: null,
 	);
 
 	toastRegion().append(item);

@@ -29,14 +29,14 @@ tauri-plugin-opener = "2.7.3"
 url = "2.5.9"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-sha2 = "0.10"
-base64 = "0.22"
+sha2 = "0.11"
+base64 = "0.23"
 tokio = { version = "1.54.1", features = ["time", "sync", "macros"] }
 zeroize = "1"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
-ssh-key = { version = "0.6", default-features = false, features = [
+ssh-key = { version = "0.7", default-features = false, features = [
   "std",
   "ed25519",
   "ecdsa",
@@ -46,14 +46,14 @@ ssh-key = { version = "0.6", default-features = false, features = [
   "encryption",
   "getrandom",
 ] }
-ssh-encoding = { version = "0.2", features = ["alloc"] }
+ssh-encoding = { version = "0.4", features = ["alloc"] }
 rsa = { version = "0.10", features = ["pkcs1v15"] }
-signature = "2"
-ssh-cipher = "0.2"
+signature = "3"
+ssh-cipher = "0.4"
 ml-dsa = { version = "0.1.2", default-features = false, features = ["zeroize"] }
-p384 = { version = "0.13", default-features = false, features = ["ecdsa"] }
-ed25519-dalek = { version = "2", features = ["zeroize"] }
-getrandom = "0.3"
+p384 = { version = "0.14", default-features = false, features = ["ecdsa"] }
+ed25519-dalek = { version = "3", features = ["zeroize"] }
+getrandom = "0.4"
 zeroize = "1"
 tauri-plugin-updater = { version = "2", optional = true }
 
@@ -101,10 +101,10 @@ windows = { version = "0.62.2", features = [
   "Win32_UI_WindowsAndMessaging",
 ] }
 windows-future = "0.3.2"
-chacha20poly1305 = "0.10"
-getrandom = "0.3"
-hkdf = "0.12"
-x25519-dalek = { version = "2", features = ["static_secrets", "zeroize"] }
+chacha20poly1305 = "0.11"
+getrandom = "0.4"
+hkdf = "0.13"
+x25519-dalek = { version = "3", features = ["static_secrets", "zeroize"] }
 x-wing = { version = "0.1.1", features = ["hazmat", "zeroize"] }
 zeroize = "1"
 
@@ -120,9 +120,9 @@ strip = true
 
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["rt", "rt-multi-thread"] }
-chacha20poly1305 = "0.10"
-getrandom = "0.3"
-hkdf = "0.12"
-x25519-dalek = { version = "2", features = ["static_secrets", "zeroize"] }
+chacha20poly1305 = "0.11"
+getrandom = "0.4"
+hkdf = "0.13"
+x25519-dalek = { version = "3", features = ["static_secrets", "zeroize"] }
 x-wing = { version = "0.1.1", features = ["hazmat", "zeroize"] }
 zeroize = "1"

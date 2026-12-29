@@ -6,17 +6,18 @@ mod fingerprint;
 mod hello_lock;
 #[cfg(target_os = "linux")]
 mod keyring;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 mod mac_files;
 mod scan;
 mod store;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 mod touch_id;
 #[cfg(not(any(
 	target_os = "linux",
 	windows,
 	target_os = "android",
-	target_os = "macos"
+	target_os = "macos",
+	target_os = "ios"
 )))]
 mod unsupported;
 #[cfg(windows)]
@@ -24,20 +25,20 @@ mod windows_hello;
 
 #[cfg(target_os = "android")]
 mod android;
-#[cfg(not(any(target_os = "android", windows, target_os = "macos")))]
+#[cfg(not(any(target_os = "android", windows, target_os = "macos", target_os = "ios")))]
 mod desktop;
 #[cfg(windows)]
 mod hello;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 mod macos;
 
 #[cfg(target_os = "android")]
 pub use android::*;
-#[cfg(not(any(target_os = "android", windows, target_os = "macos")))]
+#[cfg(not(any(target_os = "android", windows, target_os = "macos", target_os = "ios")))]
 pub use desktop::*;
 #[cfg(windows)]
 pub use hello::*;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use macos::*;
 
 use std::sync::{Arc, Mutex};
@@ -52,13 +53,14 @@ use android::SystemKeyring;
 use dpapi::SystemKeyring;
 #[cfg(target_os = "linux")]
 use keyring::SystemKeyring;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 use mac_files::SystemKeyring;
 #[cfg(not(any(
 	target_os = "linux",
 	windows,
 	target_os = "android",
-	target_os = "macos"
+	target_os = "macos",
+	target_os = "ios"
 )))]
 use unsupported::SystemKeyring;
 

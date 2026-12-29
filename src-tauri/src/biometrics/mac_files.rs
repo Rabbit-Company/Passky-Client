@@ -1,6 +1,7 @@
-//! Files for Touch ID unlock on macOS. Neither file is useful away from this
-//! Mac: the vault keys in them are sealed to a Secure Enclave key that only
-//! opens after Touch ID. They are still kept readable by this user alone.
+//! Files for Touch ID unlock on macOS and Face ID or Touch ID unlock on iOS.
+//! Neither file is useful away from this device: the vault keys in them are
+//! sealed to a Secure Enclave key that only opens after Touch ID or Face ID.
+//! They are still kept readable by this user alone.
 
 use std::fs::OpenOptions;
 use std::io::{ErrorKind, Write};

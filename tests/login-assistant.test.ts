@@ -158,6 +158,40 @@ describe.skipIf(serverMissing)("browser login assistance", () => {
 		expect(fake.opened).toHaveLength(1);
 	});
 
+	test("fills from the keyboard shortcut only for one login on a secure page, and never one in Recently deleted", async () => {
+		counter += 1;
+		const account = await register(
+			server.url,
+			`helper${counter}`,
+			`helper${counter}@example.com`,
+			"correct horse battery staple",
+			{ pins: new KdfPins(memoryStore()), securityKeys: null },
+			{ memory: 19_456, iterations: 2, parallelism: 1 },
+		);
+		await account.import([
+			emptyEntry({ website: "example.com", username: "alice", password: "Secret-1", otp: "JBSWY3DPEHPK3PXP" }),
+			emptyEntry({ website: "two.example", username: "bob", password: "Secret-2" }),
+			emptyEntry({ website: "two.example", username: "carol", password: "Secret-3" }),
+			emptyEntry({ website: "bin.example", username: "dave", password: "Secret-4" }),
+		]);
+		await account.moveToDeleted(account.entries.find((entry) => entry.website === "bin.example")!.id);
+		const fake = fakeExtension();
+		fake.session.set(SESSION_KEY, { snapshot: account.snapshot(), lockAt: Date.now() + 60_000 });
+		const broker = loginBroker(fake.api);
+
+		expect(await broker.fillOnlyLogin(8, "https://login.example.com/sign-in")).toBe(true);
+		expect(fake.injected[0]?.target).toEqual({ tabId: 8 });
+		expect(fake.injected[0]?.args.slice(0, 3)).toEqual(["alice", "Secret-1", "login.example.com"]);
+		expect(fake.injected[0]?.args[3]).toMatch(/^\d{6}$/);
+
+		expect(await broker.fillOnlyLogin(8, "https://two.example/")).toBe(false);
+		expect(await broker.fillOnlyLogin(8, "https://bin.example/")).toBe(false);
+		expect(await broker.fillOnlyLogin(8, "http://example.com/")).toBe(false);
+		await setBrowserHelp(fake.api, "suggestLogins", false);
+		expect(await broker.fillOnlyLogin(8, "https://login.example.com/sign-in")).toBe(false);
+		expect(fake.injected).toHaveLength(1);
+	});
+
 	test("stops suggesting a login that another device deleted", async () => {
 		counter += 1;
 		const account = await register(

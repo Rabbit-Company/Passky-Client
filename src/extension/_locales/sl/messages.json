@@ -1,6 +1,7 @@
 {
 	"name": { "message": "Passky - Upravitelj gesel" },
 	"description": { "message": "Preprost, sodoben, odprtokoden in varen upravitelj gesel." },
+	"commandFillLogin": { "message": "Izpolni prijavo za to spletno mesto" },
 	"ssoSavePrompt": { "message": "Naj si zapomnim prijavo s ponudnikom $1?" },
 	"ssoSaveHint": { "message": "Shrani opomnik za to spletno mesto brez gesla." },
 	"ssoSaveAction": { "message": "Shrani v Passky" },
@@ -20,5 +21,7 @@
 	"loginUpdatePrompt": { "message": "Posodobi prijavo za" },
 	"loginReviewUpdate": { "message": "Preglej in posodobi" },
 	"cardSavePrompt": { "message": "Shranim to kartico v Passky?" },
-	"cardUpdatePrompt": { "message": "Posodobim to kartico v Passky?" }
+	"cardUpdatePrompt": { "message": "Posodobim to kartico v Passky?" },
+	"passkeyUpgraded": { "message": "Ključ za dostop je shranjen v Passky" },
+	"noticeClose": { "message": "Zapri" }
 }

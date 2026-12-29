@@ -1,4 +1,4 @@
-import type { ExtensionApi, ExtensionPort, ExtensionTab } from "../../src/platform/extension-api.ts";
+import type { ExtensionApi, ExtensionPermissions, ExtensionPort, ExtensionTab } from "../../src/platform/extension-api.ts";
 
 type Listener<T> = (value: T) => void;
 
@@ -80,7 +80,10 @@ export function fakeExtension(tab: ExtensionTab | null = { id: 7, url: "https://
 	const windows = new Map<number, string>();
 	const scripts = new Map<string, { id: string; js: string[]; matches: string[]; world?: string }>();
 	const granted = new Set<string>();
+	const permissionsAdded = listeners<ExtensionPermissions>();
 	let grant = true;
+	// Chrome closes the popup while it asks, so the popup never hears the answer.
+	let popupCloses = false;
 	let nextWindow = 100;
 	let sender: ExtensionPort["sender"] = {
 		url: "chrome-extension://passky-id/index.html",
@@ -157,7 +160,11 @@ export function fakeExtension(tab: ExtensionTab | null = { id: 7, url: "https://
 		},
 		permissions: {
 			request: async ({ origins = [], permissions = [] }) => {
-				if (grant) [...origins, ...permissions].forEach((name) => granted.add(name));
+				if (grant) {
+					[...origins, ...permissions].forEach((name) => granted.add(name));
+					queueMicrotask(() => permissionsAdded.fire({ origins, permissions }));
+				}
+				if (popupCloses) return new Promise<boolean>(() => undefined);
 				return grant;
 			},
 			remove: async ({ origins = [], permissions = [] }) => {
@@ -165,6 +172,7 @@ export function fakeExtension(tab: ExtensionTab | null = { id: 7, url: "https://
 				return true;
 			},
 			contains: async ({ origins = [], permissions = [] }) => [...origins, ...permissions].every((name) => granted.has(name)),
+			onAdded: { addListener: permissionsAdded.addListener },
 		},
 		scripting: {
 			registerContentScripts: async (list) => {
@@ -195,6 +203,7 @@ export function fakeExtension(tab: ExtensionTab | null = { id: 7, url: "https://
 		granted,
 		offscreen,
 		denyPermissions: () => void (grant = false),
+		closePopupOnPrompt: () => void (popupCloses = true),
 		connectFrom: (name: string, from: ExtensionPort["sender"]) => {
 			const [near, far] = portPair(name, from);
 			connect.fire(far);

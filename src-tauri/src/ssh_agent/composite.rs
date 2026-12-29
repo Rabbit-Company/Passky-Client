@@ -6,7 +6,7 @@ use base64::engine::general_purpose::STANDARD_NO_PAD;
 use ed25519_dalek::Signer;
 use ml_dsa::{B32, ExpandedSigningKey, MlDsa44};
 use sha2::{Digest, Sha256, Sha512};
-use ssh_encoding::{Decode, Encode};
+use ssh_encoding::{Decode, Decoder, Encode};
 use zeroize::Zeroizing;
 
 use super::openssh::Opened;
@@ -47,16 +47,16 @@ pub fn load(text: &str, passphrase: &str) -> Option<CompositeKey> {
 /// The composite key in an opened container, checked against its public key: the private part holds the 32 byte
 /// ML-DSA-44 seed and the 32 byte Ed25519 seed.
 pub fn from_opened(opened: &Opened) -> Option<CompositeKey> {
-	let mut blob_reader = opened.blob.as_slice();
+	let mut blob_reader = Decoder::new(opened.blob.as_slice()).ok()?;
 	if String::decode(&mut blob_reader).ok()? != ALGORITHM {
 		return None;
 	}
 	let public = Vec::<u8>::decode(&mut blob_reader).ok()?;
-	if public.len() != PUBLIC_LENGTH || !blob_reader.is_empty() {
+	if public.len() != PUBLIC_LENGTH || !blob_reader.is_finished() {
 		return None;
 	}
 
-	let mut private = opened.section.as_slice();
+	let mut private = Decoder::new(opened.section.as_slice()).ok()?;
 	if String::decode(&mut private).ok()? != ALGORITHM
 		|| Vec::<u8>::decode(&mut private).ok()? != public
 	{
@@ -172,10 +172,10 @@ mod tests {
 
 		let first = key.sign(b"challenge").unwrap();
 		let second = key.sign(b"challenge").unwrap();
-		let mut reader = first.as_slice();
+		let mut reader = Decoder::new(first.as_slice()).unwrap();
 		assert_eq!(String::decode(&mut reader).unwrap(), ALGORITHM);
 		assert_eq!(Vec::<u8>::decode(&mut reader).unwrap().len(), 2420 + 64);
-		assert!(reader.is_empty());
+		assert!(reader.is_finished());
 		assert_ne!(first, second);
 
 		let _ = std::fs::remove_dir_all(folder);

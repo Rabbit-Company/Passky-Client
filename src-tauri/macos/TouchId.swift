@@ -1,4 +1,7 @@
-// Touch ID unlock for macOS.
+// Touch ID unlock for macOS, and Face ID or Touch ID unlock for iOS. Both
+// systems use this file the same way. Where the text below says Touch ID or
+// fingerprints, on an iPhone with Face ID it means Face ID and the enrolled
+// face.
 //
 // The vault keys are sealed to a P-256 key that lives in the Secure Enclave
 // and can only be used after a Touch ID match by one of the fingerprints that
@@ -88,6 +91,20 @@ public func passkyTouchIdStatus() -> Int32 {
 	}
 }
 
+/// 1: this device has Touch ID, 2: it has Face ID, 0: neither or another kind.
+@_cdecl("passky_biometry_kind")
+public func passkyBiometryKind() -> Int32 {
+	let context = LAContext()
+	defer { context.invalidate() }
+	var error: NSError?
+	_ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
+	switch context.biometryType {
+	case .touchID: return 1
+	case .faceID: return 2
+	default: return 0
+	}
+}
+
 /// Makes a new Secure Enclave key. Gives back its blob and its public key in
 /// X9.63 form. Making the key does not ask for Touch ID.
 @_cdecl("passky_touch_id_create")
@@ -106,7 +123,17 @@ public func passkyTouchIdCreate(
 	}
 
 	do {
-		let created = try SecureEnclave.P256.KeyAgreement.PrivateKey(accessControl: access)
+		#if targetEnvironment(simulator)
+			// The iOS Simulator can not tie a Secure Enclave key to Face ID
+			// ("not supported on iOS Simulator"). Simulator builds make a key
+			// without that, so Face ID unlock and AutoFill can be tried there.
+			// The Face ID check before every use stays. Builds for a real
+			// iPhone, iPad or Mac never contain this.
+			_ = access
+			let created = try SecureEnclave.P256.KeyAgreement.PrivateKey()
+		#else
+			let created = try SecureEnclave.P256.KeyAgreement.PrivateKey(accessControl: access)
+		#endif
 		output(created.dataRepresentation, key, keyLength)
 		output(created.publicKey.x963Representation, publicKey, publicKeyLength)
 		return Outcome.ok.rawValue

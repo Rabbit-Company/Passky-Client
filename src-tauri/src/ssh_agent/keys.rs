@@ -2,7 +2,7 @@ use rsa::sha2::Digest;
 use rsa::signature::SignatureEncoding;
 use rsa::signature::hazmat::PrehashSigner;
 use serde::Deserialize;
-use ssh_encoding::{Decode, Encode};
+use ssh_encoding::{Decode, Decoder, Encode};
 use ssh_key::private::{KeypairData, RsaKeypair};
 use ssh_key::{Algorithm, HashAlg, Mpint, PrivateKey, Signature};
 
@@ -67,7 +67,7 @@ pub fn load(input: &KeyInput) -> Option<AgentKey> {
 	} else {
 		opened.section.clone()
 	};
-	let mut reader = section.as_slice();
+	let mut reader = Decoder::new(section.as_slice()).ok()?;
 	let data = KeypairData::decode(&mut reader).ok()?;
 	let comment = String::decode(&mut reader).ok()?;
 	let private = PrivateKey::new(data, comment).ok()?;
@@ -87,17 +87,19 @@ pub fn load(input: &KeyInput) -> Option<AgentKey> {
 }
 
 fn rsa_private(keypair: &RsaKeypair) -> Result<rsa::PrivateKey, SignError> {
-	let int = |value: &Mpint| {
-		value
-			.as_positive_bytes()
-			.map(rsa::BoxedUint::from_be_slice_vartime)
-			.ok_or(SignError::Failed)
+	// An mpint is never negative since ssh-encoding 0.4, and zero is refused by the rsa crate.
+	let int = |value: &Mpint| -> Result<rsa::BoxedUint, SignError> {
+		match value.as_bytes() {
+			[] => Err(SignError::Failed),
+			bytes => Ok(rsa::BoxedUint::from_be_slice_vartime(bytes)),
+		}
 	};
-	let primes = vec![int(&keypair.private.p)?, int(&keypair.private.q)?];
+	let (public, private) = (keypair.public(), keypair.private());
+	let primes = vec![int(private.p())?, int(private.q())?];
 	rsa::PrivateKey::from_components(
-		int(&keypair.public.n)?,
-		int(&keypair.public.e)?,
-		int(&keypair.private.d)?,
+		int(public.n())?,
+		int(public.e())?,
+		int(private.d())?,
 		primes,
 	)
 	.map_err(|_| SignError::Failed)
@@ -196,9 +198,8 @@ pub mod tests {
 		let KeyData::Rsa(key) = public.key_data() else {
 			return signature::Verifier::verify(public.key_data(), data, signature).is_ok();
 		};
-		let int =
-			|value: &Mpint| rsa::BoxedUint::from_be_slice_vartime(value.as_positive_bytes().unwrap());
-		let key = rsa::PublicKey::new(int(&key.n), int(&key.e)).unwrap();
+		let int = |value: &Mpint| rsa::BoxedUint::from_be_slice_vartime(value.as_bytes());
+		let key = rsa::PublicKey::new(int(key.n()), int(key.e())).unwrap();
 		let Ok(parsed) = rsa::pkcs1v15::Signature::try_from(signature.as_bytes()) else {
 			return false;
 		};

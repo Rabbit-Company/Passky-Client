@@ -1,3 +1,4 @@
+import type { SavePasswordChannel } from "../ui/views/save-password.ts";
 import type { ErrorStore } from "../core/error-log.ts";
 import type { PasskeyChannel } from "../ui/views/passkey-approval.ts";
 import type { SecurityKeys } from "../core/account.ts";
@@ -8,6 +9,7 @@ import type { BrowserHelp, BrowserHelpAction } from "../extension/browser-help.t
 import type { CardFill } from "./fill-card.ts";
 import type { IdentityFill, IdentityFillOutcome } from "./fill-identity.ts";
 import type { KeyValueStore } from "./storage.ts";
+import type { BreachLookup } from "../core/breach.ts";
 
 export interface SessionStore {
 	load(): Promise<{ snapshot: unknown; lockAt: number } | null>;
@@ -61,7 +63,7 @@ export interface SshAgent {
 	setup(enable: boolean): Promise<SshAgentStatus>;
 }
 
-export type BiometricMethod = "fingerprint" | "windows-hello" | "touch-id" | "android";
+export type BiometricMethod = "fingerprint" | "windows-hello" | "touch-id" | "android" | "face-id" | "ios-touch-id";
 
 export interface BiometricStatus {
 	available: boolean;
@@ -121,6 +123,21 @@ export interface PasskeyProvider extends PermissionToggle {
 	remember(sites: string[]): Promise<void>;
 }
 
+/** A login or passkey the system lists for its website, so it can suggest Passky before Passky opens. */
+export interface CredentialIdentity {
+	kind: "password" | "passkey";
+	/** The entry it comes from. */
+	id: string;
+	domain: string;
+	userName: string;
+	credentialId?: string;
+	userHandle?: string;
+}
+
+export interface CredentialIdentities {
+	replace(identities: CredentialIdentity[]): Promise<void>;
+}
+
 export interface BackgroundClipboard extends PermissionToggle {
 	schedule(text: string, seconds: number): Promise<void>;
 }
@@ -138,11 +155,21 @@ export interface AutofillRequest {
 	domain: string | null;
 	/** The account field takes an email and not a username. */
 	asksEmail?: boolean;
+	/** iOS asks for a verification code (TOTP) and not for a login. */
+	oneTimeCode?: boolean;
+	/** The login the person tapped among the suggestions above the keyboard, by entry id. */
+	entryId?: string | null;
 }
 
 export interface AppAutofill {
 	request(): Promise<AutofillRequest | null>;
 	fill(username: string, password: string): Promise<void>;
+	/** Fills a verification code, where the system can take one. */
+	fillCode?(code: string): Promise<void>;
+	/** A login the system offers to keep in Passky. */
+	savePassword?(): Promise<SavePasswordChannel | null>;
+	/** Uses the session the app saved as it is: never starts a new one and never signs out. */
+	keepsSession?: boolean;
 	enabled(): Promise<boolean>;
 	setup(): Promise<void>;
 }
@@ -167,7 +194,11 @@ export interface Updater {
 export interface Platform {
 	name: "app" | "web" | "extension";
 	store: KeyValueStore;
-	copy(text: string): Promise<void>;
+	/**
+	 * Copies text. With `clearAfterSeconds` the text is a secret that Passky clears again: where the system can, it is
+	 * kept out of clipboard history and off other devices, and leaves the clipboard by itself after that time.
+	 */
+	copy(text: string, clearAfterSeconds?: number): Promise<void>;
 	clearClipboard(expected: string): Promise<void>;
 	backgroundClipboard: BackgroundClipboard | null;
 	openUrl(url: string): Promise<void>;
@@ -185,9 +216,22 @@ export interface Platform {
 	passkeyRequest: (() => Promise<PasskeyChannel | null>) | null;
 	windowControls: WindowControls | null;
 	passkeyProvider: PasskeyProvider | null;
+	credentialIdentities: CredentialIdentities | null;
+	/**
+	 * Takes the website updates about passkeys that the phone noted while the vault was closed, as the text the phone
+	 * wrote, and removes them. See src/core/passkey-signals.ts.
+	 */
+	passkeySignals: (() => Promise<string | null>) | null;
+	/** Asks Have I Been Pwned about passwords seen in data breaches, or null where the vault does not check them. */
+	breachLookup: BreachLookup | null;
 	ssoDetection: SsoDetection | null;
 	waitingPasskey: (() => Promise<WaitingPasskey | null>) | null;
 	updater: Updater | null;
 	/** Memory shared by every window, so the error log shows errors from all of them. */
 	errorStore: ErrorStore | null;
+	/**
+	 * Whether this build may sell Premium and redeem license keys. Apple allows neither in apps from the App Store, so
+	 * the iOS app, the Mac App Store app and the Safari extension only show the plan the account has.
+	 */
+	premiumSales: boolean;
 }

@@ -17,7 +17,8 @@ pub struct FoundUpdate {
 	pub current: String,
 	pub notes: Option<String>,
 	/// False where Passky can tell people about the update but should not
-	/// replace itself: a .deb or .rpm belongs to the system's package manager.
+	/// replace itself: a .deb or .rpm belongs to the system's package manager,
+	/// and a portable copy is replaced by unpacking the new download.
 	pub installable: bool,
 }
 
@@ -43,14 +44,14 @@ fn is_set(name: &str) -> bool {
 }
 
 pub fn supported() -> bool {
-	cfg!(all(feature = "updater", desktop))
-		&& crate::profile::directory().is_none()
-		&& !sandboxed(&is_set)
+	cfg!(all(feature = "updater", desktop)) && !crate::profile::test() && !sandboxed(&is_set)
 }
 
+/// A portable copy learns about the update but is not replaced: the update is an installer, which would install
+/// Passky on the computer the drive happens to be in.
 #[cfg_attr(not(all(feature = "updater", desktop)), allow(dead_code))]
 pub fn installable() -> bool {
-	replaces_itself(cfg!(target_os = "linux"), &is_set)
+	replaces_itself(cfg!(target_os = "linux"), &is_set) && !crate::profile::portable()
 }
 
 #[tauri::command]

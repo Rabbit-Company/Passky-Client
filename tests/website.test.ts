@@ -20,11 +20,13 @@ describe("hostname", () => {
 		["https://vault.passky.org/signin?x=1", "vault.passky.org"],
 		["Example.COM:8443/path", "example.com"],
 		["192.168.1.1", "192.168.1.1"],
+		["localhost", "localhost"],
+		["http://LocalHost:3000/login", "localhost"],
 	])("finds the host in %p", (input, expected) => {
 		expect(hostname(input)).toBe(expected);
 	});
 
-	test.each(["My-Bank", "localhost", "x'onerror='alert(1)'", "<img src=x>", "javascript:alert(1)", ""])("has none for %p", (input) => {
+	test.each(["My-Bank", "localhost-dev", "x'onerror='alert(1)'", "<img src=x>", "javascript:alert(1)", ""])("has none for %p", (input) => {
 		expect(hostname(input)).toBeNull();
 	});
 });
@@ -35,6 +37,10 @@ describe("websiteUrl", () => {
 		expect(websiteUrl("http://example.com:8080/a")).toBe("https://example.com:8080/a");
 		expect(websiteUrl("javascript:alert(1)")).toBeNull();
 		expect(websiteUrl("My Bank")).toBeNull();
+	});
+
+	test("opens sites on this computer without https, as they rarely have a certificate", () => {
+		expect(websiteUrl("localhost:3000/login")).toBe("http://localhost:3000/login");
 	});
 });
 

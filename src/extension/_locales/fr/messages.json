@@ -1,6 +1,7 @@
 {
 	"name": { "message": "Passky - Gestionnaire de mots de passe" },
 	"description": { "message": "Gestionnaire de mots de passe simple, moderne, open source et sécurisé." },
+	"commandFillLogin": { "message": "Remplir l'identifiant de ce site" },
 	"ssoSavePrompt": { "message": "Mémoriser la connexion avec $1 ?" },
 	"ssoSaveHint": { "message": "Gardez un rappel pour ce site sans enregistrer de mot de passe." },
 	"ssoSaveAction": { "message": "Enregistrer dans Passky" },
@@ -20,5 +21,7 @@
 	"loginUpdatePrompt": { "message": "Mettre à jour la connexion pour" },
 	"loginReviewUpdate": { "message": "Vérifier et mettre à jour" },
 	"cardSavePrompt": { "message": "Enregistrer cette carte dans Passky ?" },
-	"cardUpdatePrompt": { "message": "Mettre à jour cette carte dans Passky ?" }
+	"cardUpdatePrompt": { "message": "Mettre à jour cette carte dans Passky ?" },
+	"passkeyUpgraded": { "message": "Clé d'accès enregistrée dans Passky" },
+	"noticeClose": { "message": "Fermer" }
 }

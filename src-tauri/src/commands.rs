@@ -24,9 +24,17 @@ pub fn custom_title_bar() -> bool {
 	custom_title_bar_enabled()
 }
 
+/// Whether this build comes from Apple's App Store: the iOS app, or the Mac app, which only the App Store build runs in
+/// the sandbox. Apple allows no other way to buy Premium there.
+#[tauri::command]
+pub fn app_store() -> bool {
+	cfg!(target_os = "ios")
+		|| (cfg!(target_os = "macos") && std::env::var_os("APP_SANDBOX_CONTAINER_ID").is_some())
+}
+
 #[tauri::command]
 pub fn loopback_only() -> bool {
-	crate::profile::directory().is_some()
+	crate::profile::test()
 }
 
 #[tauri::command]

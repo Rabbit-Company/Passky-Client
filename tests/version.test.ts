@@ -2,7 +2,17 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { bumped, changelogPath, changelogPlaceholder, readVersionFiles, versionCode, versionsIn, type VersionFiles } from "../scripts/version.ts";
+import {
+	appleVersionFiles,
+	bumped,
+	bumpedApple,
+	changelogPath,
+	changelogPlaceholder,
+	readVersionFiles,
+	versionCode,
+	versionsIn,
+	type VersionFiles,
+} from "../scripts/version.ts";
 
 const root = join(import.meta.dir, "..");
 
@@ -38,6 +48,19 @@ describe("the app version", () => {
 });
 
 describe("bumping the version", () => {
+	test("sets the version of the iOS app and of each of its extensions", () => {
+		const root = join(import.meta.dir, "..");
+		const current = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version as string;
+		for (const path of appleVersionFiles) {
+			const text = readFileSync(join(root, path), "utf8");
+			expect(text).toContain(current);
+			const next = bumpedApple(text, "99.1.2");
+			expect(next).not.toContain(current);
+			expect(next.match(/99\.1\.2/g)?.length).toBe(path.endsWith(".yml") ? 6 : 2);
+		}
+		expect(() => bumpedApple("", "10.1")).toThrow();
+	});
+
 	const files: VersionFiles = {
 		packageJson: '{\n\t"name": "passky-client",\n\t"version": "10.0.0",\n\t"devDependencies": { "x": "1.0.0" }\n}\n',
 		cargoToml: '[package]\nname = "passky"\nversion = "10.0.0"\n\n[dependencies]\ntauri = { version = "2.13.0" }\n',

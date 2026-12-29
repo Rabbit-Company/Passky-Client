@@ -46,6 +46,12 @@ export interface ExtensionApi {
 	tabs: {
 		query(query: { active: boolean; currentWindow: boolean }): Promise<ExtensionTab[]>;
 		create(properties: { url: string }): Promise<unknown>;
+		/** Sends a message to the Passky scripts in a tab. Only the extension itself can send these. */
+		sendMessage?(tabId: number, message: unknown, options?: { frameId: number }): Promise<unknown>;
+	};
+	/** Keyboard shortcuts from the manifest. A browser without them leaves this out. */
+	commands?: {
+		onCommand: { addListener(listener: (command: string, tab?: ExtensionTab) => void): void };
 	};
 	runtime: {
 		getURL(path: string): string;
@@ -76,6 +82,7 @@ export interface ExtensionApi {
 		request(permissions: ExtensionPermissions): Promise<boolean>;
 		remove(permissions: ExtensionPermissions): Promise<boolean>;
 		contains(permissions: ExtensionPermissions): Promise<boolean>;
+		onAdded?: { addListener(listener: (permissions: ExtensionPermissions) => void): void };
 	};
 	scripting: {
 		registerContentScripts(

@@ -9,11 +9,14 @@ import { IdleTimer } from "../core/idle.ts";
 import { KdfPins } from "../core/kdf-pins.ts";
 import { VaultAnchors } from "../core/vault-anchors.ts";
 import { loadSettings, saveSettings } from "../core/settings.ts";
-import { nextPollDelay } from "../core/poll.ts";
+import { checkOnReturn, nextPollDelay } from "../core/poll.ts";
 import type { Platform } from "../platform/platform.ts";
 import { clearBackLayers, closeTopLayer } from "./back.ts";
 import { autofillPicker } from "./views/autofill-picker.ts";
+import { credentialIdentitiesOf } from "./credential-identities.ts";
+import { applySignalQueue } from "../core/passkey-signals.ts";
 import { passkeyApproval } from "./views/passkey-approval.ts";
+import { savePasswordView } from "./views/save-password.ts";
 import { showAgentPrompt } from "./components/agent-prompt.ts";
 import { titleBar } from "./components/title-bar.ts";
 import { blockContextMenu } from "./context-menu.ts";
@@ -93,6 +96,7 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 	let pendingSshKey = options.newSshKey ?? false;
 	const autofillRequest = (await platform.autofill?.request().catch(() => null)) ?? null;
 	const passkeyChannel = (await platform.passkeyRequest?.().catch(() => null)) ?? null;
+	const saveChannel = (await platform.autofill?.savePassword?.().catch(() => null)) ?? null;
 	const narrow = window.matchMedia(narrowQuery);
 	const availableHeight = () => root.clientHeight || window.innerHeight;
 	const fullHeights = new Map<AuthScreen, number>();
@@ -139,6 +143,38 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 		if (signature === passkeySites) return;
 		passkeySites = signature;
 		void provider.remember(sites).catch(() => undefined);
+	};
+
+	// Website updates about passkeys that the phone noted while the vault was closed.
+	let applyingSignals = false;
+	const syncSignals = () => {
+		const take = platform.passkeySignals;
+		const account = context.account;
+		if (!take || !account || account.locked || applyingSignals) return;
+		applyingSignals = true;
+		void applySignalQueue(account, take)
+			// The vault on screen shows the changed passkeys.
+			.then((changed) => {
+				if (changed > 0 && context.account === account && current.name === "main") context.show(current);
+			})
+			.catch((caught) => recordError(caught, { where: "Applying website updates about passkeys" }))
+			.finally(() => (applyingSignals = false));
+	};
+
+	// The system keeps this list while Passky is locked, so it can still suggest Passky. Signing out empties it.
+	let identities = "";
+	const syncIdentities = () => {
+		const store = platform.credentialIdentities;
+		const account = context.account;
+		if (!store || (account && account.locked)) return;
+
+		const list = account ? credentialIdentitiesOf(account.entries) : [];
+		const signature = JSON.stringify(list);
+		if (signature === identities) return;
+		identities = signature;
+		void store.replace(list).catch(() => {
+			identities = "";
+		});
 	};
 
 	const syncAgent = () => {
@@ -205,14 +241,18 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 		persist();
 		syncAgent();
 		syncPasskeySites();
+		syncIdentities();
 		void context.clipboard.clear();
 		context.show({ name: "locked" });
 	};
 
 	const clientKind = () => {
 		if (platform.name === "web") return "web";
-		if (platform.name === "extension") return /firefox/i.test(navigator.userAgent) ? "firefox-extension" : "chromium-extension";
+		if (platform.name === "extension")
+			return process.env.PASSKY_TARGET === "safari" ? "safari-extension" : /firefox/i.test(navigator.userAgent) ? "firefox-extension" : "chromium-extension";
 		if (/android/i.test(navigator.userAgent)) return "android";
+		// An iPad asks for desktop pages and says it is a Mac, but a Mac has no touch screen.
+		if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1)) return "ios";
 		if (/win/i.test(navigator.platform)) return "windows";
 		if (/mac/i.test(navigator.platform)) return "macos";
 		return "linux";
@@ -265,6 +305,7 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 					if (context.account !== account || account.locked) return;
 					persist();
 					syncPasskeySites();
+					syncIdentities();
 				};
 			if (account instanceof RestAccount && !account.locked) void account.reportClient(clientKind(), version).catch(() => undefined);
 			idle?.stop();
@@ -273,6 +314,7 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 			persist();
 			syncAgent();
 			syncPasskeySites();
+			syncIdentities();
 		},
 
 		show(screen: Screen) {
@@ -306,17 +348,21 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 			if (account) persist();
 			syncAgent();
 			syncPasskeySites();
+			syncIdentities();
+			if (screen.name === "main") syncSignals();
 
 			if (screen.name === "main")
 				replace(
 					root,
 					options.mainView
 						? options.mainView(context)
-						: passkeyChannel
-							? passkeyApproval(context, passkeyChannel)
-							: autofillRequest
-								? autofillPicker(context, autofillRequest)
-								: shell(context, screen.section, sections[screen.section](context)),
+						: saveChannel
+							? savePasswordView(context, saveChannel)
+							: passkeyChannel
+								? passkeyApproval(context, passkeyChannel)
+								: autofillRequest
+									? autofillPicker(context, autofillRequest)
+									: shell(context, screen.section, sections[screen.section](context)),
 				);
 			else renderAuth(screen.name);
 			if (screen.name === "main" && screen.section === "vault" && pendingSso && account && !account.locked) {
@@ -364,7 +410,7 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 
 		offerSecurityUpgrade() {
 			const account = context.account;
-			if (!account?.canUpgradeSecurity || passkeyChannel || autofillRequest || options.mainView || offeredUpgrade.has(account)) return;
+			if (!account?.canUpgradeSecurity || passkeyChannel || saveChannel || autofillRequest || options.mainView || offeredUpgrade.has(account)) return;
 
 			offeredUpgrade.add(account);
 			upgradeSecurity(context, true);
@@ -394,6 +440,8 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 	};
 
 	const renewInBackground = async (account: Account, ended: unknown) => {
+		// AutoFill keeps showing the vault it has. The app signs in again the next time it opens.
+		if (platform.autofill?.keepsSession) return;
 		// A revoked session was ended on purpose, so it takes the master password and second factor again.
 		if (sessionRevoked(ended)) return signInAgain(t("sessionRevokedElsewhere"));
 		let challenge: SignInChallenge | null;
@@ -423,10 +471,13 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 	};
 
 	let checking = false;
+	let lastCheck = 0;
 	const checkForChanges = async () => {
 		const account = context.account;
-		if (checking || !(account instanceof RestAccount) || account.locked || current.name !== "main") return;
+		// A hidden window checks again when it comes back, which saves battery and data on phones.
+		if (checking || document.visibilityState === "hidden" || !(account instanceof RestAccount) || account.locked || current.name !== "main") return;
 		checking = true;
+		lastCheck = Date.now();
 		try {
 			const changed = await account.checkForChanges();
 			if (changed && context.account === account && current.name === "main" && !document.querySelector("dialog[open]")) context.show(current);
@@ -437,6 +488,10 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 		}
 	};
 	const pollLater = () => setTimeout(() => void checkForChanges().finally(pollLater), nextPollDelay());
+	// Desktop windows stay visible behind other windows, so focus counts as coming back too.
+	const checkWhenBack = () => {
+		if (document.visibilityState === "visible" && checkOnReturn(lastCheck)) void checkForChanges();
+	};
 
 	const relayout = () => {
 		if (current.name === "main" || platform.compactOnly) return;
@@ -497,6 +552,8 @@ export async function startApp(root: HTMLElement, platform: Platform, version: s
 		document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && persist());
 		setInterval(persist, 15_000);
 	}
+	document.addEventListener("visibilitychange", checkWhenBack);
+	window.addEventListener("focus", checkWhenBack);
 	pollLater();
 
 	watchForUpdates(platform, context.settings);

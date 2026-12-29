@@ -177,6 +177,44 @@ describe.skipIf(serverMissing)("SSH keys", () => {
 		expect(root.textContent).not.toContain("no passphrase");
 	});
 
+	test("get a strong random passphrase from the generator settings, saved with the key", async () => {
+		const owner = await signedIn();
+		const dialog = await addKey("SSH key", { "key-name": "Generated passphrase key" });
+		const passphrase = dialog.querySelector<HTMLInputElement>("[name=passphrase]")!;
+		buttonNamed(dialog, "Generate a passphrase")!.click();
+		const first = passphrase.value;
+		// The default generator settings make 24 characters with letters, digits and symbols.
+		expect(first).toHaveLength(24);
+		expect(passphrase.type).toBe("text");
+		buttonNamed(dialog, "Generate a passphrase")!.click();
+		expect(passphrase.value).not.toBe(first);
+
+		buttonNamed(dialog, "Generate a new SSH key")!.click();
+		buttonNamed(dialog, "Generate")!.click();
+		await until(() => dialog.querySelector<HTMLTextAreaElement>("[name=private-key]")!.value.includes("OPENSSH"));
+		dialog.querySelector("form")!.requestSubmit();
+		await until(() => owner.entries.length === 1);
+		expect(owner.entries[0]!.password).toBe(passphrase.value);
+	});
+
+	test("are not saved with a passphrase changed after the key was made", async () => {
+		const owner = await signedIn();
+		const dialog = await addKey("SSH key", { "key-name": "Changed passphrase key", passphrase: "first phrase" });
+		buttonNamed(dialog, "Generate a new SSH key")!.click();
+		buttonNamed(dialog, "Generate")!.click();
+		await until(() => dialog.querySelector<HTMLTextAreaElement>("[name=private-key]")!.value.includes("OPENSSH"));
+
+		buttonNamed(dialog, "Generate a passphrase")!.click();
+		dialog.querySelector("form")!.requestSubmit();
+		await until(() => dialog.textContent?.includes("The key was made with another passphrase") === true);
+		expect(owner.entries).toHaveLength(0);
+
+		set(dialog, "[name=passphrase]", "first phrase");
+		dialog.querySelector("form")!.requestSubmit();
+		await until(() => owner.entries.length === 1);
+		expect(owner.entries[0]!.password).toBe("first phrase");
+	});
+
 	test("show the private key only after the master password", async () => {
 		const owner = await signedIn();
 		const key = await generateSshKey("laptop");
@@ -348,6 +386,9 @@ describe.skipIf(serverMissing)("generating a PGP key", () => {
 		expect(dialog.querySelector<HTMLSelectElement>("select[name=pgp-key-type]")!.value).toBe("mldsa87-ed448");
 		expect(dialog.querySelector<HTMLElement>("select[name=pgp-format]")!.closest("[hidden]")).not.toBeNull();
 		choose(dialog, "pgp-expires", "2");
+		buttonNamed(dialog, "Generate a passphrase")!.click();
+		// The generated one is replaced by the one typed, which the key is then protected with.
+		expect(dialog.querySelector<HTMLInputElement>("[name=pgp-passphrase]")!.value).toHaveLength(24);
 		set(dialog, "[name=pgp-passphrase]", "pgp passphrase");
 		buttonNamed(dialog, "Generate")!.click();
 

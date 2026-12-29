@@ -1,4 +1,4 @@
-import { generatePassword, type GeneratorOptions } from "../../core/generator.ts";
+import { generatedStrength, generateSecret, type GeneratorOptions } from "../../core/generator.ts";
 import { button } from "../components/button.ts";
 import { coloredPassword, generatorControls } from "../components/generator-controls.ts";
 import { strengthMeter } from "../components/visuals.ts";
@@ -52,10 +52,12 @@ export function generatorView(context: Context): HTMLElement {
 	const output = h("p", { class: "", attrs: { "aria-live": "polite" } });
 
 	const regenerate = () => {
-		password = generatePassword(options);
-		replace(output, coloredPassword(password));
-		output.className = cx("min-w-0 flex-1 font-mono leading-snug break-all select-all", fontFor(password.length));
-		meter.update(password);
+		password = generateSecret(options);
+		const passphrase = options.kind === "passphrase";
+		replace(output, coloredPassword(password, passphrase));
+		// A random password may break anywhere. A passphrase breaks between words and only splits a word that is wider than the line.
+		output.className = cx("min-w-0 flex-1 font-mono leading-snug select-all", passphrase ? "wrap-anywhere" : "break-all", fontFor(password.length));
+		meter.update(password, generatedStrength(options));
 	};
 
 	const controls = generatorControls(options, (next) => {

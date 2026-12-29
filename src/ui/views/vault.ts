@@ -1,18 +1,23 @@
 import { emptyEntry, knownEntryKind, validateEntry, type Entry, type StoredEntry } from "@rabbit-company/passky-api";
 
 import type { Account, VaultProblem } from "../../core/account.ts";
-import { generatePassword } from "../../core/generator.ts";
+import { generatedStrength, generateSecret } from "../../core/generator.ts";
 import { filterEntries, olderThan, passwordHealth, type HealthCheck, searchEntries, type VaultFilter } from "../../core/search.ts";
+import { breachCheckOn, breachScanRunning, scanBreaches, watchBreaches } from "../breaches.ts";
 import { imageFrom, readQrImage } from "../../core/qr-image.ts";
 import { otpCode, otpSuggestion, parseOtp } from "../../core/totp.ts";
 import { websiteUrl } from "../../core/website.ts";
 import { loginApps, withLoginApps } from "../../core/login-apps.ts";
 import { accountOf, LOGIN_EMAIL_MAX, loginAccount, withLoginAccount } from "../../core/login-email.ts";
 import { entryTitle, LOGIN_NAME_MAX, loginName, withLoginName } from "../../core/login-name.ts";
+import { passkeyLinks } from "../../core/login-passkeys.ts";
+import { daysLeft, deletedAt, passwordHistory, removedForGoodAt } from "../../core/item-history.ts";
+import { keepPasskey } from "../../core/passkey-signals.ts";
+import { readPasskey } from "../../core/passkey.ts";
 import { backLayer } from "../back.ts";
 import { button, setBusy } from "../components/button.ts";
 import { confirmDialog, openDialog } from "../components/dialog.ts";
-import { formError, inputClass, passwordField, selectField, textField, toggle } from "../components/fields.ts";
+import { formError, generateButton, inputClass, passwordField, selectField, textField, toggle } from "../components/fields.ts";
 import { scrollRow } from "../components/scroll-row.ts";
 import { metaLine } from "../components/meta.ts";
 import { readCard } from "../../core/cards.ts";
@@ -30,6 +35,7 @@ import { formatDate, formatDateTime } from "../dates.ts";
 import { cx, h, replace } from "../dom.ts";
 import { describeError, passwordCount, t } from "../i18n.ts";
 import { icon } from "../icons.ts";
+import { syncNote } from "../components/sync-note.ts";
 import { cardFillBlock, currentPage, fillButton, suggestionBlock, suggestions, type CurrentPage } from "./autofill.ts";
 import { editKeyItem, keyAvatar, keyDetail, keyLabel, sshPublicKeyFillBlock } from "./key-item.ts";
 import { shareEntry } from "./share-item.ts";
@@ -162,7 +168,17 @@ export function vaultView(context: Context): HTMLElement {
 			folderActions,
 		),
 		banner,
-		h("div", { class: "relative min-h-0 flex-1 overflow-y-auto" }, offer, cardOffer, identityOffer, sshOffer, suggested, list),
+		h(
+			"div",
+			{ class: "relative min-h-0 flex-1 overflow-y-auto" },
+			offer,
+			cardOffer,
+			identityOffer,
+			sshOffer,
+			suggested,
+			list,
+			syncNote(() => context.account?.syncedAt ?? null, "px-4 py-3"),
+		),
 	);
 	const detailPane = h("div", {
 		class: "relative min-h-0 flex-1 overflow-y-auto",
@@ -172,7 +188,9 @@ export function vaultView(context: Context): HTMLElement {
 	const wide = window.matchMedia("(min-width: 960px)");
 	let mounted = false;
 
-	const visible = () => searchEntries(filterEntries(account.entries, filter), query);
+	/** The items the current filter picks from: the ones in Recently deleted, or the ones in use. */
+	const pool = () => (filter.kind === "deleted" ? account.deletedEntries : account.entries);
+	const visible = () => searchEntries(filterEntries(pool(), filter, account.breaches), query);
 
 	const layout = () => {
 		if (mounted && !root.isConnected) return wide.removeEventListener("change", layout);
@@ -199,15 +217,18 @@ export function vaultView(context: Context): HTMLElement {
 	wide.addEventListener("change", layout);
 
 	const refresh = () => {
-		const gone = selectedId !== null && !account.entries.some((entry) => entry.id === selectedId);
 		if (filter.kind === "folder" && !account.folders.some((folder) => folder.name === (filter as { name: string }).name)) filter = { kind: "all" };
 		if (filter.kind === "favorites" && !account.entries.some((entry) => entry.favorite)) filter = { kind: "all" };
 		if (filter.kind === "type" && filterEntries(account.entries, filter).length === 0) filter = { kind: "all" };
+		if (filter.kind === "deleted" && account.deletedEntries.length === 0) filter = { kind: "all" };
+		// A restored item stays open, now among the items in use.
+		const gone = selectedId !== null && !pool().some((entry) => entry.id === selectedId);
 		// An item that is gone, such as one just deleted, closes its detail like the back button, so a narrow window
 		// shows the list again instead of the empty detail pane.
 		if (gone) return select(null);
 		renderList();
 		renderDetail();
+		scanBreaches(context);
 	};
 
 	const setFilter = (next: VaultFilter) => {
@@ -235,7 +256,17 @@ export function vaultView(context: Context): HTMLElement {
 			amount: number,
 			active: boolean,
 			next: VaultFilter,
-			iconName?: "star" | "folder" | "command-line" | "envelope" | "exclamation-triangle" | "finger-print" | "document-text" | "credit-card" | "identification",
+			iconName?:
+				| "star"
+				| "folder"
+				| "command-line"
+				| "envelope"
+				| "exclamation-triangle"
+				| "finger-print"
+				| "document-text"
+				| "credit-card"
+				| "identification"
+				| "trash",
 		) =>
 			h(
 				"button",
@@ -251,7 +282,7 @@ export function vaultView(context: Context): HTMLElement {
 					on: {
 						click: () => setFilter(next),
 						dragover: (event) => {
-							if (next.kind === "type" || !event.dataTransfer?.types.includes(entryType)) return;
+							if (next.kind === "type" || next.kind === "deleted" || !event.dataTransfer?.types.includes(entryType)) return;
 							event.preventDefault();
 							event.dataTransfer.dropEffect = "move";
 							(event.currentTarget as HTMLElement).classList.add("ring-2", "ring-indigo-500");
@@ -260,7 +291,7 @@ export function vaultView(context: Context): HTMLElement {
 						drop: (event) => {
 							(event.currentTarget as HTMLElement).classList.remove("ring-2", "ring-indigo-500");
 							const id = Number(event.dataTransfer?.getData(entryType));
-							if (!Number.isSafeInteger(id) || id < 1) return;
+							if (next.kind === "type" || next.kind === "deleted" || !Number.isSafeInteger(id) || id < 1) return;
 							event.preventDefault();
 							void dropEntry(id, next);
 						},
@@ -286,7 +317,8 @@ export function vaultView(context: Context): HTMLElement {
 		const notes = account.entries.filter((entry) => entry.kind === "note" && !isSsoEntry(entry)).length;
 		const cards = account.entries.filter((entry) => entry.kind === "card").length;
 		const identities = account.entries.filter((entry) => entry.kind === "identity").length;
-		const show = account.supportsEntryFields && account.entries.length > 0;
+		const deleted = account.deletedEntries.length;
+		const show = account.supportsEntryFields && (account.entries.length > 0 || deleted > 0);
 
 		filters.hidden = !show;
 		if (!show) return replace(filters);
@@ -322,13 +354,7 @@ export function vaultView(context: Context): HTMLElement {
 				? chip(t("identities"), identities, filter.kind === "type" && filter.type === "identity", { kind: "type", type: "identity" }, "identification")
 				: null,
 			filter.kind === "check"
-				? chip(
-						t(filter.check === "weak" ? "weakPasswords" : filter.check === "reused" ? "reusedPasswords" : "oldPasswords"),
-						filterEntries(account.entries, filter).length,
-						true,
-						filter,
-						"exclamation-triangle",
-					)
+				? chip(t(healthLabels[filter.check]), filterEntries(account.entries, filter, account.breaches).length, true, filter, "exclamation-triangle")
 				: null,
 			folders.map((folder) =>
 				chip(folder.name, folder.count, filter.kind === "folder" && filter.name === folder.name, { kind: "folder", name: folder.name }, "folder"),
@@ -338,6 +364,7 @@ export function vaultView(context: Context): HTMLElement {
 						kind: "unfiled",
 					})
 				: null,
+			deleted > 0 ? chip(t("recentlyDeleted"), deleted, filter.kind === "deleted", { kind: "deleted" }, "trash") : null,
 			newFolder,
 		);
 		filters.querySelector("[aria-selected=true]")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
@@ -372,7 +399,15 @@ export function vaultView(context: Context): HTMLElement {
 							onClick: () => removeFolder(context, current.name, refresh),
 						}),
 					)
-				: null,
+				: current.kind === "deleted"
+					? button({
+							label: t("emptyDeleted"),
+							icon: "trash",
+							variant: "danger-ghost",
+							size: "sm",
+							onClick: () => emptyDeleted(context, refresh),
+						})
+					: null,
 		);
 		count.textContent = passwordCount(filter.kind === "all" && !query ? account.entries.length : shown);
 	}
@@ -388,6 +423,7 @@ export function vaultView(context: Context): HTMLElement {
 		replace(
 			banner,
 			vaultProblemNotice(account, refresh),
+			fullWithDeleted(context, refresh),
 			account.damaged.length > 0
 				? h(
 						"div",
@@ -400,7 +436,7 @@ export function vaultView(context: Context): HTMLElement {
 				: null,
 		);
 
-		if (account.entries.length === 0) return replace(list, emptyState(context, refresh));
+		if (filter.kind !== "deleted" && account.entries.length === 0) return replace(list, emptyState(context, refresh));
 		if (results.length === 0) {
 			const clear = () => {
 				search.value = "";
@@ -416,14 +452,30 @@ export function vaultView(context: Context): HTMLElement {
 			);
 		}
 
+		const links = passkeyLinks(account.entries);
 		replace(
 			list,
-			results.map((entry) => entryRow(context, entry, entry.id === selectedId, () => select(entry.id))),
+			results.map((entry) =>
+				filter.kind === "deleted"
+					? entryRow(context, entry, entry.id === selectedId, () => select(entry.id), false, true)
+					: entryRow(context, entry, entry.id === selectedId, () => select(entry.id), links.passkeysOf(entry.id).length > 0),
+			),
 		);
 	}
 
 	function renderDetail(): void {
 		const entry = account.entries.find((candidate) => candidate.id === selectedId);
+		const deleted = filter.kind === "deleted" ? account.deletedEntries.find((candidate) => candidate.id === selectedId) : undefined;
+		if (deleted) {
+			return replace(
+				detailPane,
+				deletedDetail(context, deleted, {
+					back: () => select(null),
+					restore: () => void restoreEntry(context, deleted, refresh),
+					remove: () => removeForGood(context, deleted, refresh),
+				}),
+			);
+		}
 
 		replace(
 			detailPane,
@@ -457,10 +509,20 @@ export function vaultView(context: Context): HTMLElement {
 							}
 						},
 						openFolder: (name) => setFilter({ kind: "folder", name }),
+						openEntry: (id) => select(id),
 						move: () => chooseFolder(context, entry, refresh),
+						clearHistory: () => clearHistory(context, entry, refresh),
+						keepPasskey: async () => {
+							try {
+								await account.update(entry.id, { ...entry, data: keepPasskey(entry.data) });
+								refresh();
+							} catch (caught) {
+								toast(describeError(caught), "error");
+							}
+						},
 						share: account.supportsSharing && entry.kind !== "passkey" ? () => void shareEntry(context, entry) : undefined,
 					})
-				: securityOverview(account.entries, context.settings.passwordAgeMonths, (check) =>
+				: securityOverview(context, account.entries, context.settings.passwordAgeMonths, (check) =>
 						setFilter({
 							kind: "check",
 							check,
@@ -501,8 +563,29 @@ export function vaultView(context: Context): HTMLElement {
 	};
 	document.addEventListener("keydown", shortcut);
 
+	// Breach results come in one by one, so only the parts that show them are drawn again.
+	let shownBreach = -1;
+	const selectedBreach = () => {
+		const entry = account.entries.find((candidate) => candidate.id === selectedId);
+		return entry?.password ? (account.breaches.get(entry.password) ?? 0) : 0;
+	};
+	const stopWatching = watchBreaches(account, () => {
+		if (mounted && !root.isConnected) return stopWatching();
+		if (filter.kind === "check" && filter.check === "breached") renderList();
+		const seen = selectedBreach();
+		if (selectedId === null || seen !== shownBreach) renderDetail();
+		shownBreach = seen;
+	});
+	// The first refresh also starts the check, so the vault listens before it.
 	refresh();
 	layout();
+
+	void account
+		.removeExpired()
+		.then((removed) => {
+			if (removed > 0 && root.isConnected) refresh();
+		})
+		.catch(() => undefined);
 	void context.platform
 		.waitingPasskey?.()
 		.then((waiting) => {
@@ -574,10 +657,20 @@ function noResults(title: string, text: string, iconName: "magnifying-glass" | "
 	);
 }
 
-function securityOverview(entries: readonly StoredEntry[], ageMonths: number, open: (check: HealthCheck) => void): HTMLElement {
-	const health = passwordHealth(entries, ageMonths);
+const healthLabels = {
+	weak: "weakPasswords",
+	reused: "reusedPasswords",
+	old: "oldPasswords",
+	breached: "breachedPasswords",
+} as const satisfies Record<HealthCheck, string>;
+
+function securityOverview(context: Context, entries: readonly StoredEntry[], ageMonths: number, open: (check: HealthCheck) => void): HTMLElement {
+	const account = context.account!;
+	const health = passwordHealth(entries, ageMonths, Date.now(), account.breaches);
 	const logins = entries.filter((entry) => entry.kind === "login" && entry.password).length;
-	const healthy = health.weak.size === 0 && health.reused.size === 0 && health.old.size === 0;
+	const breachCheck = breachCheckOn(context);
+	const checking = breachCheck && breachScanRunning(account);
+	const healthy = health.weak.size === 0 && health.reused.size === 0 && health.old.size === 0 && health.breached.size === 0;
 
 	const line = (check: HealthCheck, label: string, amount: number) =>
 		h(
@@ -640,9 +733,29 @@ function securityOverview(entries: readonly StoredEntry[], ageMonths: number, op
 				line("weak", t("weakPasswords"), health.weak.size),
 				line("reused", t("reusedPasswords"), health.reused.size),
 				ageMonths > 0 ? line("old", t("oldPasswords"), health.old.size) : null,
+				breachCheck ? line("breached", t("breachedPasswords"), health.breached.size) : null,
 			),
+			checking
+				? h(
+						"p",
+						{ class: "border-t border-gray-200 px-4 py-2 text-xs text-gray-500 dark:border-white/5 dark:text-gray-400", attrs: { role: "status" } },
+						t("breachChecking"),
+					)
+				: null,
 		),
 		h("p", { class: "text-sm text-gray-400 dark:text-gray-500" }, t("selectEntry")),
+	);
+}
+
+/** Says that the password of a login was seen in data breaches. */
+function breachNotice(context: Context, entry: StoredEntry): HTMLElement | null {
+	const seen = breachCheckOn(context) && entry.password ? (context.account?.breaches.get(entry.password) ?? 0) : 0;
+	if (seen === 0) return null;
+	return h(
+		"div",
+		{ class: "flex gap-3 rounded-xl bg-red-50 p-3 text-sm text-red-800 dark:bg-red-500/10 dark:text-red-300", attrs: { "data-breached": "" } },
+		icon("exclamation-triangle", "size-5 shrink-0"),
+		t("passwordBreached", { count: seen.toLocaleString() }),
 	);
 }
 
@@ -705,7 +818,7 @@ export function itemSubline(entry: Entry, className: string): HTMLElement {
 	return h("p", { class: cx("truncate", className) }, itemSubtitle(entry));
 }
 
-function entryRow(context: Context, entry: StoredEntry, selected: boolean, onSelect: () => void): HTMLElement {
+function entryRow(context: Context, entry: StoredEntry, selected: boolean, onSelect: () => void, hasPasskey = false, deleted = false): HTMLElement {
 	const passkey = entry.kind === "passkey";
 	const keyItem = isKeyItem(entry.kind);
 	const title = entryTitle(entry);
@@ -732,7 +845,7 @@ function entryRow(context: Context, entry: StoredEntry, selected: boolean, onSel
 		"li",
 		{
 			class: cx("group flex items-center gap-1 pr-2", selected ? "bg-indigo-50 dark:bg-indigo-500/10" : "hover:bg-gray-50 dark:hover:bg-white/5"),
-			draggable: context.account!.supportsEntryFields,
+			draggable: context.account!.supportsEntryFields && !deleted,
 			on: {
 				dragstart: (event) => {
 					event.dataTransfer?.setData(entryType, String(entry.id));
@@ -758,8 +871,22 @@ function entryRow(context: Context, entry: StoredEntry, selected: boolean, onSel
 					h("span", { class: "truncate" }, title),
 					entry.favorite ? icon("star", "size-3.5 shrink-0 fill-amber-400 text-amber-400") : null,
 					entry.otp ? icon("clock", "size-3.5 shrink-0 text-gray-400") : null,
+					hasPasskey ? icon("finger-print", "size-3.5 shrink-0 text-gray-400") : null,
+					passkey && readPasskey(entry.data)?.siteRemovedAt
+						? h(
+								"span",
+								{ title: t("passkeySiteRemovedShort"), attrs: { "aria-label": t("passkeySiteRemovedShort") } },
+								icon("exclamation-triangle", "size-3.5 shrink-0 text-amber-500"),
+							)
+						: null,
 				),
-				itemSubline(entry, "text-sm text-gray-500 dark:text-gray-400"),
+				deleted
+					? h(
+							"p",
+							{ class: "truncate text-sm text-gray-500 dark:text-gray-400" },
+							t("deletedDaysLeft", { count: daysLeft(deletedAt(entry.data) ?? Date.now()) }),
+						)
+					: itemSubline(entry, "text-sm text-gray-500 dark:text-gray-400"),
 			),
 		),
 		h(
@@ -767,7 +894,7 @@ function entryRow(context: Context, entry: StoredEntry, selected: boolean, onSel
 			{
 				class: "flex shrink-0 opacity-100 transition-opacity lg:opacity-0 lg:group-focus-within:opacity-100 lg:group-hover:opacity-100",
 			},
-			["note", "card", "identity"].includes(entry.kind) || !knownEntryKind(entry.kind)
+			deleted || ["note", "card", "identity"].includes(entry.kind) || !knownEntryKind(entry.kind)
 				? null
 				: passkey
 					? entry.username
@@ -922,8 +1049,14 @@ export interface DetailActions {
 	favorite?: () => void;
 	forgetApp?: (app: string) => void;
 	openFolder?: (name: string) => void;
+	/** Opens another item, such as the passkey of a login. */
+	openEntry?: (id: number) => void;
 	move?: () => void;
 	share?: () => void;
+	/** Forgets the earlier passwords of a login, after asking. */
+	clearHistory?: () => void;
+	/** Takes away the mark of a passkey the website said it no longer accepts. */
+	keepPasskey?: () => void;
 	standalone?: boolean;
 }
 
@@ -938,6 +1071,49 @@ export function detailBack(actions: DetailActions): HTMLElement {
 			size: "sm",
 			onClick: actions.back,
 		}),
+	);
+}
+
+/** The passkeys of a login, or the logins of a passkey, each as a row that opens it. */
+export function linkedItems(context: Context, entry: StoredEntry, actions: DetailActions): HTMLElement | null {
+	const open = actions.openEntry;
+	if (!open || (entry.kind !== "login" && entry.kind !== "passkey")) return null;
+	const entries = context.account!.entries;
+	const links = passkeyLinks(entries);
+	const ids = entry.kind === "login" ? links.passkeysOf(entry.id) : links.loginsOf(entry.id);
+	const items = ids.map((id) => entries.find((candidate) => candidate.id === id)).filter((item): item is StoredEntry => item !== undefined);
+	if (items.length === 0) return null;
+
+	return h(
+		"div",
+		{ class: "rounded-xl bg-white px-4 py-3 shadow-xs ring-1 ring-gray-900/10 ring-inset dark:bg-white/5 dark:shadow-none dark:ring-0" },
+		h("p", { class: "text-xs font-medium text-gray-500 dark:text-gray-400" }, t(entry.kind === "login" ? "linkedPasskey" : "linkedLogin")),
+		h(
+			"ul",
+			{ class: "mt-1 space-y-1" },
+			items.map((item) =>
+				h(
+					"li",
+					{},
+					h(
+						"button",
+						{
+							type: "button",
+							class: "-mx-2 flex w-[calc(100%+1rem)] min-w-0 items-center gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-gray-50 dark:hover:bg-white/5",
+							on: { click: () => open(item.id) },
+						},
+						itemAvatar(context, item),
+						h(
+							"div",
+							{ class: "min-w-0 flex-1" },
+							h("p", { class: "truncate text-sm font-semibold" }, entryTitle(item)),
+							itemSubline(item, "text-xs text-gray-500 dark:text-gray-400"),
+						),
+						icon("chevron-right", "size-4 shrink-0 text-gray-400"),
+					),
+				),
+			),
+		),
 	);
 }
 
@@ -1072,6 +1248,7 @@ export function entryDetail(context: Context, entry: StoredEntry, current: Curre
 		h(
 			"div",
 			{ class: "mt-8 space-y-3" },
+			breachNotice(context, entry),
 			olderThan(entry.passwordChangedAt, context.settings.passwordAgeMonths)
 				? h(
 						"div",
@@ -1086,7 +1263,9 @@ export function entryDetail(context: Context, entry: StoredEntry, current: Curre
 			username ? detailField(context, t("username"), username) : null,
 			email ? detailField(context, t("email"), email) : null,
 			detailField(context, t("password"), entry.password, { secret: true }),
+			passwordHistoryPanel(context, entry, actions),
 			entry.otp ? otpPanel(context, entry.otp) : null,
+			linkedItems(context, entry, actions),
 			customFieldRows(context, entry),
 			entry.message ? detailField(context, t("note"), entry.message, { multiline: true }) : null,
 			appsField(entry, actions),
@@ -1275,16 +1454,7 @@ export function editEntry(
 		showOptional: false,
 		maxLength: LOGIN_EMAIL_MAX,
 	});
-	const generate = h(
-		"button",
-		{
-			type: "button",
-			title: t("generate"),
-			class: "rounded-md p-1.5 text-gray-400 hover:text-indigo-600 dark:hover:text-indigo-400",
-			attrs: { "aria-label": t("generate") },
-		},
-		icon("sparkles", "size-5"),
-	);
+	const generate = generateButton();
 	const password = passwordField({
 		label: t("password"),
 		name: "entry-password",
@@ -1367,9 +1537,9 @@ export function editEntry(
 
 	let generatorOptions = { ...context.settings.generator };
 	const applyGenerated = () => {
-		password.input.value = generatePassword(generatorOptions);
+		password.input.value = generateSecret(generatorOptions);
 		password.reveal(true);
-		meter.update(password.input.value);
+		meter.update(password.input.value, generatedStrength(generatorOptions));
 	};
 	const controls = generatorControls(generatorOptions, (next) => {
 		generatorOptions = next;
@@ -1657,10 +1827,31 @@ function removeFolder(context: Context, folder: string, done: () => void): void 
 	});
 }
 
+/**
+ * Moves the item to Recently deleted, with Undo in the message. Where it can not wait there, it asks first and deletes
+ * it for good.
+ */
 function removeEntry(context: Context, entry: StoredEntry, done: () => void): void {
+	const account = context.account!;
+	if (!account.canMoveToDeleted(entry)) return removeForGood(context, entry, done);
+
+	void (async () => {
+		try {
+			await account.moveToDeleted(entry.id);
+		} catch (caught) {
+			return toast(describeError(caught), "error");
+		}
+		done();
+		toast(t("movedToDeleted"), "success", 6000, { label: t("undo"), run: () => void restoreEntry(context, entry, done) });
+	})();
+}
+
+/** Asks first, then deletes the item for good. */
+function removeForGood(context: Context, entry: StoredEntry, done: () => void): void {
+	const waiting = deletedAt(entry.data) !== null;
 	confirmDialog({
-		title: t(isSsoEntry(entry) ? "deleteSsoTitle" : "deleteEntryTitle"),
-		text: t("deleteEntryText", { website: entryTitle(entry) }),
+		title: waiting ? t("deleteForGoodTitle") : t(isSsoEntry(entry) ? "deleteSsoTitle" : "deleteEntryTitle"),
+		text: t(waiting ? "deleteForGoodText" : "deleteEntryText", { website: entryTitle(entry) }),
 		confirm: t("delete"),
 		danger: true,
 		icon: "trash",
@@ -1673,6 +1864,181 @@ function removeEntry(context: Context, entry: StoredEntry, done: () => void): vo
 			done();
 		},
 	});
+}
+
+function clearHistory(context: Context, entry: StoredEntry, done: () => void): void {
+	confirmDialog({
+		title: t("clearHistoryTitle"),
+		text: t("clearHistoryText", { website: entryTitle(entry) }),
+		confirm: t("clearHistory"),
+		danger: true,
+		icon: "clock",
+		onConfirm: async () => {
+			try {
+				await context.account!.clearPasswordHistory(entry.id);
+			} catch (caught) {
+				throw new Error(describeError(caught));
+			}
+			done();
+			toast(t("historyCleared"));
+		},
+	});
+}
+
+async function restoreEntry(context: Context, entry: StoredEntry, done: () => void): Promise<void> {
+	try {
+		await context.account!.restoreDeleted(entry.id);
+	} catch (caught) {
+		return toast(describeError(caught), "error");
+	}
+	done();
+	toast(t("restored"));
+}
+
+function emptyDeleted(context: Context, done: () => void): void {
+	confirmDialog({
+		title: t("emptyDeletedTitle"),
+		text: t("emptyDeletedText", { count: context.account!.deletedEntries.length }),
+		confirm: t("emptyDeleted"),
+		danger: true,
+		icon: "trash",
+		onConfirm: async () => {
+			try {
+				await context.account!.emptyDeleted();
+			} catch (caught) {
+				throw new Error(describeError(caught));
+			}
+			done();
+			toast(t("deletedEmptied"));
+		},
+	});
+}
+
+/** Shown when the plan's limit is reached while items wait in Recently deleted, since those still count. */
+function fullWithDeleted(context: Context, done: () => void): HTMLElement | null {
+	const account = context.account!;
+	const limit = account.profile.maxPasswords;
+	if (limit === null || account.deletedEntries.length === 0 || account.storedCount < limit) return null;
+
+	return h(
+		"div",
+		{ class: "m-4 flex gap-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300" },
+		icon("exclamation-triangle", "size-5 shrink-0"),
+		h(
+			"div",
+			{ class: "min-w-0 flex-1" },
+			h("p", {}, t("vaultFullDeleted", { count: account.deletedEntries.length })),
+			h(
+				"div",
+				{ class: "mt-2" },
+				button({ label: t("emptyDeleted"), icon: "trash", variant: "secondary", size: "sm", onClick: () => emptyDeleted(context, done) }),
+			),
+		),
+	);
+}
+
+/** An item in Recently deleted. It shows only what tells the items apart, and offers to restore it or delete it now. */
+function deletedDetail(context: Context, entry: StoredEntry, actions: { back: () => void; restore: () => void; remove: () => void }): HTMLElement {
+	const at = deletedAt(entry.data) ?? Date.now();
+
+	return h(
+		"article",
+		{ class: "mx-auto max-w-2xl p-4 sm:p-8" },
+		detailBack(actions),
+		h(
+			"header",
+			{ class: "flex min-w-0 items-center gap-4" },
+			itemAvatar(context, entry, "size-14"),
+			h(
+				"div",
+				{ class: "min-w-0 flex-1" },
+				h("h2", { class: "truncate text-xl font-bold tracking-tight" }, entryTitle(entry)),
+				itemSubline(entry, "mt-0.5 text-sm text-gray-500 dark:text-gray-400"),
+			),
+		),
+		h(
+			"div",
+			{ class: "mt-8 space-y-3" },
+			h(
+				"div",
+				{
+					class: "flex gap-3 rounded-xl bg-gray-50 p-4 text-sm text-gray-700 ring-1 ring-gray-900/5 ring-inset dark:bg-white/5 dark:text-gray-300 dark:ring-0",
+				},
+				icon("trash", "size-5 shrink-0 text-gray-400"),
+				h(
+					"div",
+					{ class: "space-y-1" },
+					h("p", { class: "font-medium text-gray-900 dark:text-white" }, t("deletedOn", { date: formatDateTime(new Date(at).toISOString()) })),
+					h("p", {}, t("deletedInfo", { date: formatDate(new Date(removedForGoodAt(at)).toISOString()) })),
+				),
+			),
+			h(
+				"div",
+				{ class: "flex flex-wrap gap-2" },
+				button({ label: t("restore"), icon: "arrow-uturn-left", variant: "primary", onClick: actions.restore }),
+				button({ label: t("deleteNow"), icon: "trash", variant: "danger-ghost", onClick: actions.remove }),
+			),
+		),
+	);
+}
+
+/** The earlier passwords of a login, folded away until asked for. */
+function passwordHistoryPanel(context: Context, entry: StoredEntry, actions: DetailActions): HTMLElement | null {
+	const history = passwordHistory(entry.data);
+	if (history.length === 0) return null;
+
+	const rows = history.map((old) => {
+		let revealed = false;
+		const text = h("p", { class: "min-w-0 truncate font-mono text-sm" });
+		const reveal = h("button", {
+			type: "button",
+			class: "rounded-md p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10 dark:hover:text-white",
+			on: {
+				click: () => {
+					revealed = !revealed;
+					render();
+				},
+			},
+		});
+		const render = () => {
+			text.textContent = revealed ? old.password : "•".repeat(Math.min(Math.max(old.password.length, 8), 24));
+			reveal.title = revealed ? t("hide") : t("show");
+			reveal.setAttribute("aria-label", reveal.title);
+			replace(reveal, icon(revealed ? "eye-slash" : "eye", "size-4"));
+		};
+		render();
+
+		return h(
+			"li",
+			{ class: "flex items-center gap-1 py-1.5" },
+			h(
+				"div",
+				{ class: "min-w-0 flex-1" },
+				text,
+				h("p", { class: "text-xs text-gray-500 dark:text-gray-400" }, t("passwordReplaced", { date: formatDateTime(old.replacedAt) })),
+			),
+			reveal,
+			copyButton(context, t("oldPassword"), () => old.password),
+		);
+	});
+
+	return h(
+		"details",
+		{
+			class: "group rounded-xl bg-white px-4 py-3 shadow-xs ring-1 ring-gray-900/10 ring-inset dark:bg-white/5 dark:shadow-none dark:ring-0",
+			attrs: { "data-password-history": "" },
+		},
+		h(
+			"summary",
+			{ class: "flex cursor-pointer list-none items-center gap-2 text-xs font-medium text-gray-500 dark:text-gray-400 [&::-webkit-details-marker]:hidden" },
+			h("span", { class: "flex-1" }, t("passwordHistory", { count: history.length })),
+			icon("chevron-down", "size-4 transition-transform group-open:rotate-180"),
+		),
+		h("ul", { class: "mt-1 divide-y divide-gray-100 dark:divide-white/5" }, rows),
+		actions.clearHistory
+			? h("div", { class: "mt-2 flex justify-end" }, button({ label: t("clearHistory"), variant: "danger-ghost", size: "sm", onClick: actions.clearHistory }))
+			: null,
+	);
 }
 
 /** What the check of the vault found, in the words shown to the person. */

@@ -1,3 +1,4 @@
+import { forgetBreaches } from "../breaches.ts";
 import type { SecurityKeyInfo } from "../../core/account.ts";
 import { RestAccount } from "../../core/rest-account.ts";
 import type {
@@ -690,9 +691,6 @@ function securitySection(context: Context, rerender: () => void): HTMLElement {
 			}),
 		}),
 		context.platform.biometrics ? fingerprintRow(context, context.platform.biometrics) : null,
-		context.platform.passkeyProvider ? passkeyProviderRow(context.platform.passkeyProvider) : null,
-		context.platform.ssoDetection ? ssoDetectionRow(context.platform.ssoDetection) : null,
-		context.platform.autofill ? autofillServiceRow(context.platform.autofill) : null,
 		row({
 			icon: "device-phone-mobile",
 			title: t("authenticatorApp"),
@@ -1064,18 +1062,106 @@ function refocus(scope: HTMLElement, control: string | null): void {
 	scope.querySelector<HTMLElement>(`[name="${escaped}"], [aria-label="${escaped}"]:not([role=radiogroup])`)?.focus();
 }
 
-function preferencesSection(context: Context): HTMLElement {
+/**
+ * A group of preferences that draws itself again after a change, keeping the focus, while the rest of the page stays.
+ * Returns null when the group has nothing to show here.
+ */
+function preferenceGroup(context: Context, title: string, rows: (update: (changes: Partial<Settings>) => void) => Child[]): HTMLElement | null {
+	const build = () => {
+		const shown = rows(update).filter((child) => child !== null && child !== undefined && child !== false);
+		return shown.length > 0 ? group(title, "normal", ...shown) : null;
+	};
 	const update = (changes: Partial<Settings>) =>
 		void context.updateSettings(changes).then(() => {
+			if (!section) return;
 			const control = focusedControl(section);
-			const next = preferencesSection(context);
+			const next = build()!;
 			section.replaceWith(next);
+			section = next;
 			refocus(next, control);
 		});
+	let section = build();
+	return section;
+}
 
-	const section = group(
-		t("appearance"),
-		"normal",
+function vaultSection(context: Context): HTMLElement | null {
+	return preferenceGroup(context, t("vault"), (update) => [
+		row({
+			icon: "lock-closed",
+			title: t("autoLock"),
+			action: compactSelect(
+				t("autoLock"),
+				"autolock",
+				context.settings.autoLockMinutes,
+				autoLockOptions.map((minutes) => ({
+					value: minutes,
+					label: plural(minutes, "minute", "minutes"),
+				})),
+				(autoLockMinutes) => update({ autoLockMinutes }),
+			),
+		}),
+		row({
+			icon: "clipboard-document",
+			title: t("clipboardClear"),
+			action: compactSelect(
+				t("clipboardClear"),
+				"clipboard",
+				context.settings.clipboardClearSeconds,
+				clipboardClearOptions.map((seconds) => ({
+					value: seconds,
+					label: t("seconds", { count: seconds }),
+				})),
+				(clipboardClearSeconds) => update({ clipboardClearSeconds }),
+			),
+		}),
+		context.platform.backgroundClipboard ? backgroundClipboardRow(context.platform.backgroundClipboard) : null,
+	]);
+}
+
+function securityCheckSection(context: Context): HTMLElement | null {
+	return preferenceGroup(context, t("securityCheck"), (update) => [
+		row({
+			icon: "arrow-path",
+			title: t("passwordAge"),
+			description: t("passwordAgeText"),
+			action: compactSelect(
+				t("passwordAge"),
+				"password-age",
+				context.settings.passwordAgeMonths,
+				passwordAgeOptions.map((months) => ({
+					value: months,
+					label:
+						months === 0
+							? t("passwordAgeNever")
+							: months === 12
+								? t("passwordAgeYear")
+								: months % 12 === 0
+									? t("passwordAgeYears", { count: months / 12 })
+									: t("passwordAgeMonths", { count: months }),
+				})),
+				(passwordAgeMonths) => update({ passwordAgeMonths }),
+			),
+		}),
+		context.platform.breachLookup
+			? row({
+					icon: "shield-check",
+					title: t("breachCheck"),
+					description: t("breachCheckText"),
+					action: switchControl({
+						label: t("breachCheck"),
+						checked: context.settings.breachCheck,
+						onChange: (breachCheck) => {
+							if (!breachCheck && context.account) forgetBreaches(context.account);
+							update({ breachCheck });
+						},
+					}),
+				})
+			: null,
+	]);
+}
+
+function appearanceSection(context: Context): HTMLElement | null {
+	return preferenceGroup(context, t("appearance"), (update) => [
 		row({
 			icon: "sun",
 			title: t("theme"),
@@ -1127,57 +1213,6 @@ function preferencesSection(context: Context): HTMLElement {
 			),
 		}),
 		row({
-			icon: "lock-closed",
-			title: t("autoLock"),
-			action: compactSelect(
-				t("autoLock"),
-				"autolock",
-				context.settings.autoLockMinutes,
-				autoLockOptions.map((minutes) => ({
-					value: minutes,
-					label: plural(minutes, "minute", "minutes"),
-				})),
-				(autoLockMinutes) => update({ autoLockMinutes }),
-			),
-		}),
-		row({
-			icon: "clipboard-document",
-			title: t("clipboardClear"),
-			action: compactSelect(
-				t("clipboardClear"),
-				"clipboard",
-				context.settings.clipboardClearSeconds,
-				clipboardClearOptions.map((seconds) => ({
-					value: seconds,
-					label: t("seconds", { count: seconds }),
-				})),
-				(clipboardClearSeconds) => update({ clipboardClearSeconds }),
-			),
-		}),
-		context.platform.backgroundClipboard ? backgroundClipboardRow(context.platform.backgroundClipboard) : null,
-		row({
-			icon: "arrow-path",
-			title: t("passwordAge"),
-			description: t("passwordAgeText"),
-			action: compactSelect(
-				t("passwordAge"),
-				"password-age",
-				context.settings.passwordAgeMonths,
-				passwordAgeOptions.map((months) => ({
-					value: months,
-					label:
-						months === 0
-							? t("passwordAgeNever")
-							: months === 12
-								? t("passwordAgeYear")
-								: months % 12 === 0
-									? t("passwordAgeYears", { count: months / 12 })
-									: t("passwordAgeMonths", { count: months }),
-				})),
-				(passwordAgeMonths) => update({ passwordAgeMonths }),
-			),
-		}),
-		row({
 			icon: "globe-alt",
 			title: t("websiteIcons"),
 			description: t("websiteIconsText"),
@@ -1187,16 +1222,28 @@ function preferencesSection(context: Context): HTMLElement {
 				onChange: (websiteIcons) => update({ websiteIcons }),
 			}),
 		}),
-	);
+	]);
+}
 
-	return section;
+/** How Passky fills in and saves logins and passkeys in other apps and on websites. */
+function autofillSection(context: Context): HTMLElement | null {
+	const { passkeyProvider, ssoDetection, autofill } = context.platform;
+	if (!passkeyProvider && !ssoDetection && !autofill) return null;
+	return group(
+		t("autofillAndPasskeys"),
+		"normal",
+		autofill ? autofillServiceRow(autofill) : null,
+		passkeyProvider ? passkeyProviderRow(passkeyProvider) : null,
+		ssoDetection ? ssoDetectionRow(ssoDetection) : null,
+	);
 }
 
 function accountSection(context: Context, rerender: () => void): HTMLElement {
 	const profile = context.account!.profile;
 	const premium = profile.premiumExpires && new Date(profile.premiumExpires) > new Date();
 	const plan = premium ? t("premium") : profile.maxPasswords === null ? t("unlimitedPlan") : t("freePlan", { count: profile.maxPasswords });
-	const store = premiumStoreUrl(context.account!.server);
+	const sales = context.platform.premiumSales;
+	const store = sales ? premiumStoreUrl(context.account!.server) : null;
 	const license = textField({
 		label: t("license"),
 		name: "license",
@@ -1238,10 +1285,10 @@ function accountSection(context: Context, rerender: () => void): HTMLElement {
 		row({
 			icon: "star",
 			title: plan,
-			description: premium ? t("premiumUntil", { date: formatDate(profile.premiumExpires!) }) : t("premiumText"),
+			description: premium ? t("premiumUntil", { date: formatDate(profile.premiumExpires!) }) : sales ? t("premiumText") : undefined,
 			action: store ? small(premium ? t("renew") : t("buyPremium"), () => void context.platform.openUrl(store).catch(() => undefined)) : null,
 		}),
-		row({ icon: "ticket", title: t("license") }, redeemForm),
+		sales ? row({ icon: "ticket", title: t("license") }, redeemForm) : null,
 	);
 }
 
@@ -1318,9 +1365,13 @@ function configRows(
 			icon: "key",
 			title: t("agentSetup"),
 			description: status.configured ? t("agentConfigured") : t("agentNotConfigured"),
-			action: small(status.configured ? t("agentRemoveButton") : t("agentSetupButton"), () => void change(!status.configured), {
-				variant: status.configured ? "secondary" : "primary",
-			}),
+			// A sandbox keeps Passky out of ~/.ssh, so there the lines below are the only way.
+			action:
+				status.sandboxed && !status.configured
+					? null
+					: small(status.configured ? t("agentRemoveButton") : t("agentSetupButton"), () => void change(!status.configured), {
+							variant: status.configured ? "secondary" : "primary",
+						}),
 		},
 		manual,
 	);
@@ -1425,22 +1476,63 @@ function updatesSection(context: Context): HTMLElement | null {
 	);
 }
 
+/**
+ * The choice to stay signed in when the network changes. Loosening it waits for the next sign in, where every factor
+ * is asked again, while tightening it binds the running session to its current IP right away.
+ */
+function networkRow(context: Context, account: RestAccount): HTMLElement {
+	const pending = () => context.settings.stayOnNetworkChange && account.ipBound;
+	const describe = () => [t("stayOnNetworkChangeText"), ...(pending() ? [h("br"), t("stayOnNetworkChangeNextSignIn")] : [])];
+	const element: HTMLElement = row({
+		icon: "globe-alt",
+		title: t("stayOnNetworkChange"),
+		description: h("span", { class: "network-description" }, ...describe()),
+		action: switchControl({
+			label: t("stayOnNetworkChange"),
+			checked: context.settings.stayOnNetworkChange,
+			onChange: async (stayOnNetworkChange) => {
+				await context.updateSettings({ stayOnNetworkChange });
+				if (!stayOnNetworkChange) await tighten();
+				refresh();
+			},
+		}),
+	});
+	const refresh = () => {
+		const description = element.querySelector(".network-description");
+		if (description) replace(description as HTMLElement, ...describe());
+	};
+	const tighten = async () => {
+		try {
+			await account.bindToIp();
+		} catch (caught) {
+			toast(describeError(caught), "error");
+		}
+	};
+	// A session that still follows the network after the choice was turned off is bound as soon as this shows.
+	if (!context.settings.stayOnNetworkChange && !account.ipBound) void tighten().then(refresh);
+	return element;
+}
+
 function sessionsSection(context: Context): HTMLElement | null {
 	const account = context.account;
 	if (!(account instanceof RestAccount)) return null;
 
 	// The rows sit in their own list inside the card, so they get the card's dividers here.
 	const holder = h("div", { class: "divide-y divide-gray-200 dark:divide-white/5" });
-	const section = group(t("activeSessions"), "normal", holder);
+	// The web app never follows the network, so a token copied from a browser stays tied to its IP.
+	const network = context.platform.name === "web" ? null : networkRow(context, account);
+	const section = group(t("activeSessions"), "normal", ...(network ? [network] : []), holder);
 	section.querySelector("h2")!.after(h("p", { class: "px-1 text-xs text-gray-500 dark:text-gray-400" }, t("activeSessionsText")));
 	const names: Record<string, string> = {
 		web: t("sessionWeb"),
 		"chromium-extension": t("sessionChromium"),
 		"firefox-extension": t("sessionFirefox"),
+		"safari-extension": t("sessionSafari"),
 		android: t("sessionAndroid"),
 		windows: t("sessionWindows"),
 		linux: t("sessionLinux"),
 		macos: t("sessionMacos"),
+		ios: t("sessionIos"),
 	};
 	const load = async () => {
 		try {
@@ -1459,6 +1551,19 @@ function sessionsSection(context: Context): HTMLElement | null {
 									t("sessionCreated", { time: formatDateTime(session.createdAt) }),
 									h("br"),
 									t("sessionLastSeen", { time: formatDateTime(session.lastSeenAt) }),
+									...(session.ipBound === false
+										? [
+												h("br"),
+												h(
+													"span",
+													{
+														class:
+															"mt-1 inline-flex items-center rounded-md bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-amber-600/20 ring-inset dark:bg-amber-400/10 dark:text-amber-300 dark:ring-amber-400/20",
+													},
+													t("sessionAnyNetwork"),
+												),
+											]
+										: []),
 								],
 								action: small(t("sessionRevoke"), async () => {
 									try {
@@ -1494,11 +1599,14 @@ function sessionsSection(context: Context): HTMLElement | null {
 			);
 		} catch {
 			if (section.isConnected)
-				replace(holder, row({ icon: "exclamation-triangle", title: t("sessionsFailed"), action: small(t("sessionsRetry"), () => void load()) }));
+				replace(holder, row({ icon: "exclamation-triangle", title: t("sessionsFailed"), action: small(t("sessionsRetry"), () => void reload()) }));
 		}
 	};
-	replace(holder, row({ icon: "clock", title: t("sessionsLoading") }));
-	void load();
+	const reload = () => {
+		replace(holder, row({ icon: "clock", title: t("sessionsLoading") }));
+		return load();
+	};
+	void reload();
 	return section;
 }
 
@@ -1581,9 +1689,12 @@ export function settingsView(context: Context): HTMLElement {
 			pageHeader(t("settings")),
 			accountCard(context),
 			securitySection(context, render),
+			vaultSection(context),
+			securityCheckSection(context),
+			autofillSection(context),
 			sessionsSection(context),
 			agentSection(context),
-			preferencesSection(context),
+			appearanceSection(context),
 			accountSection(context, render),
 			updatesSection(context),
 			dangerSection(context),

@@ -23,6 +23,7 @@ import { describeError, t } from "../i18n.ts";
 import { icon } from "../icons.ts";
 import { card, pageHeader } from "./shell.ts";
 import { editEntry, entryDetail, itemAvatar, itemSubline, newItemChoices, type ItemTarget } from "./vault.ts";
+import { withoutOwnersData } from "../../core/item-history.ts";
 import { entryTitle } from "../../core/login-name.ts";
 
 type Invite = Exclude<Role, "owner">;
@@ -531,8 +532,10 @@ export function sharingView(context: Context): HTMLElement {
 		const reload = () => void openFolder(folderId);
 
 		type SharedItem = SharedFolder["entries"][number];
+		// A shared item never shows or keeps earlier passwords, also one that an older or another client shared with them.
 		const stored = (item: SharedItem): StoredEntry => ({
 			...item.entry,
+			data: withoutOwnersData(item.entry.data),
 			id: 0,
 			updatedAt: item.updatedAt,
 		});

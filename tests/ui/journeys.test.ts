@@ -4,6 +4,7 @@ import { emptyEntry } from "@rabbit-company/passky-api";
 import type { Account } from "../../src/core/account.ts";
 import { register, signIn } from "../../src/core/connect.ts";
 import { KdfPins } from "../../src/core/kdf-pins.ts";
+import { passwordHistory } from "../../src/core/item-history.ts";
 import { createPasskey } from "../../src/core/passkey.ts";
 import { generateSshKey } from "../../src/core/ssh.ts";
 import { memoryStore } from "../../src/platform/storage.ts";
@@ -141,16 +142,33 @@ describe.skipIf(serverMissing)("a login", () => {
 		const edited = (await fromServer()).entries[0]!;
 		expect(edited.password).toBe("Second-Password-2");
 		expect(edited.passwordChangedAt! > changedBefore!).toBe(true);
+		expect(passwordHistory(edited.data).map((old) => old.password)).toEqual(["First-Password-1"]);
+		await until(() => root.querySelector("[data-password-history]") !== null);
 
 		await until(() => buttonNamed(root, "Add to favorites") !== undefined);
 		buttonNamed(root, "Add to favorites")!.click();
 		await until(() => account.entries[0]!.favorite);
 		expect((await fromServer()).entries[0]!.favorite).toBe(true);
 
+		// Deleting moves it to Recently deleted, where it waits on the server until it is deleted for good.
 		buttonNamed(root, "Delete")!.click();
-		await submitDialog();
 		await until(() => account.entries.length === 0);
-		expect((await fromServer()).entries).toEqual([]);
+		const waiting = await fromServer();
+		expect(waiting.entries).toEqual([]);
+		expect(waiting.deletedEntries.map((entry) => entry.password)).toEqual(["Second-Password-2"]);
+
+		const chip = () => [...root.querySelectorAll<HTMLButtonElement>("[role=tab]")].find((tab) => tab.textContent?.startsWith("Recently deleted"));
+		await until(() => chip() !== undefined);
+		chip()!.click();
+		await until(() => rowNamed("burrowgate.org") !== undefined);
+		rowNamed("burrowgate.org")!.click();
+		await until(() => buttonNamed(root, "Delete now") !== undefined);
+		buttonNamed(root, "Delete now")!.click();
+		await submitDialog();
+		await until(() => account.deletedEntries.length === 0);
+		const gone = await fromServer();
+		expect(gone.entries).toEqual([]);
+		expect(gone.storedCount).toBe(0);
 	});
 });
 

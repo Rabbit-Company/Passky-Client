@@ -1,11 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import { manifest } from "../scripts/build.ts";
+import { classicScript, manifest } from "../scripts/build.ts";
 import { readBrowserHelp, setBrowserHelp } from "../src/extension/browser-help.ts";
 import { clearScheduledClipboard, clipboardHash } from "../src/extension/clipboard-clear.ts";
 import { CLIPBOARD_ALARM, CLIPBOARD_KEY, ERRORS_KEY, LOCK_ALARM, SESSION_KEY, type ExtensionApi } from "../src/platform/extension-api.ts";
 import { extensionPlatform } from "../src/platform/extension.ts";
+import { enableSiteFeature, finishSiteAccess, siteAccessKey, SITE_ACCESS_LIFETIME } from "../src/extension/site-access.ts";
 import { fakeExtension } from "./support/extension.ts";
+import { FILL_COMMAND, fillShortcut } from "../src/extension/fill-shortcut.ts";
 import { fillCredentials } from "../src/platform/fill.ts";
 import {
 	SSO_CLEAR,
@@ -28,6 +30,7 @@ import {
 	LOGIN_GET,
 	LOGIN_OFFER,
 	LOGIN_RETURN,
+	LOGIN_SHORTCUT,
 	LOGIN_SUBMIT,
 	IDENTITY_FILL,
 	IDENTITY_GET,
@@ -63,6 +66,11 @@ function fakeApi(
 
 /** Page scripts capture nothing until they know what is turned on. */
 const settingsRead = () => Bun.sleep(5);
+
+test("extension scripts find their files without import.meta, which Safari refuses in plain scripts", () => {
+	const code = 'A=new URL("argon2id_wasm_bg.wasm",import.meta.url);B=new URL("./worker.js",import.meta.url)';
+	expect(classicScript(code)).toBe('A=new URL("argon2id_wasm_bg.wasm",self.location.href);B=new URL("./worker.js",self.location.href)');
+});
 
 describe("the extension platform", () => {
 	test("keeps rapid changes to different browser help switches", async () => {
@@ -462,6 +470,45 @@ describe("SSO detection in the extension", () => {
 		expect(await fake.api.runtime.sendMessage({ type: SSO_RETURN })).toBeNull();
 	});
 
+	test("finishes turning on help on websites in the background when the prompt closed the popup", async () => {
+		const fake = fakeApi();
+		finishSiteAccess(fake.api);
+		fake.closePopupOnPrompt();
+		void extensionPlatform(fake.api).ssoDetection!.enable();
+		await Bun.sleep(10);
+		expect(fake.scripts.has(SSO_SCRIPT)).toBe(true);
+		expect(fake.local.has(siteAccessKey("sso"))).toBe(false);
+
+		void extensionPlatform(fake.api).passkeyProvider!.enable();
+		await Bun.sleep(10);
+		expect(await extensionPlatform(fake.api).passkeyProvider!.enabled()).toBe(true);
+	});
+
+	test("turns on only what was asked for recently when website access is given", async () => {
+		let now = 1_000_000;
+		const fake = fakeApi();
+		finishSiteAccess(fake.api, () => now);
+		await fake.api.storage.local.set({ [siteAccessKey("sso")]: now });
+		now += SITE_ACCESS_LIFETIME + 1;
+		await fake.api.permissions.request({ origins: ["https://*/*", "http://localhost/*"] });
+		await Bun.sleep(10);
+		expect(fake.scripts.size).toBe(0);
+		expect(fake.local.has(siteAccessKey("sso"))).toBe(false);
+	});
+
+	test("asks for website access before waiting on anything, as Safari requires during the tap", async () => {
+		const fake = fakeApi();
+		let asked = false;
+		const request = fake.api.permissions.request;
+		fake.api.permissions.request = (permissions) => {
+			asked = true;
+			return request(permissions);
+		};
+		const enabling = enableSiteFeature(fake.api, "passkeys");
+		expect(asked).toBe(true);
+		expect(await enabling).toBe(true);
+	});
+
 	test("keeps website access while either passkeys or SSO detection is enabled", async () => {
 		const fake = fakeApi();
 		const platform = extensionPlatform(fake.api);
@@ -566,6 +613,95 @@ describe("login suggestions on websites", () => {
 			expect(input.hasAttribute("data-passky-autocomplete")).toBe(false);
 			document.body.replaceChildren();
 		}
+	});
+
+	test("fills the only login for the site when the keyboard shortcut is pressed", async () => {
+		const fake = fakeApi();
+		const fills: unknown[] = [];
+		fake.api.runtime.onMessage.addListener((message, _sender, respond) => {
+			const type = (message as { type?: string }).type;
+			if (type === LOGIN_GET) return void respond([{ id: 7, username: "ana", website: "burrowgate.org" }]);
+			if (type === LOGIN_FILL) {
+				fills.push(message);
+				return void respond({ filled: true, copyCode: "" });
+			}
+		});
+		const username = document.createElement("input");
+		username.type = "email";
+		const password = document.createElement("input");
+		password.type = "password";
+		document.body.append(username, password);
+		const stop = installLoginAssistant(fake.api);
+		await settingsRead();
+		try {
+			const handled = await fake.api.runtime.sendMessage({ type: LOGIN_SHORTCUT });
+			await Bun.sleep(5);
+			expect(handled).toBe(true);
+			expect(fills).toEqual([{ type: LOGIN_FILL, id: 7 }]);
+			expect(overField().menu).toBeNull();
+		} finally {
+			stop();
+			document.body.replaceChildren();
+		}
+	});
+
+	test("opens the menu on the login field for the keyboard shortcut when the site has more logins", async () => {
+		const fake = fakeApi();
+		const fills: unknown[] = [];
+		fake.api.runtime.onMessage.addListener((message, _sender, respond) => {
+			const type = (message as { type?: string }).type;
+			if (type === LOGIN_GET)
+				return void respond([
+					{ id: 7, username: "ana", website: "burrowgate.org" },
+					{ id: 8, username: "ana.work", website: "burrowgate.org" },
+				]);
+			if (type === LOGIN_FILL) fills.push(message);
+			respond(null);
+		});
+		const search = document.createElement("input");
+		search.type = "search";
+		const username = document.createElement("input");
+		username.type = "email";
+		document.body.append(search, username);
+		const stop = installLoginAssistant(fake.api);
+		await settingsRead();
+		try {
+			search.focus();
+			await fake.api.runtime.sendMessage({ type: LOGIN_SHORTCUT });
+			await Bun.sleep(10);
+			// The menu opens under the login field and takes the focus, as it does from the Passky button.
+			expect(document.activeElement).not.toBe(search);
+			expect(overField().menu?.querySelectorAll(".option")).toHaveLength(2);
+			expect(fills).toEqual([]);
+		} finally {
+			stop();
+			document.body.replaceChildren();
+		}
+	});
+
+	test("ignores the keyboard shortcut after it was stopped, and on pages without a login field", async () => {
+		const fake = fakeApi();
+		const asked: unknown[] = [];
+		fake.api.runtime.onMessage.addListener((message, _sender, respond) => {
+			if ((message as { type?: string }).type === LOGIN_GET) asked.push(message);
+			respond([{ id: 7, username: "ana", website: "burrowgate.org" }]);
+		});
+		const stop = installLoginAssistant(fake.api);
+		await settingsRead();
+		try {
+			await fake.api.runtime.sendMessage({ type: LOGIN_SHORTCUT });
+			await Bun.sleep(5);
+			expect(asked).toEqual([]);
+		} finally {
+			stop();
+		}
+		const field = document.createElement("input");
+		field.type = "password";
+		document.body.append(field);
+		await fake.api.runtime.sendMessage({ type: LOGIN_SHORTCUT });
+		await Bun.sleep(5);
+		expect(asked).toEqual([]);
+		document.body.replaceChildren();
 	});
 
 	test("leaves browser autocomplete alone without a matching Passky login", async () => {
@@ -1194,6 +1330,51 @@ describe("the background script", () => {
 	});
 });
 
+describe("the fill shortcut", () => {
+	function shortcutApi(answer: () => Promise<unknown>) {
+		const fake = fakeApi({ id: 9, url: "https://burrowgate.org/login" });
+		let fire: (command: string, tab?: { id?: number; url?: string }) => void = () => undefined;
+		const sent: unknown[] = [];
+		fake.api.commands = { onCommand: { addListener: (listener) => void (fire = listener) } };
+		fake.api.tabs.sendMessage = (tabId, message, options) => {
+			sent.push({ tabId, message, options });
+			return answer();
+		};
+		return { api: fake.api, sent, press: (command: string, tab?: { id?: number; url?: string }) => fire(command, tab) };
+	}
+
+	test("asks only the page itself, and fills from the background where Passky has no script", async () => {
+		const fallback: unknown[] = [];
+		const missing = shortcutApi(() => Promise.reject(new Error("Could not establish connection. Receiving end does not exist.")));
+		fillShortcut(missing.api, async (tabId, url) => void fallback.push({ tabId, url }));
+		missing.press(FILL_COMMAND, { id: 3, url: "https://lanternfold.net/sign-in" });
+		await Bun.sleep(5);
+		expect(missing.sent).toEqual([{ tabId: 3, message: { type: LOGIN_SHORTCUT }, options: { frameId: 0 } }]);
+		expect(fallback).toEqual([{ tabId: 3, url: "https://lanternfold.net/sign-in" }]);
+
+		// Without a tab from the browser it takes the active one.
+		missing.press(FILL_COMMAND);
+		await Bun.sleep(5);
+		expect(fallback.at(-1)).toEqual({ tabId: 9, url: "https://burrowgate.org/login" });
+	});
+
+	test("leaves the page script to it, and ignores other commands", async () => {
+		const fallback: unknown[] = [];
+		const present = shortcutApi(async () => true);
+		fillShortcut(present.api, async (tabId, url) => void fallback.push({ tabId, url }));
+		present.press(FILL_COMMAND, { id: 3, url: "https://lanternfold.net/sign-in" });
+		present.press("something-else", { id: 3, url: "https://lanternfold.net/sign-in" });
+		await Bun.sleep(5);
+		expect(present.sent).toHaveLength(1);
+		expect(fallback).toEqual([]);
+	});
+
+	test("does nothing in a browser without shortcuts", () => {
+		const fake = fakeApi();
+		expect(() => fillShortcut(fake.api, async () => undefined)).not.toThrow();
+	});
+});
+
 describe("the manifests", () => {
 	test("have their name and description in every language", async () => {
 		const locales = ["en", "de", "fr", "sl"];
@@ -1203,7 +1384,7 @@ describe("the manifests", () => {
 				.match(/__MSG_(\w+)__/g)!
 				.map((placeholder) => placeholder.slice(6, -2));
 			expect(built.default_locale).toBe("en");
-			expect(keys.sort()).toEqual(["description", "name"]);
+			expect(keys.sort()).toEqual(["commandFillLogin", "description", "name"]);
 			for (const locale of locales) {
 				const messages = (await Bun.file(new URL(`../src/extension/_locales/${locale}/messages.json`, import.meta.url)).json()) as Record<
 					string,
@@ -1232,12 +1413,24 @@ describe("the manifests", () => {
 						"loginReviewUpdate",
 						"cardSavePrompt",
 						"cardUpdatePrompt",
+						"passkeyUpgraded",
+						"noticeClose",
 					].sort(),
 				);
 				expect(messages.name!.message.length).toBeLessThanOrEqual(75);
 				expect(messages.description!.message.length).toBeLessThanOrEqual(132);
 			}
 		}
+	});
+
+	test("offer a keyboard shortcut that fills the login", () => {
+		for (const browser of ["chromium", "firefox", "safari"] as const)
+			expect(manifest(browser, "10.0.0").commands).toEqual({
+				"fill-login": {
+					suggested_key: { default: "Ctrl+Shift+L", mac: "MacCtrl+Shift+L" },
+					description: "__MSG_commandFillLogin__",
+				},
+			});
 	});
 
 	test("ask only for what the extension uses", () => {
@@ -1278,6 +1471,16 @@ describe("the manifests", () => {
 		}
 		expect(manifest("firefox", "10.0.0").optional_permissions).toEqual(["clipboardRead", "https://*/*", "http://localhost/*"]);
 		expect(manifest("chromium", "10.0.0").optional_permissions).toEqual(["clipboardRead"]);
+	});
+
+	test("give Safari only what Safari supports", () => {
+		const safari = manifest("safari", "10.0.0");
+		expect(safari.background).toEqual({ service_worker: "background.js" });
+		expect(safari.permissions).not.toContain("offscreen");
+		expect(safari).not.toHaveProperty("optional_permissions");
+		expect(safari).not.toHaveProperty("minimum_chrome_version");
+		expect(safari).not.toHaveProperty("browser_specific_settings");
+		expect(safari.optional_host_permissions).toEqual(["https://*/*", "http://localhost/*"]);
 	});
 });
 

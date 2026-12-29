@@ -84,8 +84,12 @@ pub async fn biometric_status(state: State<'_, Biometrics>) -> Result<Status, St
 	let enrolled = windows_hello::enrolled().await;
 	let stored = state.vault.stored().await.ok().flatten();
 
+	// Windows Hello keys belong to one computer and one Windows account, so a portable copy, which moves between
+	// computers, is unlocked with the master password.
+	let portable = crate::profile::portable();
+
 	Ok(Status {
-		available: enrolled.is_ok(),
+		available: enrolled.is_ok() && !portable,
 		enrolled: enrolled.unwrap_or(false),
 		method: METHOD,
 		enabled: stored.is_some(),

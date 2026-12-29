@@ -4,7 +4,7 @@ use ml_dsa::{B32, ExpandedSigningKey, MlDsa87};
 use p384::ecdsa::signature::hazmat::PrehashSigner;
 use p384::ecdsa::{Signature, SigningKey};
 use sha2::{Digest, Sha384, Sha512};
-use ssh_encoding::{Decode, Encode};
+use ssh_encoding::{Decode, Decoder, Encode};
 use zeroize::Zeroizing;
 
 use super::openssh::Opened;
@@ -55,21 +55,21 @@ pub fn from_opened(opened: &Opened) -> Option<Box<CompositeP384Key>> {
 }
 
 fn from_opened_inner(opened: &Opened) -> Option<Box<CompositeP384Key>> {
-	let mut blob_reader = opened.blob.as_slice();
+	let mut blob_reader = Decoder::new(opened.blob.as_slice()).ok()?;
 	if String::decode(&mut blob_reader).ok()? != ALGORITHM {
 		return None;
 	}
 	let public = Vec::<u8>::decode(&mut blob_reader).ok()?;
-	if !blob_reader.is_empty() || public.len() != MLDSA_PUBLIC_LENGTH + 4 + P384_PUBLIC_LENGTH {
+	if !blob_reader.is_finished() || public.len() != MLDSA_PUBLIC_LENGTH + 4 + P384_PUBLIC_LENGTH {
 		return None;
 	}
-	let mut point_reader = &public[MLDSA_PUBLIC_LENGTH..];
+	let mut point_reader = Decoder::new(&public[MLDSA_PUBLIC_LENGTH..]).ok()?;
 	let point = Vec::<u8>::decode(&mut point_reader).ok()?;
-	if point.len() != P384_PUBLIC_LENGTH || point[0] != 4 || !point_reader.is_empty() {
+	if point.len() != P384_PUBLIC_LENGTH || point[0] != 4 || !point_reader.is_finished() {
 		return None;
 	}
 
-	let mut private = opened.section.as_slice();
+	let mut private = Decoder::new(opened.section.as_slice()).ok()?;
 	if String::decode(&mut private).ok()? != ALGORITHM
 		|| Vec::<u8>::decode(&mut private).ok()? != public
 	{
@@ -80,9 +80,10 @@ fn from_opened_inner(opened: &Opened) -> Option<Box<CompositeP384Key>> {
 		return None;
 	}
 	let mldsa_seed = Zeroizing::new(B32::try_from(&secret[..32]).ok()?);
-	let mut scalar_reader = &secret[32..];
+	let mut scalar_reader = Decoder::new(&secret[32..]).ok()?;
 	let scalar = Zeroizing::new(Vec::<u8>::decode(&mut scalar_reader).ok()?);
-	if !scalar_reader.is_empty() || scalar.is_empty() || scalar.len() > 49 || scalar[0] & 0x80 != 0 {
+	if !scalar_reader.is_finished() || scalar.is_empty() || scalar.len() > 49 || scalar[0] & 0x80 != 0
+	{
 		return None;
 	}
 	let digits = if scalar[0] == 0 {
@@ -97,7 +98,7 @@ fn from_opened_inner(opened: &Opened) -> Option<Box<CompositeP384Key>> {
 	let mldsa = ExpandedSigningKey::<MlDsa87>::from_seed(&mldsa_seed);
 	let mut derived = mldsa.verifying_key().encode().to_vec();
 	derived.extend_from_slice(&string(
-		ecdsa.verifying_key().to_encoded_point(false).as_bytes(),
+		ecdsa.verifying_key().to_sec1_point(false).as_bytes(),
 	));
 	if derived != public {
 		return None;

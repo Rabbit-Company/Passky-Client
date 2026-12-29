@@ -130,7 +130,10 @@ const buttonNamed = (scope: ParentNode, name: string) =>
 		(candidate) => candidate.textContent?.trim() === name || candidate.getAttribute("aria-label") === name,
 	);
 const openDialog = () => document.querySelector<HTMLDialogElement>("dialog[open]");
-const fingerprintButton = () => buttonNamed(root, "Unlock with fingerprint") ?? buttonNamed(root, "Waiting for fingerprint");
+const fingerprintButton = () =>
+	["fingerprint", "Face ID", "Touch ID"]
+		.flatMap((name) => [buttonNamed(root, `Unlock with ${name}`), buttonNamed(root, `Waiting for ${name}`)])
+		.find((button) => button !== undefined);
 const visible = (element: HTMLElement | undefined) => element !== undefined && !element.hidden && !element.closest("[hidden]");
 
 async function start(biometrics = fakeBiometrics()): Promise<void> {
@@ -266,6 +269,41 @@ describe.skipIf(serverMissing)("the lock screen", () => {
 		expect(fake.calls).not.toContain("cancel");
 		await fake.touch();
 		await until(() => !account.locked);
+	});
+
+	test("starts Face ID by itself on an iPhone and speaks of Face ID", async () => {
+		await start(fakeBiometrics({ method: "face-id" }));
+		const account = await signedIn();
+		await enable(account);
+		account.lock();
+		context.show({ name: "locked" });
+
+		await until(() => fake.scanning);
+		expect(visible(buttonNamed(root, "Waiting for Face ID"))).toBe(true);
+		window.dispatchEvent(new Event("blur"));
+		expect(fake.calls).not.toContain("cancel");
+		await fake.touch();
+		await until(() => !account.locked);
+	});
+
+	test("explains that a changed Face ID needs the master password", async () => {
+		await start(fakeBiometrics({ method: "face-id" }));
+		const account = await enabledAndLocked();
+		await until(() => fake.scanning);
+		await fake.touch("invalidated");
+
+		await until(() => root.textContent?.includes("Face ID on this device changed.") === true);
+		expect(account.locked).toBe(true);
+	});
+
+	test("does not mention a Touch ID keyboard on an iPhone", async () => {
+		await start(fakeBiometrics({ method: "ios-touch-id" }));
+		const account = await enabledAndLocked();
+		await until(() => fake.scanning);
+		await fake.touch("invalidated");
+
+		await until(() => root.textContent?.includes("The Touch ID fingerprints on this device changed.") === true);
+		expect(root.textContent).not.toContain("Mac");
 	});
 
 	test("explains that new fingerprints on the device need the master password", async () => {
@@ -414,19 +452,22 @@ describe.skipIf(serverMissing)("showing card details", () => {
 		openDialog()!.querySelector("form")!.requestSubmit();
 	}
 
-	test.each<BiometricMethod>(["fingerprint", "android", "windows-hello", "touch-id"])("needs only a touch with %s", async (method) => {
-		await start(fakeBiometrics({ method }));
-		await cardOpen();
-		await until(() => fake.scanning);
-		expect(shown()).toBe(false);
+	test.each<BiometricMethod>(["fingerprint", "android", "windows-hello", "touch-id", "face-id", "ios-touch-id"])(
+		"needs only a touch with %s",
+		async (method) => {
+			await start(fakeBiometrics({ method }));
+			await cardOpen();
+			await until(() => fake.scanning);
+			expect(shown()).toBe(false);
 
-		await fake.touch();
-		await until(shown);
-		expect(openDialog()).toBeNull();
-		expect(fake.calls).toContain("confirm");
-		expect(fake.calls).not.toContain("unlock");
-		expect(fake.calls).not.toContain("renew");
-	});
+			await fake.touch();
+			await until(shown);
+			expect(openDialog()).toBeNull();
+			expect(fake.calls).toContain("confirm");
+			expect(fake.calls).not.toContain("unlock");
+			expect(fake.calls).not.toContain("renew");
+		},
+	);
 
 	test("still takes the master password and stops the scan", async () => {
 		await start();

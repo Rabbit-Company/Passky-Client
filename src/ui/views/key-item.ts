@@ -30,7 +30,8 @@ import { confirmDialog, openDialog } from "../components/dialog.ts";
 import { fingerprintPrompt } from "../components/fingerprint.ts";
 import { metaLine } from "../components/meta.ts";
 import { customFieldsEditor } from "../components/custom-fields.ts";
-import { formError, passwordField, selectField, textField, toggle, type Field } from "../components/fields.ts";
+import { formError, generateButton, passwordField, selectField, textField, toggle, type Field } from "../components/fields.ts";
+import { generateForLimit } from "../../core/generator.ts";
 import { toast } from "../components/toast.ts";
 import type { Context } from "../context.ts";
 import { cx, h, replace } from "../dom.ts";
@@ -480,7 +481,11 @@ function keyTypeField<T extends SshAlgorithm | PgpAlgorithm>(
 	return h("div", { class: "space-y-2" }, field, description);
 }
 
-function sshGenerator(comment: () => string, passphrase: () => string, onGenerated: (key: { privateKey: string; publicKey: string }) => void): HTMLElement {
+function sshGenerator(
+	comment: () => string,
+	passphrase: () => string,
+	onGenerated: (key: { privateKey: string; publicKey: string }, passphrase: string) => void,
+): HTMLElement {
 	let algorithm: SshAlgorithm = sshAlgorithms[0];
 	const generate = button({
 		label: t("generate"),
@@ -488,7 +493,8 @@ function sshGenerator(comment: () => string, passphrase: () => string, onGenerat
 		onClick: async () => {
 			setBusy(generate, true);
 			try {
-				onGenerated(await generateSshKey(comment(), algorithm, passphrase()));
+				const secret = passphrase();
+				onGenerated(await generateSshKey(comment(), algorithm, secret), secret);
 			} catch (caught) {
 				toast(caught instanceof KeyCheckError ? t("keyCheckFailed") : t("sshKeyGenerateFailed"), "error");
 			}
@@ -506,7 +512,24 @@ function sshGenerator(comment: () => string, passphrase: () => string, onGenerat
 	return root;
 }
 
-function pgpGenerator(onGenerated: (key: GeneratedPgpKey, passphrase: string) => void): HTMLElement {
+/**
+ * A passphrase field with a button that fills in a strong random passphrase, made with the settings of the password
+ * generator. Passky saves it with the key, so nobody has to remember it.
+ */
+function passphraseField(context: Context, options: Parameters<typeof passwordField>[0]): ReturnType<typeof passwordField> {
+	const generate = generateButton(t("generatePassphrase"));
+	const field = passwordField({ ...options, extra: generate });
+	generate.addEventListener("click", () => {
+		field.input.value = generateForLimit(context.settings.generator, options.maxLength ?? KEY_PASSPHRASE_MAX).value;
+		field.reveal(true);
+		field.input.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+	return field;
+}
+
+const KEY_PASSPHRASE_MAX = 100;
+
+function pgpGenerator(context: Context, onGenerated: (key: GeneratedPgpKey, passphrase: string) => void): HTMLElement {
 	const fullName = textField({
 		label: t("pgpName"),
 		name: "pgp-name",
@@ -525,14 +548,14 @@ function pgpGenerator(onGenerated: (key: GeneratedPgpKey, passphrase: string) =>
 		showOptional: false,
 		maxLength: 200,
 	});
-	const secret = passwordField({
+	const secret = passphraseField(context, {
 		label: t("passphrase"),
 		name: "pgp-passphrase",
 		hint: t("pgpPassphraseHint"),
 		autocomplete: "new-password",
 		required: false,
 		showOptional: true,
-		maxLength: 100,
+		maxLength: KEY_PASSPHRASE_MAX,
 	});
 	let algorithm: PgpAlgorithm = pgpAlgorithms[0];
 	let chosenVersion: PgpVersion = 4;
@@ -651,7 +674,7 @@ export function editKeyItem(
 		required: false,
 		placeholder: kind === "ssh-key" ? "-----BEGIN OPENSSH PRIVATE KEY-----" : "-----BEGIN PGP PRIVATE KEY BLOCK-----",
 	});
-	const passphrase = passwordField({
+	const passphrase = passphraseField(context, {
 		label: t("passphrase"),
 		name: "passphrase",
 		value: entry?.password ?? "",
@@ -659,7 +682,7 @@ export function editKeyItem(
 		autocomplete: "off",
 		required: false,
 		showOptional: true,
-		maxLength: 100,
+		maxLength: KEY_PASSPHRASE_MAX,
 	});
 	const folder = folderPicker(account, entry?.folder ?? initialFolder);
 	const message = textField({
@@ -692,14 +715,18 @@ export function editKeyItem(
 		field.root.append(input!);
 	}
 
+	// The key made in this window, with the passphrase it is protected with, so a passphrase changed after it can not
+	// be saved with a key it does not open.
+	let made: { privateKey: string; passphrase: string } | null = null;
 	const sshPanel =
 		kind === "ssh-key" && !entry && canGenerateSshKey()
 			? sshGenerator(
 					() => name.value().trim(),
 					() => passphrase.value(),
-					(generated) => {
+					(generated, secret) => {
 						publicKey.input.value = generated.publicKey;
 						privateKey.input.value = generated.privateKey;
+						made = { privateKey: generated.privateKey, passphrase: secret };
 						sshPanel!.hidden = true;
 						toast(t("sshKeyGenerated"));
 					},
@@ -720,10 +747,11 @@ export function editKeyItem(
 
 	const pgpPanel =
 		kind === "pgp-key" && !entry && canGenerateSshKey()
-			? pgpGenerator((generated, secret) => {
+			? pgpGenerator(context, (generated, secret) => {
 					privateKey.input.value = generated.privateKey;
 					publicKey.input.value = generated.publicKey;
 					passphrase.input.value = secret;
+					made = { privateKey: generated.privateKey, passphrase: secret };
 					if (!name.value().trim()) name.input.value = generated.userId.slice(0, 100);
 					pgpPanel!.hidden = true;
 					toast(t("pgpKeyGenerated"));
@@ -752,6 +780,10 @@ export function editKeyItem(
 					for (const field of [name, publicKey, privateKey, passphrase, message]) field.setError(null);
 					folder.setError(null);
 					error.show(null);
+					if (made && privateKey.input.value === made.privateKey && passphrase.value() !== made.passphrase) {
+						passphrase.setError(t("keyPassphraseChanged"));
+						return passphrase.input.focus();
+					}
 					setBusy(save, true, t("saving"));
 
 					try {

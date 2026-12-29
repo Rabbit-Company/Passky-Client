@@ -1,6 +1,7 @@
-import { rpIdFor } from "../core/passkey.ts";
+import { rpIdFor, type PasskeyCreationOptions } from "../core/passkey.ts";
+import { readSignal, type PasskeySignal } from "../core/passkey-signals.ts";
 import type { ExtensionApi, ExtensionPort } from "../platform/extension-api.ts";
-import { PASSKEY_SITES_KEY, POPUP_PORT, REQUEST_PORT, WINDOW_PORT, type PasskeyAnswer, type PasskeyRequest } from "./passkey-messages.ts";
+import { PASSKEY_SITES_KEY, POPUP_PORT, REQUEST_PORT, WINDOW_PORT, type PageRequest, type PasskeyAnswer, type PasskeyRequest } from "./passkey-messages.ts";
 
 interface Pending {
 	port: ExtensionPort;
@@ -15,6 +16,13 @@ const FALLBACK: PasskeyAnswer = { status: "fallback" };
 
 const isText = (value: unknown): value is string => typeof value === "string";
 const descriptors = (value: unknown) => value === undefined || (Array.isArray(value) && value.every((item) => item && isText(item.id)));
+
+/** A passkey request or an update from a website about its passkeys, as the page sends them. */
+export function validPageRequest(value: unknown): value is PageRequest {
+	const request = value as { kind?: unknown; rpId?: unknown; signal?: unknown } | null;
+	if (request?.kind === "signal") return isText(request.rpId) && request.rpId.length <= 253 && readSignal(request.signal) !== null;
+	return validRequest(value);
+}
 
 export function validRequest(value: unknown): value is PasskeyRequest {
 	const request = value as {
@@ -33,6 +41,7 @@ export function validRequest(value: unknown): value is PasskeyRequest {
 		);
 	if (request.kind !== "create") return false;
 
+	if (request.conditional !== undefined && typeof request.conditional !== "boolean") return false;
 	const rp = options.rp as { id?: unknown } | undefined;
 	const user = options.user as { id?: unknown; name?: unknown } | undefined;
 	return (
@@ -66,7 +75,13 @@ function validAnswer(value: unknown): PasskeyAnswer {
 	return FALLBACK;
 }
 
-export function passkeyBroker(api: ExtensionApi): void {
+/** Answers a conditional create without a window, see passkey-upgrade.ts. */
+export type PasskeyUpgrade = (options: PasskeyCreationOptions, origin: string, rpId: string, tabId: number | undefined) => Promise<PasskeyAnswer>;
+
+/** Takes in an update a website gave about its own passkeys, see passkey-signals.ts. */
+export type PasskeySignals = (rpId: string, signal: PasskeySignal) => Promise<void>;
+
+export function passkeyBroker(api: ExtensionApi, upgrade?: PasskeyUpgrade, signals?: PasskeySignals): void {
 	const pending = new Map<string, Pending>();
 	const waiting = new Map<number, string>();
 	const extensionOrigin = api.runtime.getURL("");
@@ -91,13 +106,30 @@ export function passkeyBroker(api: ExtensionApi): void {
 			origin?: unknown;
 		};
 		const sender = originOf(port.sender?.url);
-		if (!sender || origin !== sender || port.sender?.frameId !== 0 || !validRequest(request)) return port.postMessage(FALLBACK);
+		if (!sender || origin !== sender || port.sender?.frameId !== 0 || !validPageRequest(request)) return port.postMessage(FALLBACK);
 
 		let rpId: string;
 		try {
-			rpId = rpIdFor(sender, request.kind === "get" ? request.options.rpId : request.options.rp.id);
+			rpId = rpIdFor(sender, request.kind === "signal" ? request.rpId : request.kind === "get" ? request.options.rpId : request.options.rp.id);
 		} catch {
 			return port.postMessage(FALLBACK);
+		}
+
+		if (request.kind === "signal") {
+			// The page needs no answer, and gets it before Passky saves anything.
+			port.postMessage(FALLBACK);
+			if (signals && rpId === request.rpId) await signals(rpId, readSignal(request.signal)!).catch(() => undefined);
+			return;
+		}
+
+		if (request.kind === "create" && request.conditional) {
+			const answer = upgrade ? await upgrade(request.options, sender, rpId, port.sender?.tab?.id).catch(() => FALLBACK) : FALLBACK;
+			try {
+				port.postMessage(answer);
+			} catch {
+				// The page went away meanwhile.
+			}
+			return;
 		}
 
 		if (request.kind === "get") {

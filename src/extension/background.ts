@@ -7,18 +7,25 @@ import { freshVault } from "./fresh-vault.ts";
 import { identityBroker } from "./identity-broker.ts";
 import { sshBroker } from "./ssh-broker.ts";
 import { passkeyBroker } from "./passkey-broker.ts";
+import { passkeyUpgrade } from "./passkey-upgrade.ts";
+import { passkeySignals } from "./passkey-signals.ts";
 import { ssoSaveBroker } from "./sso-save.ts";
 import { clearLoginSecrets, isLoginSecretKey, loginBroker } from "./login-broker.ts";
+import { finishSiteAccess } from "./site-access.ts";
+import { fillShortcut } from "./fill-shortcut.ts";
 
 const api = extensionApi();
-passkeyBroker(api);
-ssoSaveBroker(api);
-cardBroker(api);
 // One copy of the vault for all of them, so that only one asks the server.
 const currentVault = freshVault(api);
+passkeyBroker(api, passkeyUpgrade(api, currentVault), passkeySignals(api, currentVault));
+ssoSaveBroker(api);
+cardBroker(api);
 identityBroker(api, currentVault);
 sshBroker(api, currentVault);
-loginBroker(api, currentVault);
+const logins = loginBroker(api, currentVault);
+// Chrome closes the popup while it asks for access to websites, so the background finishes what the popup started.
+finishSiteAccess(api);
+fillShortcut(api, (tabId, url) => logins.fillOnlyLogin(tabId, url));
 
 api.alarms.onAlarm.addListener(async (alarm) => {
 	if (alarm.name === CLIPBOARD_ALARM) return clearScheduledClipboard(api);

@@ -6,7 +6,7 @@ import type { Context } from "../../src/ui/context.ts";
 import { testPlatform } from "./support.ts";
 
 function picker(
-	request: { domain: string | null; package: string | null; label?: string; asksEmail?: boolean },
+	request: { domain: string | null; package: string | null; label?: string; asksEmail?: boolean; entryId?: string },
 	options: { itemTypes?: boolean; apps?: string[]; email?: string } = {},
 ) {
 	const entries = ["burrowgate.org", "uptime-monitor.org", "example.com"].map(
@@ -66,6 +66,19 @@ describe("the autofill picker", () => {
 		await pick("burrowgate.org");
 		expect(filled).toEqual([["user0", "Pass-0"]]);
 		expect(updated).toEqual([]);
+	});
+
+	test("fills a login tapped above the iOS keyboard right away, and only for its own website", async () => {
+		const tapped = picker({ domain: "burrowgate.org", package: null, entryId: "1" });
+		await Bun.sleep(10);
+		expect(tapped.filled).toEqual([["user0", "Pass-0"]]);
+
+		for (const entryId of ["2", "99"]) {
+			const other = picker({ domain: "burrowgate.org", package: null, entryId });
+			await Bun.sleep(10);
+			expect(other.filled).toEqual([]);
+			expect(other.names()).toEqual(["burrowgate.org"]);
+		}
 	});
 
 	test("fills the email when the app asks for one", async () => {

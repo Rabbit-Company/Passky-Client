@@ -2,7 +2,15 @@ import { describe, expect, mock, test } from "bun:test";
 import type { StoredEntry } from "@rabbit-company/passky-api";
 
 import { SecretClipboard } from "../src/core/clipboard.ts";
-import { generatePassword } from "../src/core/generator.ts";
+import {
+	defaultGeneratorOptions,
+	generateForLimit,
+	generatedStrength,
+	generatePassword,
+	generateSecret,
+	passphraseLimits,
+	type GeneratorOptions,
+} from "../src/core/generator.ts";
 import { IdleTimer } from "../src/core/idle.ts";
 import { KdfPins } from "../src/core/kdf-pins.ts";
 import { searchEntries } from "../src/core/search.ts";
@@ -94,6 +102,59 @@ describe("generatePassword", () => {
 	});
 });
 
+describe("generateSecret", () => {
+	const passphrase: GeneratorOptions = { ...defaultGeneratorOptions, kind: "passphrase" };
+
+	test("makes a password by default", () => {
+		expect(generateSecret()).toHaveLength(defaultGeneratorOptions.length);
+		expect(generatedStrength(defaultGeneratorOptions)).toBeNull();
+	});
+
+	test("makes a passphrase from the passphrase choices", () => {
+		const value = generateSecret({ ...passphrase, separator: ".", words: 7 });
+		const words = value.split(".");
+		expect(words).toHaveLength(7);
+		expect(words.every((word) => /^[A-Z][a-z-]+\d?$/.test(word))).toBe(true);
+		expect(value.replace(/\D/g, "")).toHaveLength(1);
+		expect(generateSecret({ ...passphrase, separator: " ", capitalize: false, wordNumber: false })).toMatch(/^[a-z-]+( [a-z-]+){5}$/);
+	});
+
+	test("keeps the number of words within what password fields take", () => {
+		expect(generateSecret({ ...passphrase, separator: " ", words: 1 }).split(" ")).toHaveLength(passphraseLimits.min);
+		expect(generateSecret({ ...passphrase, separator: " ", words: 50 }).split(" ")).toHaveLength(passphraseLimits.max);
+		// The longest words, 9 letters each, with separators and the digit.
+		expect(passphraseLimits.max * 9 + (passphraseLimits.max - 1) + 1).toBeLessThanOrEqual(100);
+	});
+
+	test("knows the exact strength of a passphrase", () => {
+		expect(generatedStrength(passphrase)).toBeCloseTo(6 * Math.log2(7776) + Math.log2(60), 6);
+		expect(generatedStrength({ ...passphrase, wordNumber: false, words: 8 })).toBeCloseTo(8 * Math.log2(7776), 6);
+	});
+});
+
+describe("generateForLimit", () => {
+	const passphrase: GeneratorOptions = { ...defaultGeneratorOptions, kind: "passphrase", words: 6 };
+
+	test("keeps a passphrase that fits the website", () => {
+		const generated = generateForLimit(passphrase, 100);
+		expect(generated.passwordInstead).toBe(false);
+		expect(generated.value.split("-").length).toBeGreaterThanOrEqual(6);
+		expect(generated.strength).toBeCloseTo(generatedStrength(passphrase)!, 6);
+	});
+
+	test("makes a password when the passphrase is too long, without drawing again", () => {
+		// Six words are at least 6 * 3 + 5 + 1 = 24 characters.
+		const generated = generateForLimit(passphrase, 16);
+		expect(generated.passwordInstead).toBe(true);
+		expect(generated.value).toHaveLength(16);
+		expect(generated.strength).toBeNull();
+	});
+
+	test("cuts passwords to the limit", () => {
+		expect(generateForLimit({ ...defaultGeneratorOptions, length: 40 }, 20).value).toHaveLength(20);
+	});
+});
+
 describe("readSettings", () => {
 	test("keeps valid generator options and replaces damaged ones", () => {
 		expect(
@@ -107,7 +168,7 @@ describe("readSettings", () => {
 					},
 				}),
 			).generator,
-		).toEqual({ length: 16, uppercase: true, numbers: true, symbols: false });
+		).toEqual({ ...defaultGeneratorOptions, length: 16, uppercase: true, numbers: true, symbols: false });
 		expect(
 			readSettings(
 				JSON.stringify({
@@ -118,6 +179,15 @@ describe("readSettings", () => {
 		expect(readSettings(JSON.stringify({ generator: { length: 101 } })).generator.length).toBe(defaultSettings.generator.length);
 		expect(readSettings(JSON.stringify({ generator: { length: 12.5 } })).generator.length).toBe(defaultSettings.generator.length);
 		expect(readSettings(JSON.stringify({ generator: "x" })).generator).toEqual(defaultSettings.generator);
+	});
+
+	test("keeps valid passphrase options and makes passwords for settings saved before passphrases", () => {
+		const passphrase = { kind: "passphrase", words: 8, separator: " ", capitalize: false, wordNumber: false };
+		expect(readSettings(JSON.stringify({ generator: passphrase })).generator).toEqual({ ...defaultGeneratorOptions, ...passphrase } as GeneratorOptions);
+		expect(readSettings(JSON.stringify({ generator: { length: 30, uppercase: true, numbers: true, symbols: true } })).generator.kind).toBe("password");
+		const damaged = readSettings(JSON.stringify({ generator: { kind: "poem", words: 11, separator: "*", capitalize: "yes", wordNumber: 1 } })).generator;
+		expect(damaged).toEqual(defaultGeneratorOptions);
+		expect(readSettings(JSON.stringify({ generator: { words: 2 } })).generator.words).toBe(defaultGeneratorOptions.words);
 	});
 
 	test("falls back to defaults for missing or invalid values", () => {
@@ -132,6 +202,7 @@ describe("readSettings", () => {
 					timeFormat: "13-hour",
 					autoLockMinutes: 7,
 					websiteIcons: "yes",
+					stayOnNetworkChange: "yes",
 					username: "x".repeat(40),
 				}),
 			),
@@ -147,6 +218,7 @@ describe("readSettings", () => {
 			autoLockMinutes: 15,
 			clipboardClearSeconds: 60,
 			websiteIcons: true,
+			stayOnNetworkChange: true,
 			server: "https://passky.example.com",
 			username: "testuser",
 		};
@@ -190,7 +262,8 @@ describe("SecretClipboard", () => {
 		await clipboard.copy("secret", 0.02);
 		await Bun.sleep(60);
 
-		expect(platform.copy).toHaveBeenCalledWith("secret");
+		// The platform learns that this is a secret and for how long, so the system can treat it as one.
+		expect(platform.copy).toHaveBeenCalledWith("secret", 0.02);
 		expect(platform.clearClipboard).toHaveBeenCalledTimes(1);
 		expect(platform.clearClipboard).toHaveBeenCalledWith("secret");
 

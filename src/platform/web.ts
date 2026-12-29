@@ -4,6 +4,7 @@ import { h } from "../ui/dom.ts";
 import type { Platform } from "./platform.ts";
 import { localStore } from "./storage.ts";
 import { clearText, copyText } from "./web-clipboard.ts";
+import { breachLookup } from "../core/breach.ts";
 
 export function webPlatform(): Platform {
 	return {
@@ -34,10 +35,14 @@ export function webPlatform(): Platform {
 		passkeyRequest: null,
 		windowControls: null,
 		passkeyProvider: null,
+		credentialIdentities: null,
+		passkeySignals: null,
+		breachLookup,
 		ssoDetection: null,
 		waitingPasskey: null,
 		updater: null,
 		errorStore: null,
+		premiumSales: true,
 		backgroundClipboard: null,
 		securityKeys: isSupported()
 			? {

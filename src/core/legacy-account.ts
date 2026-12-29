@@ -110,6 +110,7 @@ export class LegacyAccount extends Account {
 				premiumExpires: login.premiumExpires,
 			});
 			await account.show(login.passwords);
+			account.markSynced();
 
 			return account;
 		};
@@ -163,6 +164,7 @@ export class LegacyAccount extends Account {
 		);
 		if (!keys) account.lock();
 		await account.show(storedRows(snapshot.stored));
+		account.restoreSyncedAt(snapshot.syncedAt);
 
 		return account;
 	}
@@ -186,6 +188,7 @@ export class LegacyAccount extends Account {
 			),
 			profile: this.profile,
 			stored: [...this.stored],
+			...(this.syncedAt !== null ? { syncedAt: this.syncedAt } : {}),
 		};
 	}
 
@@ -253,6 +256,7 @@ export class LegacyAccount extends Account {
 	async refresh(): Promise<void> {
 		const { passwords } = unwrap(await this.call((session) => this.api.getPasswords(session)));
 		await this.show(passwords);
+		this.markSynced();
 	}
 
 	async add(entry: Entry): Promise<void> {
@@ -261,15 +265,14 @@ export class LegacyAccount extends Account {
 		await this.refresh();
 	}
 
-	async update(id: number, entry: Entry): Promise<void> {
+	protected async write(id: number, entry: Entry): Promise<void> {
 		const encrypted = await encryptEntry(entry, this.key());
 		unwrap(await this.call((session) => this.api.editPassword(session, { ...encrypted, id })));
 		await this.refresh();
 	}
 
-	async remove(id: number): Promise<void> {
+	protected async removeRow(id: number): Promise<void> {
 		unwrap(await this.call((session) => this.api.deletePassword(session, id)));
-		await this.refresh();
 	}
 
 	async removeAll(masterPassword: string): Promise<void> {

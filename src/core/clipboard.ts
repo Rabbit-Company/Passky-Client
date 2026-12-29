@@ -7,7 +7,7 @@ export class SecretClipboard {
 	constructor(private readonly platform: Pick<Platform, "copy" | "clearClipboard"> & Partial<Pick<Platform, "backgroundClipboard">>) {}
 
 	async copy(text: string, clearAfterSeconds: number): Promise<void> {
-		await this.platform.copy(text);
+		await this.platform.copy(text, clearAfterSeconds);
 		clearTimeout(this.timer);
 		this.copied = text;
 		this.timer = setTimeout(() => void this.clear(), clearAfterSeconds * 1000);

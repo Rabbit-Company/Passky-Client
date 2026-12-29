@@ -14,6 +14,8 @@ export const LOGIN_RETURN = "passky-login-return";
 export const LOGIN_OFFER = "passky-login-offer";
 export const LOGIN_CLEAR = "passky-login-clear";
 export const LOGIN_CREATE_READY = "passky-login-create-ready";
+/** The keyboard shortcut was pressed on this page. */
+export const LOGIN_SHORTCUT = "passky-login-shortcut";
 export const LOGIN_CREATE = "passky-login-create";
 export const LOGIN_OFFER_PREFIX = "passky-login-offer-";
 export const IDENTITY_GET = "passky-identity-get";
@@ -336,6 +338,50 @@ export function installLoginAssistant(api: ExtensionApi = extensionApi()): () =>
 		if (nothing(choices)) return close();
 		openMenu(input, choices, dismissNative);
 	};
+	const fillLogin = (id: number) => {
+		filling = true;
+		close();
+		void send({ type: LOGIN_FILL, id })
+			.then((result) => {
+				if ((result as { filled?: unknown } | null)?.filled === true && document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+				const code = (result as { copyCode?: unknown } | null)?.copyCode;
+				if (typeof code === "string" && /^\d{6,8}$/.test(code)) void navigator.clipboard.writeText(code).catch(() => undefined);
+			})
+			.catch(() => undefined)
+			.finally(() => (filling = false));
+	};
+	/**
+	 * The keyboard shortcut fills the only saved login for this site at once. With more than one it opens the menu on
+	 * the login field that has the cursor, or else on the first one on the page.
+	 */
+	const onShortcut = async () => {
+		if (passkyVault() || filling) return;
+		const focused = document.activeElement;
+		const input =
+			focused instanceof HTMLInputElement && loginInput(focused)
+				? focused
+				: [...document.querySelectorAll<HTMLInputElement>("input")].find((field) => loginInput(field) && field.getClientRects().length > 0);
+		if (!input) return;
+		const found = await getMatches();
+		const logins = (Array.isArray(found) ? (found as Suggestion[]) : []).filter(
+			(item) => Number.isSafeInteger(item?.id) && typeof item.username === "string" && typeof item.website === "string",
+		);
+		if (logins.length === 0) return;
+		if (logins.length === 1) return fillLogin(logins[0]!.id);
+		if (document.activeElement !== input) input.focus({ preventScroll: false });
+		if (active !== input) await suggest(input);
+		if (!dropdown && active === input) await toggle(true);
+	};
+	let stopped = false;
+	const onMessage = (message: unknown, _sender: unknown, respond: (answer: unknown) => void) => {
+		if (stopped || (message as { type?: unknown } | null)?.type !== LOGIN_SHORTCUT) return;
+		// The answer tells the background that this page handles the shortcut itself.
+		respond(true);
+		void onShortcut().catch(() => undefined);
+	};
+	try {
+		api.runtime.onMessage.addListener(onMessage);
+	} catch {}
 	const openMenu = (input: TextField, { found, identities, sshKeys, creates, sshCreate, color }: Choices, dismissNative = false) => {
 		closeMenu();
 		const wasFocused = document.activeElement === input;
@@ -408,18 +454,7 @@ export function installLoginAssistant(api: ExtensionApi = extensionApi()): () =>
 		for (const item of found) {
 			const letter = (item.username || item.website).trim().charAt(0).toUpperCase() || "P";
 			const detail = typeof item.name === "string" && item.name ? item.name : item.website;
-			addOption(letter, item.username || item.website, detail, () => {
-				filling = true;
-				close();
-				void send({ type: LOGIN_FILL, id: item.id })
-					.then((result) => {
-						if ((result as { filled?: unknown } | null)?.filled === true && document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
-						const code = (result as { copyCode?: unknown } | null)?.copyCode;
-						if (typeof code === "string" && /^\d{6,8}$/.test(code)) void navigator.clipboard.writeText(code).catch(() => undefined);
-					})
-					.catch(() => undefined)
-					.finally(() => (filling = false));
-			});
+			addOption(letter, item.username || item.website, detail, () => fillLogin(item.id));
 		}
 		for (const item of identities)
 			addOption(item.title.trim().charAt(0).toUpperCase() || "P", item.title, item.detail, () => {
@@ -625,6 +660,7 @@ export function installLoginAssistant(api: ExtensionApi = extensionApi()): () =>
 	if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", onReady, { once: true });
 	else onReady();
 	return () => {
+		stopped = true;
 		document.removeEventListener("focusin", onFocus);
 		document.removeEventListener("submit", onSubmit, true);
 		document.removeEventListener("input", onInput, true);

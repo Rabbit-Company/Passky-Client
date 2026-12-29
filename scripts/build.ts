@@ -4,7 +4,7 @@ import { watch } from "node:fs";
 
 import { PASSKEY_ORIGINS } from "../src/extension/passkey-messages.ts";
 
-const targets = ["app", "web", "chromium", "firefox"] as const;
+const targets = ["app", "web", "chromium", "firefox", "safari"] as const;
 type Target = (typeof targets)[number];
 
 const args = new Set(process.argv.slice(2));
@@ -27,7 +27,23 @@ export const contentSecurityPolicy = [
 	"form-action 'none'",
 ].join("; ");
 
-const extensionTargets = new Set<Target>(["chromium", "firefox"]);
+const extensionTargets = new Set<Target>(["chromium", "firefox", "safari"]);
+type Browser = "chromium" | "firefox" | "safari";
+
+const viewport = '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />';
+
+/**
+ * The index.html of a build target. The app build turns off pinch zoom, so Passky behaves like other native apps on
+ * iOS and Android and the phone does not zoom in when an input gets focus. People who need bigger text use the text
+ * size of the system instead. The web vault keeps zoom, because browsers rely on it for accessibility.
+ */
+export function pageHtml(target: Target, template: string): string {
+	if (!template.includes(viewport)) throw new Error("index.html has no viewport tag in the expected form");
+	let html = template.replace("%CONTENT_SECURITY_POLICY%", contentSecurityPolicy);
+	if (target === "app") html = html.replace(viewport, viewport.replace("initial-scale=1,", "initial-scale=1, maximum-scale=1, user-scalable=no,"));
+	if (extensionTargets.has(target)) html = html.replace('<html lang="en">', '<html lang="en" class="popup">');
+	return html;
+}
 
 /**
  * The _headers file of the web vault, read by Cloudflare Pages and Netlify. It sends the Content Security Policy as a
@@ -48,7 +64,11 @@ export function webHeaders(): string {
 	].join("\n");
 }
 
-export function manifest(browser: "chromium" | "firefox", version: string): Record<string, unknown> {
+/**
+ * The manifest.json of a browser extension. Safari takes the Chromium manifest without what Safari does not have:
+ * offscreen documents (clearing the clipboard falls back to the popup) and reading the clipboard.
+ */
+export function manifest(browser: Browser, version: string): Record<string, unknown> {
 	const icons = {
 		16: "icons/logo16.png",
 		32: "icons/logo32.png",
@@ -66,14 +86,27 @@ export function manifest(browser: "chromium" | "firefox", version: string): Reco
 		homepage_url: "https://passky.org",
 		permissions: ["storage", "alarms", "activeTab", "scripting", "clipboardWrite", ...(browser === "chromium" ? ["offscreen"] : [])],
 		optional_host_permissions: PASSKEY_ORIGINS,
-		optional_permissions: browser === "firefox" ? ["clipboardRead", ...PASSKEY_ORIGINS] : ["clipboardRead"],
+		...(browser === "safari" ? {} : { optional_permissions: browser === "firefox" ? ["clipboardRead", ...PASSKEY_ORIGINS] : ["clipboardRead"] }),
 		action: {
 			default_popup: "index.html",
 			default_title: "Passky",
 			default_icon: icons,
 		},
 		icons,
-		background: browser === "chromium" ? { service_worker: "background.js", type: "module" } : { scripts: ["background.js"], type: "module" },
+		commands: {
+			"fill-login": {
+				// Chrome on a Mac does not give Command+Shift+L to extensions, and leaves the shortcut unset. Control+Shift+L
+				// keeps the letter of the other systems and types no character, as Option+Shift+L would.
+				suggested_key: { default: "Ctrl+Shift+L", mac: "MacCtrl+Shift+L" },
+				description: "__MSG_commandFillLogin__",
+			},
+		},
+		background:
+			browser === "chromium"
+				? { service_worker: "background.js", type: "module" }
+				: browser === "safari"
+					? { service_worker: "background.js" }
+					: { scripts: ["background.js"], type: "module" },
 		content_security_policy: {
 			extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 		},
@@ -86,7 +119,9 @@ export function manifest(browser: "chromium" | "firefox", version: string): Reco
 						},
 					},
 				}
-			: { minimum_chrome_version: "116" }),
+			: browser === "chromium"
+				? { minimum_chrome_version: "116" }
+				: {}),
 	};
 }
 
@@ -120,20 +155,26 @@ async function build(target: Target): Promise<void> {
 
 	await run([process.execPath, "x", "@tailwindcss/cli", "-i", "src/styles/app.css", "-o", join(output, "app.css"), ...(development ? [] : ["--minify"])]);
 
-	let html = (await Bun.file("src/index.html").text()).replace("%CONTENT_SECURITY_POLICY%", contentSecurityPolicy);
-	if (extensionTargets.has(target)) html = html.replace('<html lang="en">', '<html lang="en" class="popup">');
-	await Bun.write(join(output, "index.html"), html);
+	await Bun.write(join(output, "index.html"), pageHtml(target, await Bun.file("src/index.html").text()));
 	await cp("src/assets", join(output, "assets"), { recursive: true });
 	await cp(join(argon2id, "argon2id_worker.js"), join(output, "argon2id_worker.js"));
 	await cp(join(argon2id, "argon2id_wasm_bg.wasm"), join(output, "argon2id_wasm_bg.wasm"));
 
 	if (target === "web") await Bun.write(join(output, "_headers"), webHeaders());
-	if (extensionTargets.has(target)) await buildExtension(target as "chromium" | "firefox", output);
+	if (extensionTargets.has(target)) await buildExtension(target as Browser, output);
 
 	console.log(`Built ${target} in ${Math.round(performance.now() - started)} ms`);
 }
 
-async function buildExtension(browser: "chromium" | "firefox", output: string): Promise<void> {
+/**
+ * Extension scripts run as plain scripts, where Safari refuses import.meta. The crypto libraries use import.meta.url
+ * only to find their files next to the script, and the address of the running script says the same.
+ */
+export function classicScript(code: string): string {
+	return code.replaceAll("import.meta.url", "self.location.href");
+}
+
+async function buildExtension(browser: Browser, output: string): Promise<void> {
 	for (const [entry, name] of [
 		["src/extension/background.ts", "background.js"],
 		["src/extension/passkey-page-entry.ts", "passkey-page.js"],
@@ -153,6 +194,9 @@ async function buildExtension(browser: "chromium" | "firefox", output: string): 
 			for (const log of script.logs) console.error(log);
 			throw new Error(`Bundling ${name} failed`);
 		}
+		const file = join(output, name);
+		const code = await Bun.file(file).text();
+		if (code.includes("import.meta")) await Bun.write(file, classicScript(code));
 	}
 
 	const { version } = (await Bun.file("package.json").json()) as {

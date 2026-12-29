@@ -291,6 +291,7 @@ describe.skipIf(serverMissing)("the SSH agent settings", () => {
 
 		await until(() => agentGroup()?.textContent?.includes("from its sandbox") === true);
 		expect(agentGroup()!.textContent).toContain("0 keys are ready");
+		expect(buttonNamed(agentGroup()!, "Set up")).toBeUndefined();
 	});
 
 	test("say when another Passky already runs the agent", async () => {

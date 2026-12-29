@@ -1,6 +1,7 @@
 mod biometrics;
 mod clipboard;
 mod commands;
+mod ios;
 mod mobile;
 mod profile;
 mod save_file;
@@ -21,6 +22,11 @@ pub fn is_app_url(url: &url::Url) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+	if let Err(folder) = profile::prepare() {
+		profile::explain_unwritable(&folder);
+		return;
+	}
+
 	let builder = tauri::Builder::default();
 
 	#[cfg(all(feature = "updater", desktop))]
@@ -39,9 +45,16 @@ pub fn run() {
 			clipboard::clipboard_write,
 			clipboard::clipboard_clear,
 			commands::loopback_only,
+			commands::app_store,
 			commands::custom_title_bar,
 			mobile::android_bars,
 			mobile::android_move_to_back,
+			ios::ios_setup,
+			ios::ios_theme,
+			ios::ios_store_get,
+			ios::ios_store_set,
+			ios::ios_store_remove,
+			ios::ios_credential_identities,
 			mobile::android_save_file,
 			save_file::save_file,
 			mobile::android_autofill_request,
@@ -77,6 +90,8 @@ pub fn run() {
 			use tauri::Manager;
 			#[cfg(any(target_os = "android", target_os = "macos"))]
 			biometrics::set_folder(app.path().app_data_dir()?);
+			#[cfg(target_os = "ios")]
+			biometrics::set_folder(ios::biometric_folder(app.path().app_data_dir()?));
 			app.manage(ssh_agent::SshAgent::start(app.handle()));
 
 			let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())

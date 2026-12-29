@@ -12,7 +12,7 @@ import XChaCha20 from "@rabbit-company/xchacha20";
 import XChaCha20Poly1305 from "@rabbit-company/xchacha20/poly1305";
 
 import * as known from "./diagnostics-vectors.ts";
-import { generatePassword } from "./generator.ts";
+import { defaultGeneratorOptions, generatePassword, generateSecret } from "./generator.ts";
 import { checkRsaParts, toBigInt } from "./key-material.ts";
 
 export type CheckStatus = "pass" | "fail" | "skip";
@@ -456,6 +456,19 @@ export function diagnosticChecks(): Check[] {
 				same("length", first.length, 40);
 				if (!/^[A-Za-z0-9]+$/.test(first)) throw new Error("unexpected characters");
 				if (first === second) throw new Error("the same password twice");
+			},
+		},
+		{
+			group: "Libraries",
+			name: "Passphrase generator",
+			async run() {
+				const options = { ...defaultGeneratorOptions, kind: "passphrase" as const, words: 6, separator: "." as const, capitalize: true, wordNumber: true };
+				const [first, second] = [generateSecret(options), generateSecret(options)];
+				const words = first.split(".");
+				same("words", words.length, 6);
+				if (!words.every((word) => /^[A-Z][a-z-]+\d?$/.test(word))) throw new Error("unexpected words");
+				same("digits", first.replace(/\D/g, "").length, 1);
+				if (first === second) throw new Error("the same passphrase twice");
 			},
 		},
 	];

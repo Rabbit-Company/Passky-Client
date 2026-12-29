@@ -4,6 +4,7 @@ import { isSsoEntry, ssoProvider } from "../../src/core/sso.ts";
 
 import type { Account } from "../../src/core/account.ts";
 import { cardData, readCard } from "../../src/core/cards.ts";
+import { defaultGeneratorOptions } from "../../src/core/generator.ts";
 import { register } from "../../src/core/connect.ts";
 import { loginAccount } from "../../src/core/login-email.ts";
 import { KdfPins } from "../../src/core/kdf-pins.ts";
@@ -395,12 +396,7 @@ describe.skipIf(serverMissing)("the password generator", () => {
 		expect(chipNamed(root, "Symbols").getAttribute("aria-pressed")).toBe("false");
 		expect(shownPassword()).toHaveLength(12);
 		expect(shownPassword()).toMatch(/^[A-Za-z0-9]{12}$/);
-		expect(context.settings.generator).toEqual({
-			length: 12,
-			uppercase: true,
-			numbers: true,
-			symbols: false,
-		});
+		expect(context.settings.generator).toEqual({ ...defaultGeneratorOptions, length: 12, symbols: false });
 
 		const before = shownPassword();
 		buttonNamed(root, "Regenerate").click();
@@ -409,9 +405,24 @@ describe.skipIf(serverMissing)("the password generator", () => {
 		context.show({ name: "main", section: "vault" });
 		context.show({ name: "main", section: "generator" });
 		expect(shownPassword()).toMatch(/^[A-Za-z0-9]{12}$/);
-		await context.updateSettings({
-			generator: { length: 24, uppercase: true, numbers: true, symbols: true },
-		});
+		await context.updateSettings({ generator: defaultGeneratorOptions });
+	});
+
+	test("makes passphrases and rates them by their exact strength", async () => {
+		context.show({ name: "main", section: "generator" });
+		root.querySelector<HTMLButtonElement>('button[role=radio][aria-label="Passphrase"]')!.click();
+		const words = shownPassword().split("-");
+		expect(words.length).toBeGreaterThanOrEqual(6);
+		expect(shownPassword()).toMatch(/^[A-Z][a-z-]*\d?(-[A-Z][a-z-]*\d?)+$/);
+		// About 83 bits. An estimate from the characters alone would call 30 or more letters very strong.
+		expect(root.textContent).toContain("Strong");
+		expect(root.textContent).not.toContain("Very strong");
+		expect(context.settings.generator.kind).toBe("passphrase");
+
+		context.show({ name: "main", section: "vault" });
+		context.show({ name: "main", section: "generator" });
+		expect(root.querySelector('button[role=radio][aria-label="Passphrase"]')!.getAttribute("aria-checked")).toBe("true");
+		await context.updateSettings({ generator: defaultGeneratorOptions });
 	});
 
 	test("colors digits and symbols and offers to save the password", () => {
@@ -448,18 +459,11 @@ describe.skipIf(serverMissing)("the password generator", () => {
 		chipNamed(dialog, "Uppercase letters").click();
 		chipNamed(dialog, "Numbers").click();
 		expect(field.value).toMatch(/^[a-z]{16}$/);
-		expect(context.settings.generator).toEqual({
-			length: 16,
-			uppercase: false,
-			numbers: false,
-			symbols: false,
-		});
+		expect(context.settings.generator).toEqual({ ...defaultGeneratorOptions, length: 16, uppercase: false, numbers: false, symbols: false });
 
 		buttonNamed(panel, "Close generator options")!.click();
 		expect(panel.hidden).toBe(true);
-		await context.updateSettings({
-			generator: { length: 24, uppercase: true, numbers: true, symbols: true },
-		});
+		await context.updateSettings({ generator: defaultGeneratorOptions });
 	});
 });
 

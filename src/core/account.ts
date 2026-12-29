@@ -17,6 +17,7 @@ import type { VaultAnchors } from "./vault-anchors.ts";
 import type { KeyValueStore } from "../platform/storage.ts";
 import type { AccountSnapshot } from "./snapshot.ts";
 import { withIdentityKind } from "./identities.ts";
+import { deletedAt, markDeleted, passwordHistory, rememberPassword, removedForGoodAt, unmarkDeleted, withPasswordHistory } from "./item-history.ts";
 import { entryTitle, withLoginName } from "./login-name.ts";
 
 export function sessionEnded(error: unknown): boolean {
@@ -94,6 +95,8 @@ export interface SignInOptions {
 	securityKeys: SecurityKeys | null;
 	/** Remembers the newest vault index revision per account, so a rolled back vault is noticed. */
 	anchors?: VaultAnchors;
+	/** `false` asks the server to keep the session working when the device changes networks. */
+	ipBound?: boolean;
 }
 
 /**
@@ -121,11 +124,22 @@ export function sortEntries(entries: StoredEntry[]): StoredEntry[] {
 
 export abstract class Account {
 	protected stored: StoredEncryptedEntry[] = [];
+	/** Every item, also the ones in Recently deleted. */
 	protected decrypted: StoredEntry[] = [];
+	private live: StoredEntry[] = [];
+	private trash: StoredEntry[] = [];
 	protected damagedIds: number[] = [];
 	private pendingFolders = new Set<string>();
 	/** Called after the entries were replaced, such as after a change or a refresh. */
 	onEntriesChanged: (() => void) | null = null;
+	/**
+	 * How often each saved password was seen in data breaches, 0 when never, as far as checked
+	 * (src/core/breach.ts). Kept in memory only, and forgotten when the vault locks.
+	 */
+	readonly breaches = new Map<string, number>();
+	private readonly lockListeners = new Set<() => void>();
+	/** When this device last knew it had the vault as the server has it, or null when it never did. */
+	syncedAt: number | null = null;
 
 	protected constructor(
 		readonly server: string,
@@ -182,8 +196,22 @@ export abstract class Account {
 	/** Accepts the vault on the server and saves the items this device has that the server lost or changed. */
 	async restoreFromDevice(): Promise<void> {}
 
+	/**
+	 * The items in use. Items in Recently deleted are left out, so search, autofill, passkeys, the SSH agent and the
+	 * security overview never offer them.
+	 */
 	get entries(): readonly StoredEntry[] {
-		return this.decrypted;
+		return this.live;
+	}
+
+	/** The items in Recently deleted, the most recently deleted first. */
+	get deletedEntries(): readonly StoredEntry[] {
+		return this.trash;
+	}
+
+	/** Every item the server keeps, also the ones in Recently deleted. Only these count toward the plan's limit. */
+	get storedCount(): number {
+		return this.decrypted.length;
 	}
 
 	get damaged(): readonly number[] {
@@ -193,7 +221,7 @@ export abstract class Account {
 	get folders(): Folder[] {
 		const counts = new Map<string, number>();
 		for (const name of this.pendingFolders) counts.set(name, 0);
-		for (const entry of this.decrypted) if (entry.folder) counts.set(entry.folder, (counts.get(entry.folder) ?? 0) + 1);
+		for (const entry of this.live) if (entry.folder) counts.set(entry.folder, (counts.get(entry.folder) ?? 0) + 1);
 
 		return [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
 	}
@@ -202,8 +230,18 @@ export abstract class Account {
 		return this.stored;
 	}
 
+	/** Calls `listener` every time the vault locks. Returns how to stop listening. */
+	onLock(listener: () => void): () => void {
+		this.lockListeners.add(listener);
+		return () => this.lockListeners.delete(listener);
+	}
+
 	lock(): void {
+		for (const listener of [...this.lockListeners]) listener();
+		this.breaches.clear();
 		this.decrypted = [];
+		this.live = [];
+		this.trash = [];
 		this.damagedIds = [];
 	}
 
@@ -252,6 +290,74 @@ export abstract class Account {
 		return this.changeMasterPassword(password, password, otp, pins, parameters);
 	}
 
+	/** Saves the changed item. A login whose password changes keeps the old one in its history. */
+	async update(id: number, entry: Entry): Promise<void> {
+		const current = this.find(id);
+		if (!this.capabilities.entryFields || entry.kind !== "login" || current.kind !== "login") return this.write(id, entry);
+
+		const data = rememberPassword(entry.data, passwordHistory(current.data), current.password, entry.password);
+		await this.write(id, { ...entry, data });
+	}
+
+	/** Forgets the earlier passwords of a login. */
+	async clearPasswordHistory(id: number): Promise<void> {
+		const current = this.find(id);
+		if (passwordHistory(current.data).length === 0) return;
+		await this.changeEntries([{ id, data: withPasswordHistory(current.data, []) }]);
+	}
+
+	/**
+	 * Whether deleting the item moves it to Recently deleted. It does not on servers without item data, while the vault
+	 * on the server does not match this device, or for an item whose data has no room for the mark. Those are deleted for
+	 * good at once.
+	 */
+	canMoveToDeleted(entry: Pick<Entry, "data">): boolean {
+		return this.capabilities.entryFields && this.vaultProblem === null && markDeleted(entry.data) !== null;
+	}
+
+	/** Moves the item to Recently deleted. It still counts toward the plan's limit until it is removed for good. */
+	async moveToDeleted(id: number, now = Date.now()): Promise<void> {
+		const current = this.find(id);
+		const data = this.canMoveToDeleted(current) ? markDeleted(current.data, now) : null;
+		if (data === null) throw new AccountError(ErrorCode.UNSUPPORTED_SERVER);
+		await this.changeEntries([{ id, data }]);
+	}
+
+	/** Takes the item out of Recently deleted, back to its folder. */
+	async restoreDeleted(id: number): Promise<void> {
+		const current = this.find(id);
+		if (deletedAt(current.data) === null) return;
+		await this.changeEntries([{ id, data: unmarkDeleted(current.data) }]);
+	}
+
+	/** Removes every item in Recently deleted for good. */
+	async emptyDeleted(): Promise<void> {
+		await this.removeMany(this.trash.map((entry) => entry.id));
+	}
+
+	/** Removes the items that waited in Recently deleted for long enough. Returns how many. */
+	async removeExpired(now = Date.now()): Promise<number> {
+		if (this.locked || this.vaultProblem) return 0;
+		const due = this.trash.filter((entry) => now >= removedForGoodAt(deletedAt(entry.data)!)).map((entry) => entry.id);
+		if (due.length > 0) await this.removeMany(due);
+		return due.length;
+	}
+
+	/** Removes the item for good. */
+	async remove(id: number): Promise<void> {
+		await this.removeMany([id]);
+	}
+
+	/** Removes these items for good, then loads the vault once. */
+	async removeMany(ids: readonly number[]): Promise<void> {
+		if (ids.length === 0) return;
+		try {
+			for (const id of ids) await this.removeRow(id);
+		} finally {
+			await this.refresh();
+		}
+	}
+
 	protected find(id: number): StoredEntry {
 		const entry = this.decrypted.find((candidate) => candidate.id === id);
 		if (!entry) throw new AccountError(ErrorCode.PASSWORD_NOT_OWNED);
@@ -265,9 +371,27 @@ export abstract class Account {
 
 		const vault = await this.decryptRows(rows);
 		this.decrypted = sortEntries(vault.entries.map(withIdentityKind));
+		this.live = this.decrypted.filter((entry) => deletedAt(entry.data) === null);
+		this.trash = this.decrypted
+			.flatMap((entry) => {
+				const at = deletedAt(entry.data);
+				return at === null ? [] : [{ entry, at }];
+			})
+			.sort((a, b) => b.at - a.at)
+			.map(({ entry }) => entry);
 		this.damagedIds = vault.damaged;
 		for (const entry of this.decrypted) this.pendingFolders.delete(entry.folder);
 		this.onEntriesChanged?.();
+	}
+
+	/** Remembers that the vault on this device matches the server now. */
+	protected markSynced(at = Date.now()): void {
+		this.syncedAt = at;
+	}
+
+	/** Takes the sync time a saved copy of the vault had. */
+	protected restoreSyncedAt(value: unknown): void {
+		this.syncedAt = typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
 	}
 
 	protected abstract decryptRows(rows: StoredEncryptedEntry[]): Promise<{ entries: StoredEntry[]; damaged: number[] }>;
@@ -284,8 +408,10 @@ export abstract class Account {
 	}
 
 	abstract add(entry: Entry): Promise<void>;
-	abstract update(id: number, entry: Entry): Promise<void>;
-	abstract remove(id: number): Promise<void>;
+	/** Saves the item as given and loads the vault. */
+	protected abstract write(id: number, entry: Entry): Promise<void>;
+	/** Deletes one item on the server, without loading the vault. */
+	protected abstract removeRow(id: number): Promise<void>;
 	abstract removeAll(masterPassword: string): Promise<void>;
 	abstract import(entries: (Entry & EntryTimes)[]): Promise<{ imported: number; failed: number }>;
 

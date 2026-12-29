@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { Passky, createKdf, emptyEntry, type SharingClient } from "@rabbit-company/passky-api";
 
 import { noteData } from "../../src/core/cards.ts";
+import { passwordHistory, rememberPassword } from "../../src/core/item-history.ts";
 
 import { startApp } from "../../src/ui/app.ts";
 import type { Context } from "../../src/ui/context.ts";
@@ -249,15 +250,21 @@ test.skipIf(serverMissing)("shares a copy of a vault item into a shared folder",
 		emptyEntry({
 			website: "router.example",
 			username: "admin",
-			password: "3e8a5f1c9b27",
+			password: "7c2d4b9e1f06",
 			folder: "Home",
 			favorite: true,
 		}),
 	);
+	// The password was changed before sharing, so the login remembers the one it had.
+	const router = () => ana.context.account!.entries.find((entry) => entry.website === "router.example")!;
+	await ana.context.account!.update(router().id, { ...router(), password: "3e8a5f1c9b27" });
+	expect(passwordHistory(router().data).map((old) => old.password)).toEqual(["7c2d4b9e1f06"]);
+
 	ana.context.show({ name: "main", section: "vault" });
 	await until(() => [...ana.root.querySelectorAll("li button")].some((row) => row.textContent?.includes("router.example")));
 	[...ana.root.querySelectorAll<HTMLButtonElement>("li button")].find((row) => row.textContent?.includes("router.example"))!.click();
 	await until(() => buttonNamed(ana.root, "Share") !== undefined);
+	expect(ana.root.textContent).toContain("Password history");
 	buttonNamed(ana.root, "Share")!.click();
 	await submit((dialog) => expect(dialog.querySelector<HTMLSelectElement>("select[name=shared-folder]")!.selectedOptions[0]!.textContent).toBe("Family"));
 	await until(() => openDialog() === null);
@@ -268,4 +275,25 @@ test.skipIf(serverMissing)("shares a copy of a vault item into a shared folder",
 	expect(shared.entry.favorite).toBe(false);
 	expect(shared.author).toBe(ana.username);
 	expect(ana.context.account!.entries.some((entry) => entry.website === "router.example")).toBe(true);
+
+	// The earlier password stays with its owner: the people of the folder get the login as it is now.
+	expect(shared.entry.data).not.toContain("7c2d4b9e1f06");
+	expect(passwordHistory(shared.entry.data)).toEqual([]);
+	expect(passwordHistory(router().data)).toHaveLength(1);
+
+	// A shared login that came with earlier passwords anyway, as from another client, does not show them.
+	await bob.sharing.addItem(
+		folderId,
+		emptyEntry({ website: "camera.example", username: "operator", password: "9a4c7e2b5d18", data: rememberPassword("", [], "1f6b3d8a0c57", "9a4c7e2b5d18") }),
+	);
+	const rowNamed = (name: string) => [...ana.root.querySelectorAll<HTMLButtonElement>("li button")].find((row) => row.textContent?.includes(name));
+	ana.context.show({ name: "main", section: "vault" });
+	ana.context.show({ name: "main", section: "sharing" });
+	await until(() => rowNamed("Family") !== undefined);
+	rowNamed("Family")!.click();
+	await until(() => rowNamed("camera.example") !== undefined);
+	rowNamed("camera.example")!.click();
+	await until(() => ana.root.textContent!.includes("operator"));
+	expect(ana.root.textContent).not.toContain("Password history");
+	expect(ana.root.innerHTML).not.toContain("1f6b3d8a0c57");
 });

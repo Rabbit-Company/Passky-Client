@@ -378,6 +378,11 @@ function secondFactorStep(
 	return form;
 }
 
+/** Whether this device asks for sessions that keep working on other networks. The web app never does. */
+export function followsNetwork(context: Context): boolean {
+	return context.platform.name !== "web" && context.settings.stayOnNetworkChange;
+}
+
 export function signInView(context: Context): HTMLElement {
 	const compact = context.compact;
 	const server = serverPicker(context.settings.server, compact);
@@ -431,6 +436,7 @@ export function signInView(context: Context): HTMLElement {
 							pins: context.pins,
 							securityKeys: context.platform.securityKeys,
 							anchors: context.anchors,
+							ipBound: !followsNetwork(context),
 						});
 						if (result.account) return await enter(context, result.account);
 

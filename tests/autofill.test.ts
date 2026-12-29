@@ -70,6 +70,19 @@ describe("matching pages", () => {
 		expect(matchesPage("0.0.1", page("https://127.0.0.1/"))).toBe(false);
 		expect(matchesPage("My bank", page("https://rabbitpay.net/"))).toBe(false);
 	});
+
+	test("match a login for localhost on sites running on this computer, and nowhere else", () => {
+		const page = (url: string) => readPage(url)!;
+
+		expect(matchesPage("localhost", page("http://localhost:3000/login"))).toBe(true);
+		expect(matchesPage("http://localhost:8080", page("http://localhost:3000/"))).toBe(true);
+
+		// Like a public suffix, localhost holds separate sites, such as app.localhost and api.localhost.
+		expect(matchesPage("localhost", page("http://app.localhost:5173/"))).toBe(false);
+		expect(matchesPage("localhost", page("https://localhost.burrowgate.org/"))).toBe(false);
+		expect(matchesPage("localhost", page("https://burrowgate.org/localhost"))).toBe(false);
+		expect(matchesPage("localhost", page("http://127.0.0.1:3000/"))).toBe(false);
+	});
 });
 
 describe("filling a page", () => {

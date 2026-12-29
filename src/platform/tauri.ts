@@ -15,6 +15,7 @@ import {
 	type BiometricProgress,
 	type BiometricStatus,
 	type Biometrics,
+	type CredentialIdentities,
 	type Platform,
 	type SessionStore,
 	type SshAgent,
@@ -25,7 +26,9 @@ import {
 	type WindowControls,
 } from "./platform.ts";
 import { loopbackOnly } from "./loopback.ts";
-import { localStore } from "./storage.ts";
+import { localStore, sharedStore, takeFrom } from "./storage.ts";
+import { SIGNAL_QUEUE_KEY } from "../core/passkey-signals.ts";
+import { breachLookup } from "../core/breach.ts";
 
 export function isTauri(): boolean {
 	return "__TAURI_INTERNALS__" in globalThis;
@@ -112,6 +115,13 @@ function biometrics(method: BiometricMethod): Biometrics {
 	};
 }
 
+/** The logins and passkeys iOS suggests for Passky above the keyboard and when a website asks for a passkey. */
+function credentialIdentities(): CredentialIdentities {
+	return {
+		replace: (identities) => invoke("ios_credential_identities", { json: JSON.stringify(identities) }),
+	};
+}
+
 function biometricSession(): SessionStore {
 	let saved = "";
 
@@ -157,19 +167,35 @@ export async function tauriPlatform(): Promise<Platform> {
 	if (await invoke<boolean>("loopback_only").catch(() => false)) globalThis.fetch = loopbackOnly(globalThis.fetch.bind(globalThis));
 	const keysAvailable = await invoke<boolean>("security_key_available").catch(() => false);
 	const customTitleBar = await invoke<boolean>("custom_title_bar").catch(() => false);
+	const appStore = await invoke<boolean>("app_store").catch(() => false);
 	const biometricStatus = await invoke<BiometricStatus>("biometric_status").catch(() => null);
 	const biometricsAvailable = biometricStatus?.available === true;
 	const android = isAndroid();
-	const updatesAvailable = !android && (await invoke<boolean>("update_supported").catch(() => false));
+	// Only the iOS app has this command, so it also tells whether Passky runs on iOS.
+	const ios = await invoke("ios_setup").then(
+		() => true,
+		() => false,
+	);
+	const updatesAvailable = !android && !ios && (await invoke<boolean>("update_supported").catch(() => false));
 	const agentAvailable = await invoke<SshAgentStatus>("ssh_agent_status").then(
 		(status) => status.available,
 		() => false,
 	);
 
+	const store = ios
+		? await sharedStore({
+				get: (key) => invoke<string | null>("ios_store_get", { key }),
+				set: (key, value) => invoke("ios_store_set", { key, value }),
+				remove: (key) => invoke("ios_store_remove", { key }),
+			})
+		: localStore();
+
 	return {
 		name: "app",
-		store: localStore(),
-		copy: (text) => invoke("clipboard_write", { text }),
+		store,
+		// Whole seconds, as the system takes them.
+		copy: (text, clearAfterSeconds) =>
+			invoke("clipboard_write", { text, clearAfter: clearAfterSeconds === undefined ? null : Math.max(1, Math.ceil(clearAfterSeconds)) }),
 		clearClipboard: (expected) => invoke("clipboard_clear", { expected }),
 		openUrl: (url) => invoke("open_url", { url }),
 		saveFile: android
@@ -188,7 +214,7 @@ export async function tauriPlatform(): Promise<Platform> {
 		biometrics: biometricStatus && biometricsAvailable ? biometrics(biometricStatus.method) : null,
 		compactOnly: false,
 		openInTab: null,
-		setWindowTheme: android ? androidBars : (theme) => getCurrentWindow().setTheme(theme),
+		setWindowTheme: android ? androidBars : ios ? (theme) => invoke("ios_theme", { theme }) : (theme) => getCurrentWindow().setTheme(theme),
 		autofill: android
 			? {
 					async request() {
@@ -223,11 +249,15 @@ export async function tauriPlatform(): Promise<Platform> {
 			: null,
 		windowControls: customTitleBar ? windowControls() : null,
 		passkeyProvider: null,
+		credentialIdentities: ios ? credentialIdentities() : null,
+		passkeySignals: ios ? () => takeFrom(store, SIGNAL_QUEUE_KEY) : null,
+		breachLookup,
 		ssoDetection: null,
 		waitingPasskey: null,
 		backgroundClipboard: null,
 		updater: updatesAvailable ? updater() : null,
 		errorStore: null,
+		premiumSales: !appStore,
 		sshAgent: agentAvailable ? sshAgent() : null,
 		currentTab: async () => null,
 		securityKeys: keysAvailable ? promptedSecurityKeys(nativeSecurityKeys(invoke, () => new Channel())) : null,

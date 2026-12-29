@@ -5,6 +5,7 @@ import { accountNamesOf, loginEmail } from "../../core/login-email.ts";
 import { entryTitle, loginName } from "../../core/login-name.ts";
 import { matchesPage, readPage } from "../../core/site-match.ts";
 import { isSsoEntry, ssoProvider } from "../../core/sso.ts";
+import { otpCode, parseOtp } from "../../core/totp.ts";
 import type { AutofillRequest } from "../../platform/platform.ts";
 import { backLayer } from "../back.ts";
 import { confirmDialog } from "../components/dialog.ts";
@@ -15,6 +16,7 @@ import type { Context } from "../context.ts";
 import { h, replace } from "../dom.ts";
 import { t } from "../i18n.ts";
 import { icon } from "../icons.ts";
+import { syncNote } from "../components/sync-note.ts";
 
 async function remember(context: Context, entry: StoredEntry, app: string): Promise<void> {
 	const account = context.account!;
@@ -29,8 +31,12 @@ async function remember(context: Context, entry: StoredEntry, app: string): Prom
 }
 
 export function autofillPicker(context: Context, request: AutofillRequest): HTMLElement {
-	const logins = context.account!.entries.filter((entry) => entry.kind === "login" || isSsoEntry(entry));
-	const fromBrowser = request.package !== null && browserPackages.has(request.package);
+	// For a verification code only logins that keep a code secret can help.
+	const logins = context.account!.entries.filter((entry) =>
+		request.oneTimeCode ? entry.kind === "login" && parseOtp(entry.otp ?? "") !== null : entry.kind === "login" || isSsoEntry(entry),
+	);
+	// iOS names the website and never the app that asks, while Android names the app, which can be a browser.
+	const fromBrowser = request.package === null ? request.domain !== null : browserPackages.has(request.package);
 	const domain = fromBrowser ? request.domain : null;
 	const page = domain ? readPage(`https://${domain}`) : null;
 	const app = page ? null : rememberableApp(request.package) ? request.package : null;
@@ -63,7 +69,9 @@ export function autofillPicker(context: Context, request: AutofillRequest): HTML
 		if (busy) return;
 		busy = true;
 		if (app) await remember(context, entry, app);
-		await context.platform.autofill?.fill((request.asksEmail && loginEmail(entry)) || entry.username, entry.password).catch(() => undefined);
+		const otp = request.oneTimeCode ? parseOtp(entry.otp ?? "") : null;
+		if (otp) await context.platform.autofill?.fillCode?.((await otpCode(otp)).code).catch(() => undefined);
+		else await context.platform.autofill?.fill((request.asksEmail && loginEmail(entry)) || entry.username, entry.password).catch(() => undefined);
 		busy = false;
 	};
 
@@ -156,6 +164,11 @@ export function autofillPicker(context: Context, request: AutofillRequest): HTML
 	});
 	render();
 
+	// A login tapped above the keyboard fills right after unlocking, but only while it still belongs to the website that
+	// asks, so an old suggestion can never hand a password to another site.
+	const tapped = request.entryId && !request.oneTimeCode ? matching.find((entry) => String(entry.id) === request.entryId && !isSsoEntry(entry)) : undefined;
+	if (tapped) queueMicrotask(() => choose(tapped));
+
 	return h(
 		"main",
 		{ class: "flex h-full flex-col overflow-hidden bg-gray-50 dark:bg-gray-950" },
@@ -200,7 +213,14 @@ export function autofillPicker(context: Context, request: AutofillRequest): HTML
 		h(
 			"div",
 			{ class: "relative min-h-0 flex-1 overflow-y-auto px-4 py-5" },
-			h("div", { class: "mx-auto w-full max-w-lg" }, hintCard, h("div", { class: "mb-3 flex items-center justify-between gap-3 px-1" }, heading, count), list),
+			h(
+				"div",
+				{ class: "mx-auto w-full max-w-lg" },
+				hintCard,
+				h("div", { class: "mb-3 flex items-center justify-between gap-3 px-1" }, heading, count),
+				list,
+				syncNote(() => context.account?.syncedAt ?? null, "mt-4"),
+			),
 		),
 	);
 }

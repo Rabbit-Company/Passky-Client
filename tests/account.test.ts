@@ -16,6 +16,7 @@ import { AccountError, sessionRevoked, type Account, type SecurityKeys, type Sig
 import { connect, register, restore, signIn } from "../src/core/connect.ts";
 import { lockedSnapshot, snapshotKeys } from "../src/core/snapshot-lock.ts";
 import { KdfPins } from "../src/core/kdf-pins.ts";
+import { passwordHistory } from "../src/core/item-history.ts";
 import { LegacyAccount } from "../src/core/legacy-account.ts";
 import { loginEmail, withLoginAccount } from "../src/core/login-email.ts";
 import { RestAccount, supportsSharingV2 } from "../src/core/rest-account.ts";
@@ -156,6 +157,21 @@ for (const backend of backends) {
 		});
 
 		describe("the vault", () => {
+			test("remembers when the vault last matched the server, also in a saved copy", async () => {
+				const before = Date.now();
+				const { account } = await registered();
+				const synced = account.syncedAt!;
+				expect(synced).toBeGreaterThanOrEqual(before);
+
+				await Bun.sleep(5);
+				await account.refresh();
+				expect(account.syncedAt!).toBeGreaterThan(synced);
+
+				const snapshot = lockedSnapshot(account.snapshot() as never);
+				expect(snapshot.syncedAt).toBe(account.syncedAt!);
+				expect((await restore(snapshot, null)).syncedAt).toBe(account.syncedAt);
+			});
+
 			test("adds, edits and removes entries and keeps them sorted", async () => {
 				const { account } = await registered();
 
@@ -241,6 +257,84 @@ for (const backend of backends) {
 				const backup = await account.readBackup(account.encryptedEntries().map(({ id: _, ...row }) => row));
 				expect(backup.failed).toBe(0);
 				expect(backup.entries.map((plain) => plain.website).sort()).toEqual(["one.example", "two.example"]);
+			});
+		});
+
+		describe("password history and Recently deleted", () => {
+			test("keeps the earlier passwords of a login, newest first, and forgets them on request", async () => {
+				const { account } = await registered();
+				expect(account.capabilities.entryFields).toBe(true);
+				await account.add(entry("history.example", { password: "First-1" }));
+				const id = account.entries[0]!.id;
+
+				for (const next of ["Second-2", "Third-3"]) await account.update(id, { ...account.entries[0]!, password: next });
+				// Saving data that does not carry the history, as the save offers do, keeps it as well.
+				await account.update(id, { ...account.entries[0]!, password: "Fourth-4", data: "" });
+				expect(passwordHistory(account.entries[0]!.data).map((old) => old.password)).toEqual(["Third-3", "Second-2", "First-1"]);
+
+				await account.update(id, { ...account.entries[0]!, message: "Only the note changed" });
+				expect(passwordHistory(account.entries[0]!.data)).toHaveLength(3);
+
+				await account.clearPasswordHistory(id);
+				expect(passwordHistory(account.entries[0]!.data)).toEqual([]);
+				expect(account.entries[0]!.password).toBe("Fourth-4");
+			});
+
+			test("keeps no history for items that are not logins", async () => {
+				const { account } = await registered();
+				await account.add(entry("Server key", { kind: "note", username: "", password: "", data: JSON.stringify({ text: "a" }) }));
+				const note = account.entries[0]!;
+
+				await account.update(note.id, { ...note, password: "changed" });
+				expect(passwordHistory(account.entries[0]!.data)).toEqual([]);
+			});
+
+			test("moves items to Recently deleted, where nothing else sees them, and restores them", async () => {
+				const { account } = await registered();
+				await account.add(entry("keep.example", { folder: "Work", favorite: true }));
+				await account.add(entry("bin.example", { folder: "Old" }));
+				const bin = account.entries.find((stored) => stored.website === "bin.example")!;
+
+				expect(account.canMoveToDeleted(bin)).toBe(true);
+				await account.moveToDeleted(bin.id);
+				expect(account.entries.map((stored) => stored.website)).toEqual(["keep.example"]);
+				expect(account.deletedEntries.map((stored) => stored.website)).toEqual(["bin.example"]);
+				expect(account.folders.map((folder) => folder.name)).toEqual(["Work"]);
+				expect(account.storedCount).toBe(2);
+				expect(account.encryptedEntries()).toHaveLength(2);
+
+				await account.restoreDeleted(bin.id);
+				expect(account.deletedEntries).toEqual([]);
+				expect(account.entries.find((stored) => stored.id === bin.id)).toMatchObject({ website: "bin.example", folder: "Old", data: bin.data });
+			});
+
+			test("removes items for good after thirty days, and all of them on request", async () => {
+				const { account } = await registered();
+				await account.import([entry("old.example"), entry("new.example"), entry("live.example")]);
+				const of = (website: string) => account.entries.find((stored) => stored.website === website)!.id;
+				const now = Date.now();
+				await account.moveToDeleted(of("old.example"), now - 31 * 24 * 60 * 60 * 1000);
+				await account.moveToDeleted(of("new.example"), now - 24 * 60 * 60 * 1000);
+				expect(account.deletedEntries.map((stored) => stored.website)).toEqual(["new.example", "old.example"]);
+
+				expect(await account.removeExpired(now)).toBe(1);
+				expect(account.deletedEntries.map((stored) => stored.website)).toEqual(["new.example"]);
+				expect(account.storedCount).toBe(2);
+
+				await account.emptyDeleted();
+				expect(account.deletedEntries).toEqual([]);
+				expect(account.entries.map((stored) => stored.website)).toEqual(["live.example"]);
+				expect(account.encryptedEntries()).toHaveLength(1);
+			});
+
+			test("sees items another device moved to Recently deleted", async () => {
+				const { account, username, pins } = await registered();
+				await account.add(entry("shared.example"));
+				await account.moveToDeleted(account.entries[0]!.id);
+
+				const other = opened(await backend.signIn(username, password, pins));
+				expect(other.entries).toEqual([]);
+				expect(other.deletedEntries.map((stored) => stored.website)).toEqual(["shared.example"]);
 			});
 		});
 
@@ -703,7 +797,9 @@ describe.skipIf(serverMissing)("REST sessions", () => {
 		expect(first["session"].deviceBound).toBe(true);
 		await first.reportClient("linux", "10.2.0");
 		await second.reportClient("android", "10.2.0");
+		const checkedAt = Date.now();
 		expect(await first.checkForChanges()).toBe(false);
+		expect(first.syncedAt!).toBeGreaterThanOrEqual(checkedAt);
 		await second.add(entry("changed.example"));
 		expect(await first.checkForChanges()).toBe(true);
 		expect(first.entries.map((item) => item.website)).toContain("changed.example");
@@ -717,6 +813,37 @@ describe.skipIf(serverMissing)("REST sessions", () => {
 		await first.revokeAllSessions();
 		await expectCode(first.activeSessions(), "UNAUTHORIZED");
 		expect(sessionRevoked(await first.checkForChanges().catch((error: unknown) => error))).toBe(true);
+	});
+
+	test("follows the device to other networks only when asked at sign in, and binds again on request", async () => {
+		const { username, pins } = await restAccount();
+		const bound = opened(await signIn(server.url, username, password, { pins, securityKeys: null })) as RestAccount;
+		expect(bound.ipBound).toBe(true);
+
+		const roaming = opened(await signIn(server.url, username, password, { pins, securityKeys: null, ipBound: false })) as RestAccount;
+		expect(roaming.ipBound).toBe(false);
+		await roaming.reportClient("android", "10.7.0");
+		const current = async (account: RestAccount) => (await account.activeSessions())!.find((session) => session.current)!;
+		expect((await current(roaming)).ipBound).toBe(false);
+
+		const restored = (await restore(roaming.snapshot(), null)) as RestAccount;
+		expect(restored.ipBound).toBe(false);
+		await restored.bindToIp();
+		expect(restored.ipBound).toBe(true);
+		expect((await current(restored)).ipBound).toBe(true);
+		expect(((await restore(restored.snapshot(), null)) as RestAccount).ipBound).toBe(true);
+	});
+
+	test("still lists sessions and checks the vault on a server that does not know this kind of client", async () => {
+		const { account } = await restAccount();
+		const rest = account as RestAccount;
+		await rest.reportClient("a-future-device", "10.7.0");
+
+		const sessions = await rest.activeSessions();
+		const current = sessions!.find((session) => session.current)!;
+		expect(current.client).toBe("unknown");
+		expect(current.version).toBe("10.7.0");
+		expect(await rest.checkForChanges()).toBe(false);
 	});
 
 	test("only count a new password or key as a password change", async () => {

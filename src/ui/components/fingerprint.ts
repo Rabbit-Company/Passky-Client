@@ -38,6 +38,30 @@ const touchIdTexts: Partial<Record<MessageKey, MessageKey>> = {
 	fingerprintDisabled: "touchIdDisabled",
 };
 
+const faceIdTexts: Partial<Record<MessageKey, MessageKey>> = {
+	fingerprintUnlock: "faceIdUnlock",
+	fingerprintConfirm: "faceIdConfirm",
+	fingerprintUnlockText: "faceIdUnlockText",
+	fingerprintEnableText: "faceIdEnableText",
+	fingerprintTouch: "faceIdTouch",
+	fingerprintWaiting: "faceIdWaiting",
+	fingerprintNoMatch: "faceIdNoMatch",
+	fingerprintBusy: "faceIdBusy",
+	fingerprintNoneEnrolled: "faceIdNoneEnrolled",
+	fingerprintFailed: "faceIdFailed",
+	fingerprintChanged: "faceIdChanged",
+	fingerprintEnabled: "faceIdEnabled",
+	fingerprintDisabled: "faceIdDisabled",
+	fingerprintTimedOut: "faceIdTimedOut",
+};
+
+/** Touch ID on an iPhone or iPad, where no Touch ID keyboard is involved. */
+const iosTouchIdTexts: Partial<Record<MessageKey, MessageKey>> = {
+	...touchIdTexts,
+	fingerprintNoneEnrolled: "iosTouchIdNoneEnrolled",
+	fingerprintChanged: "iosTouchIdChanged",
+};
+
 /** On Linux the unlock keys live only in memory, so Passky asks for the master password once after every start. */
 const linuxTexts: Partial<Record<MessageKey, MessageKey>> = {
 	fingerprintUnlockText: "linuxUnlockText",
@@ -48,7 +72,12 @@ const methodTexts: Partial<Record<BiometricMethod, Partial<Record<MessageKey, Me
 	fingerprint: linuxTexts,
 	"windows-hello": helloTexts,
 	"touch-id": touchIdTexts,
+	"face-id": faceIdTexts,
+	"ios-touch-id": iosTouchIdTexts,
 };
+
+/** Phones show their own prompt over the app, so Passky opens it as soon as the app is in view. */
+const phonePrompt = (method: BiometricMethod) => method === "android" || method === "face-id" || method === "ios-touch-id";
 
 export function say(method: BiometricMethod, key: MessageKey): string {
 	return t(methodTexts[method]?.[key] ?? key);
@@ -109,7 +138,7 @@ export function fingerprintPrompt(options: {
 	const confirming = purpose === "confirm";
 	const label = say(method, confirming ? "fingerprintConfirm" : "fingerprintUnlock");
 	const sensorInApp = method === "fingerprint";
-	const startsByItself = confirming || sensorInApp || method === "android";
+	const startsByItself = confirming || sensorInApp || phonePrompt(method);
 	const status = h("p", {
 		class: "min-h-5 text-center text-sm text-gray-500 dark:text-gray-400",
 		attrs: { "aria-live": "polite" },
@@ -182,7 +211,7 @@ export function fingerprintPrompt(options: {
 				start.hidden = true;
 				status.textContent = say(method, "fingerprintExpired");
 				options.onPasswordNeeded?.();
-			} else if (mayStart && startsByItself && (method === "android" ? document.visibilityState === "visible" : document.hasFocus())) void scan();
+			} else if (mayStart && startsByItself && (phonePrompt(method) ? document.visibilityState === "visible" : document.hasFocus())) void scan();
 		})
 		.catch(() => options.onPasswordNeeded?.());
 

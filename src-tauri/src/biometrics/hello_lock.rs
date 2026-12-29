@@ -71,7 +71,7 @@ fn encrypt(
 	let nonce = random::<NONCE_LENGTH>()?;
 	let ciphertext = XChaCha20Poly1305::new(key.into())
 		.encrypt(
-			XNonce::from_slice(&nonce),
+			&XNonce::from(nonce),
 			Payload {
 				msg: plaintext,
 				aad: associated,
@@ -88,7 +88,7 @@ fn decrypt(key: &[u8; KEY_LENGTH], sealed: &[u8], associated: &[u8]) -> Option<Z
 	let (nonce, ciphertext) = sealed.split_at(NONCE_LENGTH);
 	XChaCha20Poly1305::new(key.into())
 		.decrypt(
-			XNonce::from_slice(nonce),
+			&XNonce::try_from(nonce).ok()?,
 			Payload {
 				msg: ciphertext,
 				aad: associated,
@@ -280,6 +280,28 @@ mod tests {
 			challenge: STANDARD.encode(challenge),
 			public_key: STANDARD.encode(public.as_bytes()),
 			private_key: STANDARD.encode(encrypt(&wrap, secret.as_bytes(), public.as_bytes()).unwrap()),
+		}
+	}
+
+	/// Locks and vault keys sealed by Passky 10.6.0, before its crypto libraries were updated. People who turned on
+	/// Windows Hello then must still be able to open their vault with it.
+	#[test]
+	fn opens_locks_sealed_by_earlier_versions() {
+		let fixture: serde_json::Value =
+			serde_json::from_str(include_str!("hello_lock_fixture.json")).unwrap();
+		let signature = fixture["signature"].as_str().unwrap().as_bytes();
+		for kind in ["xWing", "legacy"] {
+			let lock: HelloLock = serde_json::from_value(fixture[kind]["lock"].clone()).unwrap();
+			let sealed = fixture[kind]["sealed"].as_str().unwrap();
+			assert_eq!(lock.is_legacy(), kind == "legacy");
+			assert_eq!(
+				lock.open(signature, sealed).unwrap(),
+				fixture["plaintext"].as_str().unwrap()
+			);
+			assert_eq!(
+				lock.open(b"another signature", sealed),
+				Err(LockError::Invalidated)
+			);
 		}
 	}
 

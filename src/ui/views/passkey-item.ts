@@ -1,25 +1,15 @@
 import type { StoredEntry } from "@rabbit-company/passky-api";
 
-import type { StoredPasskey } from "../../core/passkey.ts";
+import { passkeyAlgorithmName, readPasskey } from "../../core/passkey.ts";
+
+export { readPasskey };
 import { button } from "../components/button.ts";
 import type { Context } from "../context.ts";
 import { cx, h } from "../dom.ts";
 import { t } from "../i18n.ts";
 import { formatDateTime } from "../dates.ts";
 import { icon } from "../icons.ts";
-import { customFieldRows, detailActions, detailBack, detailField, folderLink, type DetailActions } from "./vault.ts";
-
-export function readPasskey(data: string): StoredPasskey | null {
-	try {
-		const value = JSON.parse(data) as Partial<StoredPasskey>;
-		const text = (field: keyof StoredPasskey) => typeof value[field] === "string";
-		return text("rpId") && text("credentialId") && text("userHandle") && text("privateKey") && typeof value.algorithm === "number"
-			? (value as StoredPasskey)
-			: null;
-	} catch {
-		return null;
-	}
-}
+import { customFieldRows, detailActions, detailBack, detailField, folderLink, linkedItems, type DetailActions } from "./vault.ts";
 
 export function passkeyAvatar(size = "size-10"): HTMLElement {
 	return h(
@@ -29,6 +19,29 @@ export function passkeyAvatar(size = "size-10"): HTMLElement {
 			attrs: { "aria-hidden": "true" },
 		},
 		icon("finger-print", size === "size-10" ? "size-5" : "size-7"),
+	);
+}
+
+/** Shown when the website said that it no longer accepts the passkey. Passky only marks it, so the person decides. */
+function siteRemovedNotice(entry: StoredEntry, actions: DetailActions): HTMLElement {
+	return h(
+		"div",
+		{
+			class: "flex gap-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300",
+			attrs: { "data-site-removed": "" },
+		},
+		icon("exclamation-triangle", "size-5 shrink-0"),
+		h(
+			"div",
+			{ class: "min-w-0 flex-1" },
+			h("p", {}, t("passkeySiteRemoved", { site: entry.website })),
+			h(
+				"div",
+				{ class: "mt-2 flex flex-wrap gap-2" },
+				actions.remove ? button({ label: t("delete"), icon: "trash", variant: "secondary", size: "sm", onClick: actions.remove }) : null,
+				actions.keepPasskey ? button({ label: t("passkeyKeep"), variant: "ghost", size: "sm", onClick: actions.keepPasskey }) : null,
+			),
+		),
 	);
 }
 
@@ -74,9 +87,12 @@ export function passkeyDetail(context: Context, entry: StoredEntry, actions: Det
 						icon("exclamation-triangle", "size-5 shrink-0"),
 						t("passkeyDamaged"),
 					),
+			passkey?.siteRemovedAt ? siteRemovedNotice(entry, actions) : null,
 			detailField(context, t("website"), entry.website),
 			entry.username ? detailField(context, t("username"), entry.username) : null,
 			created ? detailField(context, t("passkeyCreated"), created) : null,
+			passkey && passkeyAlgorithmName(passkey.algorithm) ? detailField(context, t("passkeyAlgorithm"), passkeyAlgorithmName(passkey.algorithm)!) : null,
+			linkedItems(context, entry, actions),
 			customFieldRows(context, entry),
 			entry.message ? detailField(context, t("note"), entry.message, { multiline: true }) : null,
 			h(

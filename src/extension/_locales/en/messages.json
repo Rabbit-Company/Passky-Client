@@ -1,6 +1,7 @@
 {
 	"name": { "message": "Passky - Password Manager" },
 	"description": { "message": "Simple, modern, open source and secure password manager." },
+	"commandFillLogin": { "message": "Fill the login for this site" },
 	"ssoSavePrompt": { "message": "Remember sign in with $1?" },
 	"ssoSaveHint": { "message": "Keep a reminder for this site without saving a password." },
 	"ssoSaveAction": { "message": "Save in Passky" },
@@ -20,5 +21,7 @@
 	"loginUpdatePrompt": { "message": "Update login for" },
 	"loginReviewUpdate": { "message": "Review and update" },
 	"cardSavePrompt": { "message": "Save this card in Passky?" },
-	"cardUpdatePrompt": { "message": "Update this card in Passky?" }
+	"cardUpdatePrompt": { "message": "Update this card in Passky?" },
+	"passkeyUpgraded": { "message": "Passkey saved in Passky" },
+	"noticeClose": { "message": "Close" }
 }

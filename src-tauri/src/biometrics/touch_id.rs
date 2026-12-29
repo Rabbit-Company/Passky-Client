@@ -1,5 +1,5 @@
 //! Rust side of macos/TouchId.swift: a Secure Enclave key that only opens
-//! what was sealed to it after a Touch ID match.
+//! what was sealed to it after a Touch ID match, or a Face ID match on iOS.
 
 use std::ptr;
 use std::time::Duration;
@@ -39,12 +39,14 @@ unsafe extern "C" {
 	) -> i32;
 	fn passky_touch_id_cancel();
 	fn passky_touch_id_free(pointer: *mut u8, length: usize);
+	#[cfg(target_os = "ios")]
+	fn passky_biometry_kind() -> i32;
 }
 
 const OK: i32 = 0;
 const INVALIDATED: i32 = 5;
 
-/// A buffer the Swift side allocated; it is wiped and freed on drop.
+/// A buffer the Swift side allocated. It is wiped and freed on drop.
 struct Buffer {
 	pointer: *mut u8,
 	length: usize,
@@ -100,6 +102,22 @@ pub async fn device() -> Device {
 	})
 	.await
 	.unwrap_or(Device::Unavailable)
+}
+
+#[cfg(target_os = "ios")]
+pub enum Kind {
+	TouchId,
+	FaceId,
+	Other,
+}
+
+#[cfg(target_os = "ios")]
+pub fn kind() -> Kind {
+	match unsafe { passky_biometry_kind() } {
+		1 => Kind::TouchId,
+		2 => Kind::FaceId,
+		_ => Kind::Other,
+	}
 }
 
 /// The Secure Enclave key: its blob, which only this Mac's Secure Enclave can
@@ -202,7 +220,7 @@ impl TouchLock {
 			_ = tokio::time::sleep(TIMEOUT * 2) => ScanError::TimedOut,
 		};
 		let outcome = loop {
-			// The prompt may not be up yet; keep closing it until the call returns.
+			// The prompt may not be up yet, so keep closing it until the call returns.
 			unsafe { passky_touch_id_cancel() };
 			tokio::select! {
 				outcome = &mut task => break outcome,

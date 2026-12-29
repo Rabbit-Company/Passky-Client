@@ -1,0 +1,24 @@
+Passky conserve vos mots de passe, passkeys, clés SSH, clés PGP, notes sécurisées, cartes de paiement et identités dans un coffre chiffré sur votre appareil. Un mot de passe principal l'ouvre sur tous vos appareils, et vous pouvez utiliser les serveurs officiels ou héberger votre propre Passky Server.
+
+SUR IPHONE ET IPAD
+- Remplissez identifiants, passkeys et codes de vérification dans Safari et dans les apps avec le remplissage automatique des mots de passe
+- Enregistrez les nouveaux identifiants et obtenez des mots de passe forts à l'inscription (iOS 26.2 et plus récent)
+- Créez des passkeys et connectez-vous avec
+- Déverrouillez avec Face ID ou Touch ID
+
+SUR MAC
+- L'extension Passky pour Safari remplit identifiants et passkeys sur les sites web
+- Déverrouillez avec Touch ID
+- Un agent SSH intégré signe avec les clés SSH de votre coffre, après votre accord
+
+PARTOUT
+- Tout est chiffré avec XChaCha20-Poly1305, avec des clés dérivées de votre mot de passe principal par Argon2id
+- Les sessions sont liées à votre appareil par un échange de clés post-quantique, une session volée est donc inutilisable
+- Partagez des dossiers avec des personnes vérifiées, protégés par un chiffrement post-quantique
+- Authentificateur intégré pour les codes à deux facteurs
+- Connexion avec une clé de sécurité, une app d'authentification ou une YubiKey, avec codes de secours
+- Trouvez les mots de passe faibles, réutilisés et anciens
+- Importez depuis d'autres gestionnaires de mots de passe, navigateurs et fichiers CSV
+- Disponible en anglais, slovène, allemand et français
+
+Passky est open source. Il est aussi disponible pour Windows, Linux, Android, Chrome et Firefox, et dans tout navigateur sur vault.passky.org.

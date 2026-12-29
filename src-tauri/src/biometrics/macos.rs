@@ -8,7 +8,19 @@ use super::{Biometrics, Status, now, vault_error};
 
 pub use super::mac_files::set_folder;
 
-const METHOD: &str = "touch-id";
+#[cfg(target_os = "macos")]
+fn method() -> &'static str {
+	"touch-id"
+}
+
+/** The iPhone or iPad asks for Face ID or for Touch ID, and Passky names the one it has. */
+#[cfg(target_os = "ios")]
+fn method() -> &'static str {
+	match touch_id::kind() {
+		touch_id::Kind::TouchId => "ios-touch-id",
+		touch_id::Kind::FaceId | touch_id::Kind::Other => "face-id",
+	}
+}
 const INVALIDATED: &str = "invalidated";
 
 fn scan_error(error: ScanError) -> String {
@@ -45,7 +57,7 @@ pub async fn biometric_status(state: State<'_, Biometrics>) -> Result<Status, St
 		// A Mac whose Touch ID keyboard is away still keeps what was stored.
 		available: device != Device::Unavailable || stored.is_some(),
 		enrolled: device == Device::Enrolled,
-		method: METHOD,
+		method: method(),
 		enabled: stored.is_some(),
 		unlockable: stored
 			.as_ref()
@@ -146,7 +158,7 @@ pub async fn biometric_renew(state: State<'_, Biometrics>, keys: String) -> Resu
 		return Err(vault_error(VaultError::NotEnabled));
 	}
 
-	// After the fingerprints changed the old key is gone; the master password
+	// After the fingerprints changed the old key is gone. The master password
 	// that was just entered is enough to make a key for the current ones.
 	let lock = match read_lock()? {
 		Some(lock) => lock,

@@ -11,11 +11,17 @@ export function normalizeWebsite(value: string): string {
 	return website.replace(/\s+/g, "-");
 }
 
+/**
+ * The host name of a saved website, or null when it is not one. Besides names with a top-level domain and IP addresses,
+ * this is localhost, so logins for a site running on this computer are filled too.
+ */
 export function hostname(website: string): string | null {
 	const candidate = normalizeWebsite(website).split(/[/?#]/, 1)[0]!.toLowerCase();
 	const host = candidate.replace(/:\d+$/, "");
 
-	return /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host) || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) ? host : null;
+	return host === "localhost" || /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host) || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)
+		? host
+		: null;
 }
 
 export function websiteUrl(website: string): string | null {
@@ -24,7 +30,9 @@ export function websiteUrl(website: string): string | null {
 
 	const rest = normalizeWebsite(website).slice(host.length);
 
-	return `https://${host}${rest.startsWith(":") || rest.startsWith("/") ? rest : ""}`;
+	// Sites on this computer rarely have a certificate.
+	const scheme = host === "localhost" ? "http" : "https";
+	return `${scheme}://${host}${rest.startsWith(":") || rest.startsWith("/") ? rest : ""}`;
 }
 
 export function initials(website: string): string {

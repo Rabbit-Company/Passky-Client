@@ -3,7 +3,7 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use ssh_encoding::{Decode, Encode};
+use ssh_encoding::{Decode, Decoder, Encode};
 use ssh_key::{Cipher, Kdf};
 use zeroize::Zeroizing;
 
@@ -20,7 +20,7 @@ pub struct Opened {
 
 impl Opened {
 	pub fn algorithm(&self) -> Option<String> {
-		String::decode(&mut self.section.as_slice()).ok()
+		String::decode(&mut Decoder::new(self.section.as_slice()).ok()?).ok()
 	}
 }
 
@@ -34,7 +34,7 @@ pub fn open(text: &str, passphrase: &str) -> Option<Opened> {
 		.collect();
 	let bytes = Zeroizing::new(STANDARD.decode(clean).ok()?);
 
-	let mut reader = bytes.strip_prefix(MAGIC)?;
+	let mut reader = Decoder::new(bytes.strip_prefix(MAGIC)?).ok()?;
 	let cipher = Cipher::new(&String::decode(&mut reader).ok()?).ok()?;
 	let kdf = Kdf::decode(&mut reader).ok()?;
 	if u32::decode(&mut reader).ok()? != 1 {
@@ -45,24 +45,26 @@ pub fn open(text: &str, passphrase: &str) -> Option<Opened> {
 
 	if cipher.is_some() {
 		let tag = if cipher.has_tag() {
-			Some(<[u8; 16]>::try_from(reader).ok()?)
+			let rest = reader.read_slice(reader.remaining_len()).ok()?;
+			Some(ssh_cipher::Tag::try_from(rest).ok()?)
 		} else {
 			None
 		};
 		let (key, iv) = kdf.derive_key_and_iv(cipher, passphrase).ok()?;
 		cipher.decrypt(&key, &iv, &mut section, tag).ok()?;
-	} else if !kdf.is_none() || !reader.is_empty() {
+	} else if !kdf.is_none() || !reader.is_finished() {
 		return None;
 	}
 
-	let mut private = section.as_slice();
+	let mut private = Decoder::new(section.as_slice()).ok()?;
 	let first = u32::decode(&mut private).ok()?;
 	if first != u32::decode(&mut private).ok()? {
 		return None;
 	}
+	let rest = private.read_slice(private.remaining_len()).ok()?;
 	Some(Opened {
 		blob,
-		section: Zeroizing::new(private.to_vec()),
+		section: Zeroizing::new(rest.to_vec()),
 	})
 }
 
@@ -79,7 +81,7 @@ fn scalar_length(curve: &str) -> Option<usize> {
 /// OpenSSH writes the ECDSA private scalar as a minimal mpint, so it is shorter than the field when it starts with zero
 /// bytes (about a quarter of P-521 keys), and `ssh-key` 0.6 refuses that. This writes it at full length.
 pub fn padded_ecdsa(section: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
-	let mut reader = section;
+	let mut reader = Decoder::new(section).ok()?;
 	let algorithm = String::decode(&mut reader).ok()?;
 	let curve = String::decode(&mut reader).ok()?;
 	let point = Vec::<u8>::decode(&mut reader).ok()?;
@@ -110,7 +112,7 @@ pub fn padded_ecdsa(section: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
 	curve.encode(&mut *out).ok()?;
 	point.encode(&mut *out).ok()?;
 	scalar.encode(&mut *out).ok()?;
-	out.extend_from_slice(reader);
+	out.extend_from_slice(reader.read_slice(reader.remaining_len()).ok()?);
 	Some(out)
 }
 
@@ -129,7 +131,7 @@ mod tests {
 	}
 
 	fn scalar_of(section: &[u8]) -> Vec<u8> {
-		let mut reader = section;
+		let mut reader = Decoder::new(section).unwrap();
 		for _ in 0..3 {
 			Vec::<u8>::decode(&mut reader).unwrap();
 		}

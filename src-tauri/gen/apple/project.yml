@@ -1,0 +1,188 @@
+name: passky
+options:
+  bundleIdPrefix: com.rabbitcompany.passky
+  deploymentTarget:
+    iOS: 15.0
+fileGroups: [../../src]
+configs:
+  debug: debug
+  release: release
+settingGroups:
+  app:
+    base:
+      PRODUCT_NAME: Passky
+      PRODUCT_BUNDLE_IDENTIFIER: com.rabbitcompany.passky
+targetTemplates:
+  app:
+    type: application
+    sources:
+      - path: Sources
+    scheme:
+      environmentVariables:
+        RUST_BACKTRACE: full
+        RUST_LOG: info
+    settings:
+      groups: [app]
+targets:
+  passky_iOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Assets.xcassets
+      # Exclude built static libs: regenerating with xcodegen after a build
+      # otherwise turns the per-configuration libapp.a copies into colliding
+      # resources ("Multiple commands produce .../libapp.a"). They are linked
+      # via LIBRARY_SEARCH_PATHS, never bundled as resources.
+      - path: Externals
+        excludes: ["**/*.a"]
+      - path: passky_iOS
+      - path: assets
+        buildPhase: resources
+        type: folder
+      - path: LaunchScreen.storyboard
+    info:
+      path: passky_iOS/Info.plist
+      properties:
+        LSRequiresIPhoneOS: true
+        UILaunchStoryboardName: LaunchScreen
+        UIRequiredDeviceCapabilities: [arm64, metal]
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        CFBundleShortVersionString: 10.6.0
+        CFBundleVersion: "10.6.0"
+    entitlements:
+      path: passky_iOS/passky_iOS.entitlements
+      properties:
+        com.apple.developer.authentication-services.autofill-credential-provider: true
+        com.apple.security.application-groups:
+          - group.com.rabbitcompany.passky
+    scheme:
+      environmentVariables:
+        RUST_BACKTRACE: full
+        RUST_LOG: info
+    settings:
+      base:
+        ENABLE_BITCODE: false
+        ARCHS: [arm64]
+        VALID_ARCHS: arm64
+        LIBRARY_SEARCH_PATHS[arch=x86_64]: $(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)
+        LIBRARY_SEARCH_PATHS[arch=arm64]: $(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)
+        ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES: true
+        EXCLUDED_ARCHS[sdk=iphoneos*]: x86_64
+      groups: [app]
+    dependencies:
+      - target: passky_AutoFill
+        embed: true
+        codeSign: true
+      - target: passky_Safari
+        embed: true
+        codeSign: true
+      - framework: libapp.a
+        embed: false
+      - sdk: CoreGraphics.framework
+      - sdk: Metal.framework
+      - sdk: MetalKit.framework
+      - sdk: QuartzCore.framework
+      - sdk: Security.framework
+      - sdk: UIKit.framework
+      - sdk: WebKit.framework
+    preBuildScripts:
+      - script: |
+          bun tauri ios xcode-script -v --platform "${PLATFORM_DISPLAY_NAME:?}" --sdk-root "${SDKROOT:?}" --framework-search-paths "${FRAMEWORK_SEARCH_PATHS:?}" --header-search-paths "${HEADER_SEARCH_PATHS:?}" --gcc-preprocessor-definitions "${GCC_PREPROCESSOR_DEFINITIONS:-}" --configuration "${CONFIGURATION:?}" ${FORCE_COLOR} ${ARCHS:?}
+        name: Build Rust Code
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a
+          - $(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a
+  passky_AutoFill:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: passky_AutoFill
+      # Face ID and Touch ID unlock, the same file the app uses.
+      - path: ../../macos/TouchId.swift
+      - path: ../../ios/CredentialIdentities.swift
+    info:
+      path: passky_AutoFill/Info.plist
+      properties:
+        CFBundleDisplayName: Passky
+        CFBundleShortVersionString: 10.6.0
+        CFBundleVersion: "10.6.0"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.authentication-services-credential-provider-ui
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).CredentialProviderViewController
+          NSExtensionAttributes:
+            ASCredentialProviderExtensionCapabilities:
+              ProvidesPasswords: true
+              ProvidesPasskeys: true
+              ProvidesOneTimeCodes: true
+              SupportsSavePasswordCredentials: true
+              SupportsGeneratePasswordCredentials: true
+              # iOS shows its own screen for the generated passwords.
+              SupportsGeneratePasswordCredentialsWithUI: false
+    entitlements:
+      path: passky_AutoFill/passky_AutoFill.entitlements
+      properties:
+        com.apple.developer.authentication-services.autofill-credential-provider: true
+        com.apple.security.application-groups:
+          - group.com.rabbitcompany.passky
+    settings:
+      base:
+        PRODUCT_NAME: PasskyAutoFill
+        PRODUCT_BUNDLE_IDENTIFIER: com.rabbitcompany.passky.autofill
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        ARCHS: [arm64]
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+    dependencies:
+      - sdk: AuthenticationServices.framework
+    postCompileScripts:
+      # AutoFill shows the Passky app, so it carries the app build in its web
+      # folder. Building with Tauri makes it first. Xcode alone makes it here.
+      - script: |
+          cd "${SRCROOT:?}/../../.."
+          [ -f dist/app/index.html ] || bun run build
+          mkdir -p "${TARGET_BUILD_DIR:?}/${UNLOCALIZED_RESOURCES_FOLDER_PATH:?}/web"
+          rsync -a --delete dist/app/ "${TARGET_BUILD_DIR:?}/${UNLOCALIZED_RESOURCES_FOLDER_PATH:?}/web/"
+        name: Add Passky App
+        basedOnDependencyAnalysis: false
+  passky_Safari:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: passky_Safari
+    info:
+      path: passky_Safari/Info.plist
+      properties:
+        CFBundleDisplayName: Passky
+        CFBundleShortVersionString: 10.6.0
+        CFBundleVersion: "10.6.0"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.Safari.web-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SafariWebExtensionHandler
+    settings:
+      base:
+        PRODUCT_NAME: PasskySafari
+        PRODUCT_BUNDLE_IDENTIFIER: com.rabbitcompany.passky.safari
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        ARCHS: [arm64]
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+    postCompileScripts:
+      # Builds the Safari version of the browser extension and puts its files
+      # at the root of the extension bundle, where Safari looks for them.
+      - script: |
+          cd "${SRCROOT:?}/../../.." && bun run build --safari
+          rsync -a "${SRCROOT:?}/../../../dist/safari/" "${TARGET_BUILD_DIR:?}/${UNLOCALIZED_RESOURCES_FOLDER_PATH:?}/"
+        name: Add Browser Extension
+        basedOnDependencyAnalysis: false

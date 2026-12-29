@@ -1,6 +1,7 @@
 {
 	"name": { "message": "Passky - Passwort-Manager" },
 	"description": { "message": "Einfacher, moderner, quelloffener und sicherer Passwort-Manager." },
+	"commandFillLogin": { "message": "Zugangsdaten für diese Website ausfüllen" },
 	"ssoSavePrompt": { "message": "Anmeldung mit $1 merken?" },
 	"ssoSaveHint": { "message": "Anmeldeart merken, ohne ein Passwort zu speichern." },
 	"ssoSaveAction": { "message": "In Passky speichern" },
@@ -20,5 +21,7 @@
 	"loginUpdatePrompt": { "message": "Anmeldung aktualisieren für" },
 	"loginReviewUpdate": { "message": "Prüfen und aktualisieren" },
 	"cardSavePrompt": { "message": "Diese Karte in Passky speichern?" },
-	"cardUpdatePrompt": { "message": "Diese Karte in Passky aktualisieren?" }
+	"cardUpdatePrompt": { "message": "Diese Karte in Passky aktualisieren?" },
+	"passkeyUpgraded": { "message": "Passkey in Passky gespeichert" },
+	"noticeClose": { "message": "Schließen" }
 }

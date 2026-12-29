@@ -1,0 +1,1 @@
+Mots de passe, passkeys et codes à deux facteurs dans un coffre chiffré. Remplissage sur iPhone, iPad et Mac avec Face ID ou Touch ID, et votre propre serveur si besoin.

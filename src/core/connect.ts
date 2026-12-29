@@ -32,7 +32,17 @@ export async function signIn(url: string, username: string, password: string, op
 	const server = await connect(url);
 
 	if (server.kind === "legacy") return LegacyAccount.signIn(server.api, username, password, options.pins);
-	return RestAccount.signIn(server.passky, server.url, username, password, options.pins, options.securityKeys, server.securityKeys, options.anchors);
+	return RestAccount.signIn(
+		server.passky,
+		server.url,
+		username,
+		password,
+		options.pins,
+		options.securityKeys,
+		server.securityKeys,
+		options.anchors,
+		options.ipBound !== false,
+	);
 }
 
 export async function register(

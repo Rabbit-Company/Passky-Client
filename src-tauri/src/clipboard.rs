@@ -29,7 +29,11 @@ mod system {
 			.map_err(|_| "the clipboard did not answer".to_string())
 	}
 
-	pub async fn write(app: &AppHandle, text: String) -> Result<(), String> {
+	pub async fn write(
+		app: &AppHandle,
+		text: String,
+		_clear_after: Option<u64>,
+	) -> Result<(), String> {
 		on_main_thread(app, move |done| {
 			clipboard().set_text(&text);
 			let _ = done.send(());
@@ -57,11 +61,38 @@ mod system {
 	use tauri::AppHandle;
 	use tauri_plugin_clipboard_manager::ClipboardExt;
 
-	pub async fn write(app: &AppHandle, text: String) -> Result<(), String> {
-		app
-			.clipboard()
-			.write_text(text)
-			.map_err(|error| error.to_string())
+	/// A secret is one Passky clears again after `clear_after` seconds. It is written so that the system keeps it to
+	/// itself where it can: out of clipboard history and cloud sync on Windows, marked as concealed on macOS, hidden
+	/// from the preview on Android, and on iOS not sent to other devices and gone by itself when the time is up.
+	pub async fn write(
+		app: &AppHandle,
+		text: String,
+		clear_after: Option<u64>,
+	) -> Result<(), String> {
+		let Some(seconds) = clear_after else {
+			return app
+				.clipboard()
+				.write_text(text)
+				.map_err(|error| error.to_string());
+		};
+
+		// iOS suspends Passky soon after it leaves the screen, so its own timer never clears what was copied. The
+		// clipboard of iOS takes an expiry and does it itself.
+		#[cfg(target_os = "ios")]
+		{
+			let _ = app;
+			crate::ios::copy_secret(&text, seconds);
+			Ok(())
+		}
+
+		#[cfg(not(target_os = "ios"))]
+		{
+			let _ = seconds;
+			app
+				.clipboard()
+				.write_secret(text)
+				.map_err(|error| error.to_string())
+		}
 	}
 
 	pub async fn clear(app: &AppHandle, expected: String) -> Result<(), String> {
@@ -74,8 +105,12 @@ mod system {
 }
 
 #[tauri::command]
-pub async fn clipboard_write(app: AppHandle, text: String) -> Result<(), String> {
-	system::write(&app, text).await
+pub async fn clipboard_write(
+	app: AppHandle,
+	text: String,
+	clear_after: Option<u64>,
+) -> Result<(), String> {
+	system::write(&app, text, clear_after).await
 }
 
 #[tauri::command]

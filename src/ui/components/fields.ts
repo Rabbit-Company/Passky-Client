@@ -101,6 +101,20 @@ export function textField(options: FieldOptions): Field {
 	return { root, input, value: () => input.value, setError };
 }
 
+/** The button beside a password field that fills in a generated password. */
+export function generateButton(label = t("generate")): HTMLButtonElement {
+	return h(
+		"button",
+		{
+			type: "button",
+			title: label,
+			class: "rounded-md p-1.5 text-gray-400 hover:text-indigo-600 dark:hover:text-indigo-400",
+			attrs: { "aria-label": label },
+		},
+		icon("sparkles", "size-5"),
+	);
+}
+
 export function passwordField(
 	options: FieldOptions & {
 		onInput?: (value: string) => void;

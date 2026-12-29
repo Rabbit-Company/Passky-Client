@@ -1,6 +1,15 @@
 import type { PasskeyAssertion, PasskeyCreationOptions, PasskeyRegistration, PasskeyRequestOptions } from "../core/passkey.ts";
+import type { PasskeySignal } from "../core/passkey-signals.ts";
 
-export type PasskeyRequest = { kind: "create"; options: PasskeyCreationOptions } | { kind: "get"; options: PasskeyRequestOptions; conditional?: boolean };
+/** A conditional create is the passkey a website asks for right after a password sign-in. */
+export type PasskeyRequest =
+	{ kind: "create"; options: PasskeyCreationOptions; conditional?: boolean } | { kind: "get"; options: PasskeyRequestOptions; conditional?: boolean };
+
+/** An update a website gives about its own passkeys. It needs no answer. */
+export type PasskeySignalRequest = { kind: "signal"; rpId: string; signal: PasskeySignal };
+
+/** What the page sends to Passky. */
+export type PageRequest = PasskeyRequest | PasskeySignalRequest;
 
 export type PasskeyAnswer =
 	{ status: "ok"; response: PasskeyRegistration | PasskeyAssertion } | { status: "fallback" } | { status: "error"; name: string; message: string };

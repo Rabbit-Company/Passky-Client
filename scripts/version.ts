@@ -93,6 +93,25 @@ export function bumped(files: VersionFiles, version: string, date: string): Vers
 	};
 }
 
+/**
+ * The iOS app and its extensions state the version themselves, and the App Store wants all of them to match. Xcodegen
+ * makes the Info.plist files from project.yml, so both get the new version.
+ */
+export const appleVersionFiles = [
+	"src-tauri/gen/apple/project.yml",
+	"src-tauri/gen/apple/passky_iOS/Info.plist",
+	"src-tauri/gen/apple/passky_AutoFill/Info.plist",
+	"src-tauri/gen/apple/passky_Safari/Info.plist",
+] as const;
+
+export function bumpedApple(text: string, version: string): string {
+	if (!semver.test(version)) throw new Error(`Use a version like 10.1.0, not "${version}"`);
+	return text
+		.replace(/(CFBundleShortVersionString: )\d+\.\d+\.\d+/g, `$1${version}`)
+		.replace(/(CFBundleVersion: ")\d+\.\d+\.\d+(")/g, `$1${version}$2`)
+		.replace(/(<key>CFBundle(?:ShortVersionString|Version)<\/key>\s*<string>)\d+\.\d+\.\d+(<\/string>)/g, `$1${version}$2`);
+}
+
 export function readVersionFiles(root: string): VersionFiles {
 	return Object.fromEntries(Object.entries(versionFiles).map(([key, path]) => [key, readFileSync(join(root, path), "utf8")])) as VersionFiles;
 }
@@ -102,6 +121,10 @@ if (import.meta.main) {
 	const root = join(import.meta.dir, "..");
 	const next = bumped(readVersionFiles(root), version, new Date().toISOString().slice(0, 10));
 	for (const [key, path] of Object.entries(versionFiles)) writeFileSync(join(root, path), next[key as keyof VersionFiles]);
+	for (const path of appleVersionFiles) {
+		const file = join(root, path);
+		if (existsSync(file)) writeFileSync(file, bumpedApple(readFileSync(file, "utf8"), version));
+	}
 	const changelog = join(root, changelogPath(version));
 	if (!existsSync(changelog)) writeFileSync(changelog, `${changelogPlaceholder} ${version}.\n`);
 	console.log(`Passky is now version ${version}. Write the release notes in ${versionFiles.metainfo} and ${changelogPath(version)}.`);
